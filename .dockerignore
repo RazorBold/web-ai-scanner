@@ -1,0 +1,13 @@
+.git
+.next
+node_modules
+npm-debug.log*
+*.tsbuildinfo
+.env*
+Dockerfile
+docker-compose.yml
+.dockerignore
+
+# Datasets and training material are not needed to run the web app
+*.zip
+ml
