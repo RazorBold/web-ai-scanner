@@ -1,0 +1,151 @@
+export type ContainerSide = 'LEFT' | 'TOP' | 'RIGHT' | 'REAR';
+
+export type ViewMode = 'raw' | 'markers' | 'heatmap' | 'cost' | 'quad';
+
+export type DefectType =
+  | 'DENT'
+  | 'DEFORMATION'
+  | 'RUST'
+  | 'SCRATCH'
+  | 'CRACK'
+  | 'HOLE'
+  | 'STAIN'
+  | 'SEAL_ANOMALY';
+
+export type SeverityLevel = 'SLIGHTLY' | 'MINOR' | 'MODERATE' | 'MAJOR';
+
+export type RiskLevel = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+
+export type InspectionStage = 'At Entry' | 'At Exit' | 'In Yard';
+
+export type CaptureSource = 'Gate CCTV' | 'Gantry Portal' | 'Mobile Camera' | 'Batch Upload';
+
+export type ReviewStatus = 'To Be Reviewed' | 'Approved' | 'Flagged';
+
+export type CurrencyCode = 'IDR' | 'USD' | 'INR';
+
+export type DeploymentMode = 'Hybrid Edge-Cloud' | 'On-Premises' | 'Cloud';
+
+/** A person's decision on one finding, made in Entry vs exit. */
+export interface DefectReview {
+  /** Within the wear the lease or EIR allows, so no repair is required. */
+  tolerated: boolean;
+  /** Charged to whoever had the box (carrier or customer). */
+  billable: boolean;
+}
+
+export interface DefectItem {
+  /** Set once someone has decided on this finding; until then defaults apply. */
+  review?: DefectReview;
+  id: string;
+  markerNumber: number;
+  type: DefectType;
+  label: string; // e.g., "RUST - MINOR", "SMALL DENT", "DENT AND RUST"
+  severity: SeverityLevel;
+  side: ContainerSide;
+  panelSection: number; // e.g. 1..6 bay index
+  areaCm2: number;
+  confidence: number; // 0..1
+  isNewDamage: boolean;
+  /** Normalized bounding box in percentage [0..100] of image dimensions */
+  bbox: {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+  };
+  /** Optional heatmap hotspot center in percentage [0..100] */
+  hotspot: {
+    cx: number;
+    cy: number;
+    r: number;
+    intensity: number; // 0..1
+  };
+}
+
+export interface CameraCapture {
+  side: ContainerSide;
+  cameraId: string;
+  timestamp: string;
+  imageUrl: string;
+  /** Natural pixel size of imageUrl; boxes are % of this frame, so it must be shown uncropped. */
+  width?: number;
+  height?: number;
+  defects: DefectItem[];
+  ocrBbox?: { x: number; y: number; w: number; h: number };
+  isoBbox?: { x: number; y: number; w: number; h: number };
+  plateBbox?: { x: number; y: number; w: number; h: number };
+}
+
+export interface InspectionRecord {
+  id: string;
+  reportNumber: string;
+  containerId: string;
+  isoCode: string;
+  capacity: string; // e.g. "20ft", "40ft", "45ft"
+  containerType: string; // e.g. "Dry", "Reefer", "Tank"
+  stage: InspectionStage;
+  source: CaptureSource;
+  gateName: string;
+  trailerPlate: string;
+  hazmatStatus: string; // e.g. "N/A", "Class 3 - Flammable"
+  sealStatus: 'Intact' | 'Missing' | 'Damaged' | 'Tampered' | 'N/A';
+  riskLevel: RiskLevel;
+  status: ReviewStatus;
+  capturedBy: string;
+  contact: string;
+  manager: string;
+  carrierType: string;
+  entryDate: string;
+  surveyDate: string;
+  ocrConfidence: number;
+  captures: Record<ContainerSide, CameraCapture>;
+  previousInspectionId?: string;
+  syncStatus: 'Synced' | 'Pending' | 'Failed';
+  pmsSynced: boolean;
+  wmsSynced: boolean;
+}
+
+export interface AlertEvent {
+  id: string;
+  inspectionId: string;
+  containerId: string;
+  title: string;
+  description: string;
+  riskLevel: RiskLevel;
+  timestamp: string;
+  gateName: string;
+  read: boolean;
+}
+
+export interface CameraStream {
+  id: string;
+  name: string;
+  gate: string;
+  angle: ContainerSide;
+  rtspUrl: string;
+  status: 'ONLINE' | 'DEGRADED' | 'OFFLINE';
+  fps: number;
+  resolution: string;
+  calibrated: boolean;
+  envFilter: 'Standard' | 'Low-Light IR' | 'Rain Filter' | 'Anti-Glare';
+  previewImage: string;
+}
+
+export interface RateCard {
+  currency: CurrencyCode;
+  /** Base cost per cm2 in IDR (converted dynamically for display) */
+  ratesPerCm2Idr: Record<DefectType, number>;
+  severityMultiplier: Record<SeverityLevel, number>;
+}
+
+export interface IntegrationEndpoint {
+  id: string;
+  name: string;
+  systemType: 'PMS' | 'WMS' | 'TMS' | 'Webhook';
+  url: string;
+  enabled: boolean;
+  lastDelivery: string;
+  lastStatus: number;
+  events: string[];
+}

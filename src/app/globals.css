@@ -1,0 +1,105 @@
+@import "tailwindcss";
+
+/*
+  CDD palette — port-yard daylight.
+  harbor = navigation, selection, primary actions
+  signal = needs a human: new damage, alerts, invalid check digit
+*/
+@theme {
+  --color-yard: #f3f6fa;
+  --color-paper: #ffffff;
+  --color-line: #dce3ec;
+  --color-line-strong: #c3cedb;
+
+  --color-ink: #0e2240;
+  --color-ink-2: #44556e;
+  --color-ink-3: #74839a;
+
+  --color-harbor: #1e5aa8;
+  --color-harbor-700: #164682;
+  --color-harbor-50: #eaf1fb;
+  --color-harbor-100: #d4e3f6;
+
+  --color-signal: #f26a1b;
+  --color-signal-700: #b9500f;
+  --color-signal-50: #fef1e7;
+  --color-signal-100: #fddcc4;
+
+  --color-ok: #1c7c54;
+  --color-ok-50: #e6f4ed;
+  --color-stop: #c42b1c;
+  --color-stop-50: #fcebe9;
+
+  --font-sans: var(--font-barlow), system-ui, sans-serif;
+  --font-display: var(--font-barlow-condensed), var(--font-barlow), system-ui, sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+}
+
+html {
+  color-scheme: light;
+}
+
+body {
+  background: var(--color-yard);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-feature-settings: 'tnum' 1;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-harbor);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--color-harbor-100);
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-line-strong);
+  border-radius: 8px;
+  border: 2px solid var(--color-yard);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+}
+
+/* Login card: the one entrance on the page. */
+@keyframes login-rise {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+.login-rise { animation: login-rise 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .login-rise { animation: none; }
+}
