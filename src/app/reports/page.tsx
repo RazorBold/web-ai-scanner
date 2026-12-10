@@ -8,6 +8,7 @@ import { useScanner } from '@/context/ScannerContext';
 import { ContainerSide, DefectItem } from '@/types/cdd';
 import { calculateDefectCost, formatCurrency, getDefectColor } from '@/lib/iso6346';
 import { ImageFrame } from '@/components/ImageFrame';
+import { showsLength, takesDepth } from '@/lib/measure';
 import { DATASET_CREDIT } from '@/lib/dataset-captures';
 import { reviewOf, reviewTotals } from '@/lib/damage-review';
 import { ContainerMark, RiskChip, StatusTag, btn, fieldInline } from '@/components/ui';
@@ -81,6 +82,7 @@ function ReportContent() {
       <article className="print-sheet max-w-5xl mx-auto bg-paper border border-line rounded-[10px] shadow-[0_1px_2px_rgba(14,34,64,0.06),0_8px_24px_rgba(14,34,64,0.06)] p-6 md:p-10 space-y-8">
         <header className="flex flex-wrap items-start justify-between gap-6 pb-6 border-b-4 border-harbor">
           <div>
+            <img src="/brand/telkom-indonesia.png" alt="Telkom Indonesia" width={720} height={390} className="h-14 w-auto mb-5" />
             <div className="text-sm font-semibold text-harbor">Equipment interchange condition survey</div>
             <div className="mt-2"><ContainerMark id={report.containerId} size="lg" /></div>
           </div>
@@ -155,7 +157,7 @@ function ReportContent() {
                 <tr><td colSpan={8} className="py-6 text-center text-ink-2">No damage recorded in this survey.</td></tr>
               ) : (
                 allDefects.map((d, idx) => {
-                  const r = reviewOf(d);
+                  const r = reviewOf(d, rateCard.measure);
                   const cost = calculateDefectCost(d, rateCard);
                   return (
                   <tr key={d.id}>
@@ -169,7 +171,15 @@ function ReportContent() {
                     <td className="py-2 pr-3">
                       {d.isNewDamage ? <span className="font-semibold text-signal-700">New</span> : <span className="text-ink-3">Before entry</span>}
                     </td>
-                    <td className="py-2 pr-3 text-right">{d.areaCm2.toFixed(1)}</td>
+                    <td className="py-2 pr-3 text-right">
+                      {d.areaCm2.toFixed(1)}
+                      {showsLength(d.type) && d.lengthCm != null && (
+                        <span className="block text-xs text-ink-3 whitespace-nowrap">{d.lengthCm.toFixed(0)} cm long{d.toMetal ? ', bare metal' : ''}</span>
+                      )}
+                      {takesDepth(d.type) && d.depthMm != null && (
+                        <span className="block text-xs text-ink-3 whitespace-nowrap">{d.depthMm} mm deep</span>
+                      )}
+                    </td>
                     <td className="py-2 pr-3 whitespace-nowrap">
                       {r.tolerated ? <span className="text-ok">Normal wear</span> : <span className="font-medium">Needs repair</span>}
                     </td>

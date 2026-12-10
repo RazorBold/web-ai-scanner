@@ -75,6 +75,7 @@ export function captureFromDataset(key: DatasetKey, side: ContainerSide, opts: D
       side,
       panelSection: Math.min(6, Math.max(1, Math.ceil(cx / (100 / 6)))),
       areaCm2,
+      lengthCm: Math.round(Math.max((b.w / 100) * sceneW, (b.h / 100) * sceneH) * 10) / 10,
       confidence: 0.84 + ((i * 37) % 14) / 100,
       isNewDamage: fresh.has(i),
       bbox: { x: b.x, y: b.y, w: b.w, h: b.h },

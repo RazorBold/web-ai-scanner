@@ -1,4 +1,5 @@
 import { CurrencyCode, DefectItem, DefectType, RateCard, SeverityLevel } from '@/types/cdd';
+import { DEFAULT_MEASURE_RULES, assessMeasured } from '@/lib/measure';
 
 const CHAR_VALUES: Record<string, number> = {
   A: 10, B: 12, C: 13, D: 14, E: 15, F: 16, G: 17, H: 18, I: 19, J: 20,
@@ -90,11 +91,14 @@ export const DEFAULT_RATE_CARD: RateCard = {
     MODERATE: 1.45,
     MAJOR: 2.1,
   },
+  measure: DEFAULT_MEASURE_RULES,
 };
 
 export function calculateDefectCost(defect: DefectItem, rateCard: RateCard): number {
-  const baseIdr =
-    defect.type === 'SEAL_ANOMALY'
+  const measured = assessMeasured(defect, rateCard.measure);
+  const baseIdr = measured
+    ? measured.costIdr
+    : defect.type === 'SEAL_ANOMALY'
       ? rateCard.ratesPerCm2Idr.SEAL_ANOMALY
       : defect.areaCm2 * rateCard.ratesPerCm2Idr[defect.type] * rateCard.severityMultiplier[defect.severity];
 

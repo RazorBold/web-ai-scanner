@@ -18,7 +18,8 @@ import { ContainerViewport } from '@/components/ContainerViewport';
 import { Box, ContainerMark, RiskChip, StatusTag, btn, field, fieldInline, panel } from '@/components/ui';
 import { CameraCapture, ContainerSide, DefectType, SeverityLevel, ViewMode } from '@/types/cdd';
 import { HEAT_INTENSITY, MARKABLE_TYPES, SEVERITY_ORDER, SEVERITY_WORD, defectLabel, estimateAreaCm2, typeWord } from '@/lib/damage-review';
-import { formatCurrency, validateIso6346 } from '@/lib/iso6346';
+import { calculateDefectCost, formatCurrency, validateIso6346 } from '@/lib/iso6346';
+import { assessMeasured, estimateLengthCm, showsLength, takesDepth } from '@/lib/measure';
 
 const VIEW_MODES: { id: ViewMode; label: string }[] = [
   { id: 'markers', label: 'Damage' },
@@ -110,6 +111,10 @@ export default function GateInspectionPage() {
   const [draftSeverity, setDraftSeverity] = useState<SeverityLevel>('MINOR');
   const [draftConfidence, setDraftConfidence] = useState(100);
   const [draftNew, setDraftNew] = useState(true);
+  // Length starts as the box estimate (null) until someone types over it.
+  const [draftLength, setDraftLength] = useState<string | null>(null);
+  const [draftDepth, setDraftDepth] = useState('');
+  const [draftToMetal, setDraftToMetal] = useState(false);
   // Full-screen camera card: Esc leaves it, and the page behind stops scrolling.
   useEffect(() => {
     if (!cameraFull) return;
@@ -154,24 +159,41 @@ export default function GateInspectionPage() {
     setDraft(null);
     setDrawWhere(null);
   };
+  const draftAutoLength = activeDraft ? estimateLengthCm(activeDraft.box, activeCapture) : 0;
+  const draftLengthCm = draftLength === null || draftLength === '' ? draftAutoLength : Math.max(0, Number(draftLength));
+  const draftDepthMm = takesDepth(draftType) && draftDepth !== '' ? Math.max(0, Number(draftDepth)) : undefined;
+  const draftSize = {
+    type: draftType,
+    lengthCm: draftLengthCm,
+    depthMm: draftDepthMm,
+    toMetal: draftType === 'SCRATCH' ? draftToMetal : undefined,
+  };
+  const draftMeasured = activeDraft ? assessMeasured(draftSize, rateCard.measure) : null;
+  const draftFinalSeverity = draftMeasured?.severity ?? draftSeverity;
+
   const saveDraft = () => {
     if (!activeDraft) return;
     const { box } = activeDraft;
+    const severity = draftFinalSeverity;
     const allMarkers = SIDES.flatMap((s) => activeInspection.captures[s].defects.map((d) => d.markerNumber));
     const cx = box.x + box.w / 2;
     addDefect(activeInspection.id, activeSide, {
-      id: `manual-${Date.now()}`,
+      // Marker numbers only grow, so they make the id unique.
+      id: `manual-${activeInspection.id}-${Math.max(0, ...allMarkers) + 1}`,
       markerNumber: Math.max(0, ...allMarkers) + 1,
       type: draftType,
-      label: defectLabel(draftType, draftSeverity),
-      severity: draftSeverity,
+      label: defectLabel(draftType, severity),
+      severity,
       side: activeSide,
       panelSection: Math.min(6, Math.max(1, Math.ceil(cx / (100 / 6)))),
       areaCm2: estimateAreaCm2(box, activeCapture),
+      lengthCm: draftSize.lengthCm,
+      depthMm: draftSize.depthMm,
+      toMetal: draftSize.toMetal,
       confidence: Math.min(100, Math.max(1, draftConfidence)) / 100,
       isNewDamage: draftNew,
       bbox: box,
-      hotspot: { cx, cy: box.y + box.h / 2, r: Math.min(12, Math.max(2.5, Math.max(box.w, box.h) * 0.9)), intensity: HEAT_INTENSITY[draftSeverity] },
+      hotspot: { cx, cy: box.y + box.h / 2, r: Math.min(12, Math.max(2.5, Math.max(box.w, box.h) * 0.9)), intensity: HEAT_INTENSITY[severity] },
     });
     cancelDraft();
   };
@@ -408,7 +430,13 @@ export default function GateInspectionPage() {
                 </label>
                 <label className="text-sm">
                   <span className="block mb-1 text-ink-2">How bad</span>
-                  <select value={draftSeverity} onChange={(e) => setDraftSeverity(e.target.value as SeverityLevel)} className={fieldInline}>
+                  <select
+                    value={draftFinalSeverity}
+                    onChange={(e) => setDraftSeverity(e.target.value as SeverityLevel)}
+                    disabled={Boolean(draftMeasured)}
+                    title={draftMeasured ? `Set by the ${draftMeasured.basis}` : undefined}
+                    className={`${fieldInline} disabled:bg-yard disabled:text-ink-2`}
+                  >
                     {SEVERITY_ORDER.map((s) => <option key={s} value={s}>{SEVERITY_WORD[s][0].toUpperCase() + SEVERITY_WORD[s].slice(1)}</option>)}
                   </select>
                 </label>
@@ -430,15 +458,75 @@ export default function GateInspectionPage() {
                   <input type="checkbox" checked={draftNew} onChange={(e) => setDraftNew(e.target.checked)} className="w-4 h-4 accent-harbor" />
                   New since entry
                 </label>
-                <div className="ml-auto flex items-center gap-2">
-                  <span className="text-sm text-ink-3">About {Math.round(estimateAreaCm2(activeDraft.box, activeCapture)).toLocaleString('en-US')} cm²</span>
+              </div>
+              {(showsLength(draftType) || takesDepth(draftType)) && (
+                <div className="mt-3 pt-3 border-t border-harbor/20 flex flex-wrap items-end gap-3">
+                  {showsLength(draftType) && (
+                    <label className="text-sm">
+                      <span className="block mb-1 text-ink-2">Length</span>
+                      <span className="relative inline-block">
+                        <input
+                          type="number"
+                          min={0}
+                          step={0.5}
+                          value={draftLength ?? draftAutoLength}
+                          onChange={(e) => setDraftLength(e.target.value)}
+                          className={`${fieldInline} w-28 pr-9`}
+                        />
+                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-3">cm</span>
+                      </span>
+                    </label>
+                  )}
+                  {draftType === 'SCRATCH' && (
+                    <label className="h-9 inline-flex items-center gap-2 text-sm text-ink cursor-pointer">
+                      <input type="checkbox" checked={draftToMetal} onChange={(e) => setDraftToMetal(e.target.checked)} className="w-4 h-4 accent-harbor" />
+                      Down to bare metal
+                    </label>
+                  )}
+                  {takesDepth(draftType) && (
+                    <label className="text-sm">
+                      <span className="block mb-1 text-ink-2">Depth</span>
+                      <span className="relative inline-block">
+                        <input
+                          type="number"
+                          min={0}
+                          placeholder="Not measured"
+                          value={draftDepth}
+                          onChange={(e) => setDraftDepth(e.target.value)}
+                          className={`${fieldInline} w-36 pr-10`}
+                        />
+                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-3">mm</span>
+                      </span>
+                    </label>
+                  )}
+                  <p className="text-xs text-ink-3 max-w-xs leading-snug pb-1">
+                    {takesDepth(draftType)
+                      ? 'Photos cannot show depth. Measure it with a straight edge and gauge; leave it empty to price by area.'
+                      : 'Estimated from the box. Type over it if you measured on the container.'}
+                  </p>
+                </div>
+              )}
+              <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+                  <span className="text-sm text-ink-3 mr-auto">
+                    About {Math.round(estimateAreaCm2(activeDraft.box, activeCapture)).toLocaleString('en-US')} cm²
+                    {', '}
+                    <strong className="font-semibold text-ink">
+                      {formatCurrency(
+                        calculateDefectCost(
+                          { ...draftSize, areaCm2: estimateAreaCm2(activeDraft.box, activeCapture), severity: draftFinalSeverity } as Parameters<typeof calculateDefectCost>[0],
+                          rateCard,
+                        ),
+                        rateCard.currency,
+                      )}
+                    </strong>
+                    {draftMeasured ? ` (${draftMeasured.belowMinimum ? 'normal wear, ' : ''}${draftMeasured.reason})` : ''}
+                  </span>
                   <button type="button" onClick={startDrawing} className={btn.ghost}>Redraw</button>
                   <button type="button" onClick={cancelDraft} className={btn.secondary}>Cancel</button>
                   <button type="button" onClick={saveDraft} className={btn.primary}>
                     <Check className="w-4 h-4" />
                     Save marker
                   </button>
-                </div>
               </div>
             </div>
           )}
@@ -454,7 +542,7 @@ export default function GateInspectionPage() {
             onDeleteDefect={(defectId) => deleteDefect(activeInspection.id, activeSide, defectId)}
             expanded={cameraFull}
             drawing={drawing}
-            onDrawn={(box) => { setDraft({ where: here, box }); setDrawWhere(null); }}
+            onDrawn={(box) => { setDraft({ where: here, box }); setDrawWhere(null); setDraftLength(null); }}
             draft={activeDraft?.box ?? null}
           />
 

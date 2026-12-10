@@ -1,5 +1,6 @@
-import { ContainerSide, DefectItem, DefectReview, DefectType, InspectionRecord, RateCard, SeverityLevel } from '@/types/cdd';
+import { ContainerSide, DefectItem, DefectReview, DefectType, InspectionRecord, MeasureRules, RateCard, SeverityLevel } from '@/types/cdd';
 import { calculateDefectCost } from '@/lib/iso6346';
+import { assessMeasured } from '@/lib/measure';
 
 export const SIDES: ContainerSide[] = ['LEFT', 'TOP', 'RIGHT', 'REAR'];
 
@@ -28,16 +29,33 @@ export function defectLabel(type: DefectType, severity: SeverityLevel) {
 }
 
 /**
- * What applies to a finding nobody has decided on yet:
- * light and minor marks count as normal wear; anything new and worse is billed.
+ * What applies to a finding nobody has decided on yet. With a measured size,
+ * anything the price list charges nothing for is normal wear. Without one,
+ * light and minor marks count as normal wear. Anything new and not normal wear is billed.
  */
-export function defaultReview(d: DefectItem): DefectReview {
-  const tolerated = d.severity === 'SLIGHTLY' || d.severity === 'MINOR';
+export function defaultReview(d: DefectItem, rules: MeasureRules): DefectReview {
+  const measured = assessMeasured(d, rules);
+  const tolerated = measured ? measured.costIdr === 0 : d.severity === 'SLIGHTLY' || d.severity === 'MINOR';
   return { tolerated, billable: d.isNewDamage && !tolerated };
 }
 
-export function reviewOf(d: DefectItem): DefectReview & { decided: boolean } {
-  return { ...(d.review ?? defaultReview(d)), decided: Boolean(d.review) };
+export function reviewOf(d: DefectItem, rules: MeasureRules): DefectReview & { decided: boolean } {
+  return { ...(d.review ?? defaultReview(d, rules)), decided: Boolean(d.review) };
+}
+
+/**
+ * A patch that records a new length, depth or bare-metal flag and, when the
+ * size now decides it, the severity and label that go with it.
+ */
+export function measurementPatch(
+  d: DefectItem,
+  change: Pick<Partial<DefectItem>, 'lengthCm' | 'depthMm' | 'toMetal'>,
+  rules: MeasureRules,
+): Partial<DefectItem> {
+  const next = { ...d, ...change };
+  const measured = assessMeasured(next, rules);
+  if (!measured) return change;
+  return { ...change, severity: measured.severity, label: defectLabel(d.type, measured.severity) };
 }
 
 export function allDefects(insp: InspectionRecord): DefectItem[] {
@@ -51,7 +69,7 @@ export function reviewTotals(insp: InspectionRecord, rateCard: RateCard) {
   let billableCost = 0;
   const defects = allDefects(insp);
   for (const d of defects) {
-    const r = reviewOf(d);
+    const r = reviewOf(d, rateCard.measure);
     if (r.decided) decided += 1;
     if (r.tolerated) tolerated += 1;
     if (r.billable) {

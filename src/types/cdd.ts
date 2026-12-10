@@ -45,6 +45,12 @@ export interface DefectItem {
   side: ContainerSide;
   panelSection: number; // e.g. 1..6 bay index
   areaCm2: number;
+  /** Longest side of the box in cm: the length of a scratch or crack, the width of a dent. */
+  lengthCm?: number;
+  /** Dent depth measured by the surveyor, in mm. Photos cannot show depth, so it stays empty until measured. */
+  depthMm?: number;
+  /** Scratch goes through the paint to bare metal. */
+  toMetal?: boolean;
   confidence: number; // 0..1
   isNewDamage: boolean;
   /** Normalized bounding box in percentage [0..100] of image dimensions */
@@ -137,6 +143,35 @@ export interface RateCard {
   /** Base cost per cm2 in IDR (converted dynamically for display) */
   ratesPerCm2Idr: Record<DefectType, number>;
   severityMultiplier: Record<SeverityLevel, number>;
+  /** Length and depth price lists; these replace the per-cm² price once a size is known. */
+  measure: MeasureRules;
+}
+
+export interface ScratchTier {
+  /** Upper bound in cm; null for the open-ended last tier, which is priced per cm. */
+  upToCm: number | null;
+  severity: SeverityLevel;
+  paintIdr: number;
+  metalIdr: number;
+}
+
+export interface DentTier {
+  /** Upper bound in mm; null for the open-ended last tier. */
+  upToMm: number | null;
+  severity: SeverityLevel;
+  action: string;
+  priceIdr: number;
+}
+
+export interface MeasureRules {
+  /** Scratches shorter than this are normal wear. */
+  scratchMinCm: number;
+  scratchTiers: ScratchTier[];
+  /** Dents shallower than this are normal wear. */
+  dentMinMm: number;
+  dentTiers: DentTier[];
+  /** Dents wider than this are at least the second tier, however shallow. */
+  dentWideCm: number;
 }
 
 export interface IntegrationEndpoint {

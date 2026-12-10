@@ -14,9 +14,11 @@ import {
   defaultReview,
   defectLabel,
   findEntryScan,
+  measurementPatch,
   reviewOf,
   reviewTotals,
 } from '@/lib/damage-review';
+import { assessMeasured, showsLength, takesDepth } from '@/lib/measure';
 import { ImageFrame } from '@/components/ImageFrame';
 import { Box, ContainerMark, PageHeader, btn, fieldInline, panel } from '@/components/ui';
 
@@ -153,19 +155,21 @@ function CompareContent() {
   const photoRatio = wide ? Math.min(exitRatio, 5.5) : 16 / 9;
 
   const decide = (d: DefectItem, patch: Partial<DefectReview>) => {
-    const { tolerated, billable } = reviewOf(d);
+    const { tolerated, billable } = reviewOf(d, rateCard.measure);
     updateDefect(current.id, side, d.id, { review: { tolerated, billable, ...patch } });
   };
   const setTolerated = (d: DefectItem, tolerated: boolean) =>
     // Tolerated wear is not charged; damage that needs repair is charged when it happened on our watch.
     decide(d, { tolerated, billable: !tolerated && d.isNewDamage });
   const setSeverity = (d: DefectItem, severity: SeverityLevel) => {
-    const { tolerated, billable } = reviewOf(d);
+    const { tolerated, billable } = reviewOf(d, rateCard.measure);
     updateDefect(current.id, side, d.id, { severity, label: defectLabel(d.type, severity), review: { tolerated, billable } });
   };
   const acceptSide = () => {
-    for (const d of rows) if (!d.review) updateDefect(current.id, side, d.id, { review: defaultReview(d) });
+    for (const d of rows) if (!d.review) updateDefect(current.id, side, d.id, { review: defaultReview(d, rateCard.measure) });
   };
+  const measure = (d: DefectItem, change: Pick<Partial<DefectItem>, 'lengthCm' | 'depthMm' | 'toMetal'>) =>
+    updateDefect(current.id, side, d.id, measurementPatch(d, change, rateCard.measure));
 
   const selectFromPhoto = (id: string) => {
     setFocusId(id);
@@ -296,7 +300,7 @@ function CompareContent() {
                   <th className="py-2.5 pl-4 pr-3 font-medium w-12">No.</th>
                   <th className="py-2.5 px-3 font-medium">Finding</th>
                   <th className="py-2.5 px-3 font-medium">Since</th>
-                  <th className="py-2.5 px-3 font-medium text-right">Area, cm²</th>
+                  <th className="py-2.5 px-3 font-medium">Size</th>
                   <th className="py-2.5 px-3 font-medium">How bad</th>
                   <th className="py-2.5 px-3 font-medium">Normal wear?</th>
                   <th className="py-2.5 px-3 font-medium">Charge</th>
@@ -306,8 +310,9 @@ function CompareContent() {
               </thead>
               <tbody className="divide-y divide-line">
                 {rows.map((d) => {
-                  const r = reviewOf(d);
+                  const r = reviewOf(d, rateCard.measure);
                   const cost = calculateDefectCost(d, rateCard);
+                  const measured = assessMeasured(d, rateCard.measure);
                   const focused = d.id === focusId;
                   return (
                     <tr
@@ -328,13 +333,55 @@ function CompareContent() {
                       <td className="py-2.5 px-3 whitespace-nowrap">
                         {d.isNewDamage ? <span className="font-semibold text-signal-700">New</span> : <span className="text-ink-3">Before entry</span>}
                       </td>
-                      <td className="py-2.5 px-3 text-right tabular-nums">{d.areaCm2.toFixed(1)}</td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <div className="tabular-nums text-ink-2">{d.areaCm2.toFixed(1)} cm²{takesDepth(d.type) && d.lengthCm != null ? `, ${Math.round(d.lengthCm)} cm wide` : ''}</div>
+                        {showsLength(d.type) && (
+                          <div className="mt-1 flex items-center gap-2">
+                            <span className="relative inline-block">
+                              <input
+                                type="number"
+                                min={0}
+                                step={0.5}
+                                aria-label={`Length of finding ${d.markerNumber}, cm`}
+                                value={d.lengthCm ?? ''}
+                                onChange={(e) => measure(d, { lengthCm: e.target.value === '' ? undefined : Math.max(0, Number(e.target.value)) })}
+                                className={`${fieldInline} h-8 w-20 pr-8`}
+                              />
+                              <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-ink-3">cm</span>
+                            </span>
+                            {d.type === 'SCRATCH' && (
+                              <label className="inline-flex items-center gap-1.5 text-xs text-ink-2 cursor-pointer">
+                                <input type="checkbox" checked={Boolean(d.toMetal)} onChange={(e) => measure(d, { toMetal: e.target.checked })} className="w-3.5 h-3.5 accent-harbor" />
+                                Bare metal
+                              </label>
+                            )}
+                          </div>
+                        )}
+                        {takesDepth(d.type) && (
+                          <div className="mt-1 flex items-center gap-2">
+                            <span className="relative inline-block">
+                              <input
+                                type="number"
+                                min={0}
+                                placeholder="Depth"
+                                aria-label={`Depth of finding ${d.markerNumber}, mm`}
+                                value={d.depthMm ?? ''}
+                                onChange={(e) => measure(d, { depthMm: e.target.value === '' ? undefined : Math.max(0, Number(e.target.value)) })}
+                                className={`${fieldInline} h-8 w-20 pr-9`}
+                              />
+                              <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-ink-3">mm</span>
+                            </span>
+                          </div>
+                        )}
+                      </td>
                       <td className="py-2.5 px-3">
                         <select
                           aria-label={`How bad is finding ${d.markerNumber}`}
                           value={d.severity}
                           onChange={(e) => setSeverity(d, e.target.value as SeverityLevel)}
-                          className={`${fieldInline} h-8`}
+                          disabled={Boolean(measured)}
+                          title={measured ? `Set by the ${measured.basis}` : undefined}
+                          className={`${fieldInline} h-8 disabled:bg-yard disabled:text-ink-2`}
                         >
                           {SEVERITY_ORDER.map((s) => (
                             <option key={s} value={s}>{SEVERITY_WORD[s][0].toUpperCase() + SEVERITY_WORD[s].slice(1)}</option>
@@ -363,8 +410,11 @@ function CompareContent() {
                           ]}
                         />
                       </td>
-                      <td className={`py-2.5 px-3 text-right tabular-nums whitespace-nowrap ${r.billable ? 'font-semibold text-ink' : 'text-ink-3 line-through'}`}>
-                        {formatCurrency(cost, rateCard.currency)}
+                      <td className="py-2.5 px-3 text-right tabular-nums whitespace-nowrap">
+                        <span className={r.billable ? 'font-semibold text-ink' : 'text-ink-3 line-through'}>{formatCurrency(cost, rateCard.currency)}</span>
+                        <span className="block text-xs text-ink-3">
+                          {measured ? `By ${measured.basis}, ${measured.belowMinimum ? 'normal wear' : measured.reason}` : 'By area'}
+                        </span>
                       </td>
                       <td className="py-2.5 pl-3 pr-4 whitespace-nowrap">
                         {r.decided ? (

@@ -11,6 +11,7 @@ import {
   DeploymentMode,
   InspectionRecord,
   IntegrationEndpoint,
+  MeasureRules,
   RateCard,
   ReviewStatus,
   ViewMode,
@@ -42,6 +43,7 @@ interface ScannerContextValue {
   rateCard: RateCard;
   setCurrency: (currency: CurrencyCode) => void;
   updateRatePerCm2: (type: DefectType, rateIdr: number) => void;
+  updateMeasureRules: (rules: MeasureRules) => void;
   deploymentMode: DeploymentMode;
   setDeploymentMode: (mode: DeploymentMode) => void;
   integrations: IntegrationEndpoint[];
@@ -116,6 +118,10 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
       ...prev,
       ratesPerCm2Idr: { ...prev.ratesPerCm2Idr, [type]: Math.max(0, rateIdr) },
     }));
+  };
+
+  const updateMeasureRules = (measure: MeasureRules) => {
+    setRateCard((prev) => ({ ...prev, measure }));
   };
 
   const toggleIntegration = (id: string) => {
@@ -279,6 +285,7 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
         rateCard,
         setCurrency,
         updateRatePerCm2,
+        updateMeasureRules,
         deploymentMode,
         setDeploymentMode,
         integrations,
