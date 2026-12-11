@@ -2,7 +2,7 @@
 
 import React, { Suspense, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Check, FileText } from 'lucide-react';
 import { useScanner } from '@/context/ScannerContext';
 import { ContainerSide, DefectItem, DefectReview, InspectionRecord, SeverityLevel } from '@/types/cdd';
@@ -124,7 +124,8 @@ function Photo({
 
 function CompareContent() {
   const searchParams = useSearchParams();
-  const { inspections, activeInspectionId, rateCard, updateDefect } = useScanner();
+  const router = useRouter();
+  const { inspections, activeInspectionId, setActiveInspectionId, rateCard, updateDefect } = useScanner();
 
   // A scan that another scan points back to is the entry half of a pair, not a row of its own.
   const options = useMemo(() => {
@@ -132,10 +133,18 @@ function CompareContent() {
     return inspections.filter((i) => !entryIds.has(i.id));
   }, [inspections]);
 
-  const [selectedId, setSelectedId] = useState(() => {
-    const wanted = searchParams.get('id') ?? activeInspectionId;
-    return options.some((o) => o.id === wanted) ? wanted : options[0]?.id;
-  });
+  // Follow the container picked elsewhere in the app. An entry scan opens the exit scan that pairs with it.
+  const toOption = (id: string | null) => {
+    if (!id) return undefined;
+    if (options.some((o) => o.id === id)) return id;
+    return options.find((o) => o.previousInspectionId === id)?.id;
+  };
+  const urlId = searchParams.get('id');
+  const selectedId = toOption(urlId) ?? toOption(activeInspectionId) ?? options[0]?.id;
+  const setSelectedId = (id: string) => {
+    setActiveInspectionId(id);
+    router.replace(`/compare?id=${id}`, { scroll: false });
+  };
   const [side, setSide] = useState<ContainerSide>('LEFT');
   const [focusId, setFocusId] = useState<string | null>(null);
 
