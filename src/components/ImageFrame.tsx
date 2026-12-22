@@ -37,11 +37,26 @@ export function ImageFrame({
   const scrolls = ratio > stage + 0.01;
 
   const photo = (
-    <>
-      <img src={src} alt={alt} className="absolute inset-0 w-full h-full" draggable={false} />
-      {children}
-    </>
-  );
+		<>
+			{src ? (
+				<img
+					src={src}
+					alt={alt}
+					className='absolute inset-0 w-full h-full object-contain'
+					draggable={false}
+				/>
+			) : (
+				<div className='absolute inset-0 flex flex-col items-center justify-center bg-yard text-ink-3'>
+					<span className='text-base font-semibold'>No photo uploaded</span>
+					<span className='text-xs mt-1'>
+						Upload a photo to inspect this side.
+					</span>
+				</div>
+			)}
+
+			{src && children}
+		</>
+	);
 
   return (
     <div className={`relative bg-ink overflow-hidden select-none ${rounded}`} style={{ aspectRatio: stage }}>

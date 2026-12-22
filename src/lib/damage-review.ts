@@ -58,26 +58,36 @@ export function measurementPatch(
   return { ...change, severity: measured.severity, label: defectLabel(d.type, measured.severity) };
 }
 
-export function allDefects(insp: InspectionRecord): DefectItem[] {
-  return SIDES.flatMap((s) => insp.captures[s]?.defects ?? []);
+export function allDefects(insp: InspectionRecord | undefined): DefectItem[] {
+	if (!insp || !insp.captures) return [];
+	return SIDES.flatMap((s) => insp.captures[s]?.defects ?? []);
 }
 
-export function reviewTotals(insp: InspectionRecord, rateCard: RateCard) {
-  let decided = 0;
-  let tolerated = 0;
-  let billableCount = 0;
-  let billableCost = 0;
-  const defects = allDefects(insp);
-  for (const d of defects) {
-    const r = reviewOf(d, rateCard.measure);
-    if (r.decided) decided += 1;
-    if (r.tolerated) tolerated += 1;
-    if (r.billable) {
-      billableCount += 1;
-      billableCost += calculateDefectCost(d, rateCard);
-    }
-  }
-  return { total: defects.length, decided, tolerated, billableCount, billableCost };
+export function reviewTotals(
+	insp: InspectionRecord | undefined,
+	rateCard: RateCard,
+) {
+	let decided = 0;
+	let tolerated = 0;
+	let billableCount = 0;
+	let billableCost = 0;
+	const defects = allDefects(insp);
+	for (const d of defects) {
+		const r = reviewOf(d, rateCard.measure);
+		if (r.decided) decided += 1;
+		if (r.tolerated) tolerated += 1;
+		if (r.billable) {
+			billableCount += 1;
+			billableCost += calculateDefectCost(d, rateCard);
+		}
+	}
+	return {
+		total: defects.length,
+		decided,
+		tolerated,
+		billableCount,
+		billableCost,
+	};
 }
 
 /**

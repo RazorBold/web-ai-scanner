@@ -15,6 +15,7 @@ interface ContainerViewportProps {
   rateCard: RateCard;
   editable?: boolean;
   onDeleteDefect?: (defectId: string) => void;
+  onUpdateDefect?: (defectId: string, patch: Partial<DefectItem>) => void;
   /** The card is full screen: photos grow to fill it and findings get their names. */
   expanded?: boolean;
   /** Drag on the photo to draw a box; it is handed to onDrawn. */
@@ -42,6 +43,7 @@ export function ContainerViewport({
   rateCard,
   editable = false,
   onDeleteDefect,
+  onUpdateDefect,
   expanded = false,
   drawing = false,
   onDrawn,
@@ -152,6 +154,19 @@ export function ContainerViewport({
                     <span className="text-ink-3 shrink-0" title="Model confidence">
                       {Math.round(defect.confidence * 100)}%
                     </span>
+                    {editable && onUpdateDefect && (
+                      <select
+                        value={defect.type}
+                        onChange={(e) => onUpdateDefect(defect.id, { type: e.target.value as DefectItem['type'], label: e.target.value })}
+                        className="w-24 rounded border border-line bg-paper px-1 py-0.5 text-xs text-ink"
+                        aria-label={`Edit marker ${defect.markerNumber} type`}
+                      >
+                        <option value="RUST">Rust</option>
+                        <option value="DENT">Dent</option>
+                        <option value="DEFORMATION">Deformation</option>
+                        <option value="SCRATCH">Scratch</option>
+                      </select>
+                    )}
                     {editable && onDeleteDefect && (
                       <button
                         type="button"
@@ -268,127 +283,186 @@ function SinglePanel({
   draft?: Box | null;
 }) {
   return (
-    <ImageFrame
-      src={capture.imageUrl}
-      alt={`${capture.side} camera view of ${containerId}`}
-      width={capture.width}
-      height={capture.height}
-      maxRatio={fit ? Infinity : maxRatio}
-      minRatio={minRatio}
-      hud={
-        <>
-          {/* Camera stamp — kept dark: it sits on the photo, not on the page */}
-          <div className="pointer-events-none absolute top-2.5 left-2.5 px-2 py-0.5 rounded bg-ink/80 text-xs text-white z-20">
-            {capture.cameraId}, {capture.timestamp}
-          </div>
-          {title && (
-            <div className="pointer-events-none absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded bg-paper text-sm font-semibold text-ink z-20">
-              {title}
-            </div>
-          )}
-        </>
-      }
-    >
+		<ImageFrame
+			src={capture.imageUrl}
+			alt={`${capture.side} camera view of ${containerId}`}
+			width={capture.width}
+			height={capture.height}
+			maxRatio={fit ? Infinity : maxRatio}
+			minRatio={minRatio}
+			hud={
+				<>
+					{/* Camera stamp — kept dark: it sits on the photo, not on the page */}
+					<div className='pointer-events-none absolute top-2.5 left-2.5 px-2 py-0.5 rounded bg-ink/80 text-xs text-white z-20'>
+						{capture.cameraId}, {capture.timestamp}
+					</div>
+					{title && (
+						<div className='pointer-events-none absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded bg-paper text-sm font-semibold text-ink z-20'>
+							{title}
+						</div>
+					)}
+				</>
+			}>
+			{!capture.imageUrl && (
+				<div className='flex flex-col items-center justify-center min-h-64 bg-yard text-ink-3 rounded-lg'>
+					<span>No photo uploaded</span>
+					<span className='text-xs mt-1'>
+						Upload a {capture.side.toLowerCase()} photo to inspect this side.
+					</span>
+				</div>
+			)}
 
-      {mode === 'heatmap' && (
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full pointer-events-none z-10">
-          <defs>
-            {capture.defects.map((d) => (
-              <radialGradient key={`grad-${d.id}`} id={`heat-${d.id}`} cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stopColor="#e0301e" stopOpacity={0.9 * d.hotspot.intensity} />
-                <stop offset="35%" stopColor="#f26a1b" stopOpacity={0.75 * d.hotspot.intensity} />
-                <stop offset="62%" stopColor="#facc15" stopOpacity={0.55 * d.hotspot.intensity} />
-                <stop offset="82%" stopColor="#14b8d4" stopOpacity={0.35 * d.hotspot.intensity} />
-                <stop offset="100%" stopColor="#1e5aa8" stopOpacity="0" />
-              </radialGradient>
-            ))}
-          </defs>
-          <rect width="100" height="100" fill="#0e2240" fillOpacity="0.3" />
-          {capture.defects.map((d) => (
-            <circle key={`spot-${d.id}`} cx={d.hotspot.cx} cy={d.hotspot.cy} r={d.hotspot.r * 1.45} fill={`url(#heat-${d.id})`} />
-          ))}
-        </svg>
-      )}
+			{mode === "heatmap" && (
+				<svg
+					viewBox='0 0 100 100'
+					preserveAspectRatio='none'
+					className='absolute inset-0 w-full h-full pointer-events-none z-10'>
+					<defs>
+						{capture.defects.map((d) => (
+							<radialGradient
+								key={`grad-${d.id}`}
+								id={`heat-${d.id}`}
+								cx='50%'
+								cy='50%'
+								r='50%'>
+								<stop
+									offset='0%'
+									stopColor='#e0301e'
+									stopOpacity={0.9 * d.hotspot.intensity}
+								/>
+								<stop
+									offset='35%'
+									stopColor='#f26a1b'
+									stopOpacity={0.75 * d.hotspot.intensity}
+								/>
+								<stop
+									offset='62%'
+									stopColor='#facc15'
+									stopOpacity={0.55 * d.hotspot.intensity}
+								/>
+								<stop
+									offset='82%'
+									stopColor='#14b8d4'
+									stopOpacity={0.35 * d.hotspot.intensity}
+								/>
+								<stop offset='100%' stopColor='#1e5aa8' stopOpacity='0' />
+							</radialGradient>
+						))}
+					</defs>
+					<rect width='100' height='100' fill='#0e2240' fillOpacity='0.3' />
+					{capture.defects.map((d) => (
+						<circle
+							key={`spot-${d.id}`}
+							cx={d.hotspot.cx}
+							cy={d.hotspot.cy}
+							r={d.hotspot.r * 1.45}
+							fill={`url(#heat-${d.id})`}
+						/>
+					))}
+				</svg>
+			)}
 
-      {mode === 'cost' && (
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full pointer-events-none z-10">
-          {capture.defects.map((d) => {
-            const colors = getDefectColor(d.type, d.severity);
-            return (
-              <rect
-                key={`mask-${d.id}`}
-                x={d.bbox.x}
-                y={d.bbox.y}
-                width={d.bbox.w}
-                height={d.bbox.h}
-                rx="0.6"
-                fill={colors.stroke}
-                fillOpacity="0.45"
-                stroke={colors.stroke}
-                strokeWidth="0.35"
-              />
-            );
-          })}
-        </svg>
-      )}
+			{mode === "cost" && (
+				<svg
+					viewBox='0 0 100 100'
+					preserveAspectRatio='none'
+					className='absolute inset-0 w-full h-full pointer-events-none z-10'>
+					{capture.defects.map((d) => {
+						const colors = getDefectColor(d.type, d.severity);
+						return (
+							<rect
+								key={`mask-${d.id}`}
+								x={d.bbox.x}
+								y={d.bbox.y}
+								width={d.bbox.w}
+								height={d.bbox.h}
+								rx='0.6'
+								fill={colors.stroke}
+								fillOpacity='0.45'
+								stroke={colors.stroke}
+								strokeWidth='0.35'
+							/>
+						);
+					})}
+				</svg>
+			)}
 
-      {mode === 'markers' && (
-        <div className="absolute inset-0 z-10">
-          {capture.defects.map((d: DefectItem) => {
-            const colors = getDefectColor(d.type, d.severity);
-            const isHovered = hoveredDefectId === d.id;
-            return (
-              <div
-                key={d.id}
-                onMouseEnter={() => onHoverDefect(d.id)}
-                onMouseLeave={() => onHoverDefect(null)}
-                style={{
-                  left: `${d.bbox.x}%`,
-                  top: `${d.bbox.y}%`,
-                  width: `${d.bbox.w}%`,
-                  height: `${d.bbox.h}%`,
-                  borderColor: colors.stroke,
-                  backgroundColor: isHovered ? colors.bg : 'transparent',
-                }}
-                className={`absolute border-2 rounded-[2px] transition-colors ${isHovered ? 'z-20 outline-2 outline-white' : ''}`}
-              >
-                <span
-                  style={{ backgroundColor: colors.stroke }}
-                  className="absolute -top-[22px] -left-[2px] min-w-[22px] h-5 px-1 rounded-t-[3px] text-xs font-bold text-ink flex items-center justify-center whitespace-nowrap"
-                >
-                  {d.markerNumber}
-                  {(isHovered || showLabels) && <span className="ml-1 font-semibold">{d.label}</span>}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      )}
+			{mode === "markers" && (
+				<div className='absolute inset-0 z-10'>
+					{capture.defects.map((d: DefectItem) => {
+						const colors = getDefectColor(d.type, d.severity);
+						const isHovered = hoveredDefectId === d.id;
+						return (
+							<div
+								key={d.id}
+								onMouseEnter={() => onHoverDefect(d.id)}
+								onMouseLeave={() => onHoverDefect(null)}
+								style={{
+									left: `${d.bbox.x}%`,
+									top: `${d.bbox.y}%`,
+									width: `${d.bbox.w}%`,
+									height: `${d.bbox.h}%`,
+									borderColor: colors.stroke,
+									backgroundColor: isHovered ? colors.bg : "transparent",
+								}}
+								className={`absolute border-2 rounded-[2px] transition-colors ${isHovered ? "z-20 outline-2 outline-white" : ""}`}>
+								<span
+									style={{ backgroundColor: colors.stroke }}
+									className='absolute -top-[22px] -left-[2px] min-w-[22px] h-5 px-1 rounded-t-[3px] text-xs font-bold text-ink flex items-center justify-center whitespace-nowrap'>
+									{d.markerNumber}
+									{(isHovered || showLabels) && (
+										<span className='ml-1 font-semibold'>{d.label}</span>
+									)}
+								</span>
+							</div>
+						);
+					})}
+				</div>
+			)}
 
-      {mode === 'markers' && draft && (
-        <div
-          style={{ left: `${draft.x}%`, top: `${draft.y}%`, width: `${draft.w}%`, height: `${draft.h}%` }}
-          className="absolute z-20 border-[3px] border-harbor bg-harbor/25 rounded-[2px] pointer-events-none"
-        >
-          <span className="absolute -top-[22px] -left-[3px] h-5 px-1.5 rounded-t-[3px] bg-harbor text-white text-xs font-bold flex items-center whitespace-nowrap">
-            New marker
-          </span>
-        </div>
-      )}
+			{mode === "markers" && draft && (
+				<div
+					style={{
+						left: `${draft.x}%`,
+						top: `${draft.y}%`,
+						width: `${draft.w}%`,
+						height: `${draft.h}%`,
+					}}
+					className='absolute z-20 border-[3px] border-harbor bg-harbor/25 rounded-[2px] pointer-events-none'>
+					<span className='absolute -top-[22px] -left-[3px] h-5 px-1.5 rounded-t-[3px] bg-harbor text-white text-xs font-bold flex items-center whitespace-nowrap'>
+						New marker
+					</span>
+				</div>
+			)}
 
-      {mode === 'markers' && drawing && onDrawn && <DrawLayer onDrawn={onDrawn} />}
+			{mode === "markers" && drawing && onDrawn && (
+				<DrawLayer onDrawn={onDrawn} />
+			)}
 
-      {(mode === 'ocr' || mode === 'raw') && (
-        <div className="absolute inset-0 pointer-events-none z-10">
-          {capture.ocrBbox && (
-            <OcrBox box={capture.ocrBbox} color="#1e5aa8" label={containerId} />
-          )}
-          {capture.isoBbox && isoCode && <OcrBox box={capture.isoBbox} color="#1e5aa8" label={isoCode} below />}
-          {capture.plateBbox && trailerPlate && <OcrBox box={capture.plateBbox} color="#f26a1b" label={trailerPlate} />}
-        </div>
-      )}
-    </ImageFrame>
-  );
+			{(mode === "ocr" || mode === "raw") && (
+				<div className='absolute inset-0 pointer-events-none z-10'>
+					{capture.ocrBbox && (
+						<OcrBox box={capture.ocrBbox} color='#1e5aa8' label={containerId} />
+					)}
+					{capture.isoBbox && isoCode && (
+						<OcrBox
+							box={capture.isoBbox}
+							color='#1e5aa8'
+							label={isoCode}
+							below
+						/>
+					)}
+					{capture.plateBbox && trailerPlate && (
+						<OcrBox
+							box={capture.plateBbox}
+							color='#f26a1b'
+							label={trailerPlate}
+						/>
+					)}
+				</div>
+			)}
+		</ImageFrame>
+	);
 }
 
 /** Captures a drag on the photo and reports the box in % of the photo. */
