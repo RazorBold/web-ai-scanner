@@ -7,19 +7,17 @@ import {
   Activity,
   Bell,
   Camera,
-  CloudCog,
   FileText,
   GitCompare,
   History,
   LogOut,
   Menu,
-  Server,
+  Tag,
   Upload,
   X,
 } from 'lucide-react';
 import { useScanner } from '@/context/ScannerContext';
 import { ContainerMark, RiskChip } from '@/components/ui';
-import { DATASET_CREDIT } from '@/lib/dataset-captures';
 import { signOut, useSession } from '@/lib/auth';
 
 const NAV_ITEMS = [
@@ -29,7 +27,7 @@ const NAV_ITEMS = [
   { href: '/history', label: 'History', icon: History },
   { href: '/reports', label: 'Survey reports', icon: FileText },
   { href: '/scan', label: 'Upload photos', icon: Upload },
-  { href: '/sync', label: 'Sync & rates', icon: CloudCog },
+  { href: '/sync', label: 'Repair rates', icon: Tag },
 ];
 
 function isActive(pathname: string, href: string) {
@@ -49,11 +47,6 @@ function Footer() {
     <footer className="no-print border-t border-line bg-paper">
       <div className="max-w-[1680px] mx-auto px-4 md:px-6 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <span className="text-xs text-ink-3">© 2026 Telkom Indonesia</span>
-        <div className="text-xs text-ink-3">
-          <a href={DATASET_CREDIT.url} target="_blank" rel="noreferrer" className="hover:text-harbor">
-            Demo photos: {DATASET_CREDIT.name}, Roboflow Universe, {DATASET_CREDIT.license}
-          </a>
-        </div>
       </div>
     </footer>
   );
@@ -98,7 +91,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     markAlertRead,
     markAllAlertsRead,
     setActiveInspectionId,
-    deploymentMode,
+    loadState,
+    hasUnsavedChanges,
   } = useScanner();
 
   const session = useSession();
@@ -162,12 +156,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </nav>
 
         <div className="m-3 p-3 rounded-lg bg-yard">
-          <div className="flex items-center gap-2 text-xs text-ink-3">
-            <Server className="w-3.5 h-3.5" />
-            Running on
-          </div>
-          <div className="mt-0.5 text-sm font-semibold text-ink">{deploymentMode}</div>
-          <div className="mt-3 pt-3 border-t border-line flex items-center justify-between text-xs text-ink-3">
+          <div className="flex items-center justify-between text-xs text-ink-3">
             <span className="truncate">
               <span className="block text-ink font-medium truncate">{session.name}</span>
               {session.role}
@@ -201,10 +190,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <span className="hidden sm:inline font-display text-xl font-semibold text-ink">
               {current?.label}
             </span>
-            <span className="hidden md:inline-flex items-center gap-1.5 ml-2 text-sm text-ink-3">
-              <span className="w-2 h-2 rounded-full bg-ok" />
-              Gate 01 cameras live
-            </span>
           </div>
 
           <div className="flex items-center gap-3">
@@ -231,6 +216,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
 
         <main className="flex-1 px-4 py-5 md:px-6 md:py-6 max-w-[1680px] w-full mx-auto">
+          {loadState === 'error' && (
+            <p role="alert" className="no-print mb-5 rounded-md border border-stop/30 bg-stop-50 px-4 py-2.5 text-sm text-stop">
+              Scans could not be loaded from the database. Refresh the page to try again.
+            </p>
+          )}
+          {hasUnsavedChanges && (
+            <p role="status" className="no-print mb-5 rounded-md border border-signal/30 bg-signal-50 px-4 py-2.5 text-sm text-signal-700">
+              Your changes are not saved to the database yet. They only show in this tab and disappear when you refresh.
+            </p>
+          )}
           {children}
         </main>
         <Footer />
@@ -271,6 +266,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
 
             <ul className="flex-1 overflow-y-auto divide-y divide-line">
+              {alerts.length === 0 && (
+                <li className="px-5 py-10 text-center text-sm text-ink-2">No scans are waiting for review.</li>
+              )}
               {alerts.map((alert) => (
                 <li key={alert.id}>
                   <button

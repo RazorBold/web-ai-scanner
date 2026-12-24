@@ -294,7 +294,7 @@ function SinglePanel({
 				<>
 					{/* Camera stamp — kept dark: it sits on the photo, not on the page */}
 					<div className='pointer-events-none absolute top-2.5 left-2.5 px-2 py-0.5 rounded bg-ink/80 text-xs text-white z-20'>
-						{capture.cameraId}, {capture.timestamp}
+						{[capture.cameraId, capture.timestamp].filter(Boolean).join(", ")}
 					</div>
 					{title && (
 						<div className='pointer-events-none absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded bg-paper text-sm font-semibold text-ink z-20'>

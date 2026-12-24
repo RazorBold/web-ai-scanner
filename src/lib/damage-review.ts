@@ -113,7 +113,7 @@ export const HEAT_INTENSITY: Record<SeverityLevel, number> = { SLIGHTLY: 0.6, MI
 
 /**
  * Rough area of a box drawn on a photo, in cm². Assumes the frame spans about
- * 16 m for a portal line scan and 3 m for a close-up, same as the dataset import.
+ * 16 m for a portal line scan and 3 m for a close-up.
  */
 export function estimateAreaCm2(box: { w: number; h: number }, frame: { width?: number; height?: number }) {
   const aspect = frame.width && frame.height ? frame.width / frame.height : 16 / 9;

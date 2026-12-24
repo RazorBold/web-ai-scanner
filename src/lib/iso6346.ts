@@ -49,6 +49,7 @@ export function validateIso6346(rawId: string): IsoValidationResult {
 
 export function mapIsoCodeMeta(isoCode: string): { capacity: string; containerType: string } {
   const code = isoCode.trim().toUpperCase();
+  if (!code) return { capacity: '', containerType: '' };
   const lenChar = code[0];
   const typeChar = code[2];
 
@@ -65,6 +66,12 @@ export function mapIsoCodeMeta(isoCode: string): { capacity: string; containerTy
     typeChar === 'P' ? 'Flat Rack' : 'Dry';
 
   return { capacity, containerType };
+}
+
+/** "22G1, 20ft dry", or "ISO code not recorded" when the database has none. */
+export function describeIso(insp: { isoCode: string; capacity: string; containerType: string }): string {
+  if (!insp.isoCode) return 'ISO code not recorded';
+  return `${insp.isoCode}, ${insp.capacity} ${insp.containerType.toLowerCase()}`;
 }
 
 export const CURRENCY_RATES_FROM_IDR: Record<CurrencyCode, { symbol: string; factor: number }> = {

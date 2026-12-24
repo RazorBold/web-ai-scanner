@@ -9,15 +9,16 @@ import { useScanner } from "@/context/ScannerContext";
 import { ContainerSide, DefectItem } from "@/types/cdd";
 import {
 	calculateDefectCost,
+	describeIso,
 	formatCurrency,
 	getDefectColor,
 } from "@/lib/iso6346";
 import { ImageFrame } from "@/components/ImageFrame";
 import { showsLength, takesDepth } from "@/lib/measure";
-import { DATASET_CREDIT } from "@/lib/dataset-captures";
 import { reviewOf, reviewTotals } from "@/lib/damage-review";
 import {
 	ContainerMark,
+	NoScans,
 	RiskChip,
 	StatusTag,
 	btn,
@@ -36,6 +37,7 @@ function ReportContent() {
 	const searchParams = useSearchParams();
 	const {
 		inspections,
+		loadState,
 		activeInspectionId,
 		rateCard,
 		updateInspectionStatus,
@@ -66,10 +68,7 @@ function ReportContent() {
 
 	const sidesWithPhotos = useMemo(() => {
 		if (!report) return [];
-		return SIDES.filter((s) => {
-			const cap = report.captures[s];
-			return (cap?.defects?.length ?? 0) > 0 || s === "LEFT" || s === "REAR";
-		});
+		return SIDES.filter((s) => report.captures[s]?.imageUrl);
 	}, [report]);
 
 	const meta: [string, React.ReactNode][] = report
@@ -80,35 +79,22 @@ function ReportContent() {
 				["Stage", report.stage],
 				["Source", report.source],
 				["Gate", report.gateName],
+				["ISO code", describeIso(report)],
+				["Trailer plate", report.trailerPlate || "Not recorded"],
 				[
-					"ISO code",
-					`${report.isoCode}, ${report.capacity} ${report.containerType.toLowerCase()}`,
+					"Seal",
+					report.sealStatus === "N/A" ? "Not checked" : report.sealStatus,
 				],
-				["Trailer plate", report.trailerPlate],
-				["Carrier", report.carrierType],
-				["Seal", report.sealStatus],
 				[
 					"Hazmat placard",
-					report.hazmatStatus === "N/A" ? "None" : report.hazmatStatus,
+					report.hazmatStatus === "N/A" ? "Not checked" : report.hazmatStatus,
 				],
-				["Captured by", `${report.capturedBy}, ${report.contact}`],
-				["Manager", report.manager],
+				["Captured by", report.capturedBy],
 			]
 		: [];
 
 	// ✅ EARLY RETURN SETELAH SEMUA HOOKS
-	if (!report) {
-		return (
-			<div className='p-6 text-ink-3'>
-				<p className='text-lg font-medium'>No inspection data available.</p>
-				<p className='text-sm mt-1'>
-					{inspections.length === 0
-						? "Loading from database…"
-						: "Select an inspection from the list."}
-				</p>
-			</div>
-		);
-	}
+	if (!report) return <NoScans state={loadState} />;
 
 	return (
 		<div className='space-y-5'>
@@ -370,7 +356,7 @@ function ReportContent() {
 								<figcaption className='flex items-baseline justify-between'>
 									<span className='font-semibold'>{SIDE_LABEL[side]}</span>
 									<span className='text-sm text-ink-3'>
-										{cap.cameraId}, {cap.timestamp}
+										{cap.timestamp}
 									</span>
 								</figcaption>
 								<div
@@ -436,20 +422,12 @@ function ReportContent() {
 					})}
 				</section>
 
-				<p className='text-xs text-ink-3'>
-					Photographs:{" "}
-					<a className='underline' href={DATASET_CREDIT.url}>
-						{DATASET_CREDIT.name}
-					</a>
-					, {DATASET_CREDIT.author}, {DATASET_CREDIT.license}.
-				</p>
-
 				<footer className='pt-8 grid grid-cols-2 gap-10 text-sm text-ink-3'>
 					<div className='pt-2 border-t border-ink-3'>
 						Surveyor, {report.capturedBy}
 					</div>
 					<div className='pt-2 border-t border-ink-3'>
-						Approved by, {report.manager}
+						Approved by
 					</div>
 				</footer>
 			</article>

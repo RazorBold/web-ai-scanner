@@ -19,6 +19,7 @@ import { ContainerViewport } from "@/components/ContainerViewport";
 import {
 	Box,
 	ContainerMark,
+	NoScans,
 	RiskChip,
 	StatusTag,
 	btn,
@@ -30,7 +31,6 @@ import {
 	CameraCapture,
 	ContainerSide,
 	DefectType,
-	InspectionRecord,
 	SeverityLevel,
 	ViewMode,
 } from "@/types/cdd";
@@ -45,6 +45,7 @@ import {
 } from "@/lib/damage-review";
 import {
 	calculateDefectCost,
+	describeIso,
 	formatCurrency,
 	validateIso6346,
 } from "@/lib/iso6346";
@@ -164,6 +165,7 @@ function Row({
 export default function GateInspectionPage() {
 	const {
 		inspections,
+		loadState,
 		activeInspection,
 		setActiveInspectionId,
 		activeSide,
@@ -296,18 +298,7 @@ export default function GateInspectionPage() {
 	/* 3. EARLY RETURN SETELAH SEMUA HOOKS                              */
 	/* ================================================================ */
 
-	if (!activeInspection || !activeInspection.captures) {
-		return (
-			<div className='p-6 text-ink-3'>
-				<p className='text-lg font-medium'>No inspection data available.</p>
-				<p className='text-sm mt-1'>
-					{inspections.length === 0
-						? "Loading from database…"
-						: "Select an inspection from the list."}
-				</p>
-			</div>
-		);
-	}
+	if (inspections.length === 0) return <NoScans state={loadState} />;
 
 	/* ================================================================ */
 	/* 4. HANDLERS (setelah early return, aman pakai activeInspection)  */
@@ -387,13 +378,7 @@ export default function GateInspectionPage() {
 					<div>
 						<ContainerMark id={activeInspection.containerId} size='lg' />
 						<div className='mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-2'>
-							<span>
-								<strong className='font-semibold text-ink'>
-									{activeInspection.isoCode}
-								</strong>{" "}
-								{activeInspection.capacity}{" "}
-								{activeInspection.containerType.toLowerCase()}
-							</span>
+							<span>{describeIso(activeInspection)}</span>
 							<span>{activeInspection.stage}</span>
 							<span>{activeInspection.gateName}</span>
 						</div>
@@ -506,25 +491,27 @@ export default function GateInspectionPage() {
 									{isoValidation.isCheckDigitValid
 										? ocrWasRead
 											? `Check digit matches. Read with ${Math.round(activeInspection.ocrConfidence * 100)}% confidence.`
-											: "Check digit matches. Typed in by hand, not read by the camera."
-										: `Check digit should be ${isoValidation.expectedCheckDigit ?? "?"}. Compare with the crop before approving.`}
+											: "Check digit matches."
+										: `Check digit should be ${isoValidation.expectedCheckDigit ?? "?"}. Compare with the photo before approving.`}
 								</p>
 								<dl className='mt-2'>
 									<Row label='Trailer'>
 										<span className='font-display text-base font-bold'>
-											{activeInspection.trailerPlate}
+											{activeInspection.trailerPlate || "Not recorded"}
 										</span>
 									</Row>
 									<Row label='Seal'>
 										<span
 											className={`inline-flex items-center gap-1.5 font-semibold ${sealProblem ? "text-stop" : ""}`}>
 											{sealProblem && <ShieldAlert className='w-4 h-4' />}
-											{activeInspection.sealStatus}
+											{activeInspection.sealStatus === "N/A"
+												? "Not checked"
+												: activeInspection.sealStatus}
 										</span>
 									</Row>
 									<Row label='Hazmat placard' strong>
 										{activeInspection.hazmatStatus === "N/A"
-											? "None"
+											? "Not checked"
 											: activeInspection.hazmatStatus}
 									</Row>
 								</dl>
@@ -997,7 +984,6 @@ export default function GateInspectionPage() {
 							<Row label='Survey'>{activeInspection.surveyDate}</Row>
 							<Row label='Source'>{activeInspection.source}</Row>
 							<Row label='Captured by'>{activeInspection.capturedBy}</Row>
-							<Row label='Manager'>{activeInspection.manager}</Row>
 						</dl>
 					</Box>
 				</div>

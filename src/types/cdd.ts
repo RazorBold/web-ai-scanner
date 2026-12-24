@@ -24,8 +24,6 @@ export type ReviewStatus = 'To Be Reviewed' | 'Approved' | 'Flagged';
 
 export type CurrencyCode = 'IDR' | 'USD' | 'INR';
 
-export type DeploymentMode = 'Hybrid Edge-Cloud' | 'On-Premises' | 'Cloud';
-
 /** A person's decision on one finding, made in Entry vs exit. */
 export interface DefectReview {
   /** Within the wear the lease or EIR allows, so no repair is required. */
@@ -99,17 +97,11 @@ export interface InspectionRecord {
   riskLevel: RiskLevel;
   status: ReviewStatus;
   capturedBy: string;
-  contact: string;
-  manager: string;
-  carrierType: string;
   entryDate: string;
   surveyDate: string;
   ocrConfidence: number;
   captures: Record<ContainerSide, CameraCapture>;
   previousInspectionId?: string;
-  syncStatus: 'Synced' | 'Pending' | 'Failed';
-  pmsSynced: boolean;
-  wmsSynced: boolean;
 }
 
 export interface AlertEvent {
@@ -122,20 +114,6 @@ export interface AlertEvent {
   timestamp: string;
   gateName: string;
   read: boolean;
-}
-
-export interface CameraStream {
-  id: string;
-  name: string;
-  gate: string;
-  angle: ContainerSide;
-  rtspUrl: string;
-  status: 'ONLINE' | 'DEGRADED' | 'OFFLINE';
-  fps: number;
-  resolution: string;
-  calibrated: boolean;
-  envFilter: 'Standard' | 'Low-Light IR' | 'Rain Filter' | 'Anti-Glare';
-  previewImage: string;
 }
 
 export interface RateCard {
@@ -172,15 +150,4 @@ export interface MeasureRules {
   dentTiers: DentTier[];
   /** Dents wider than this are at least the second tier, however shallow. */
   dentWideCm: number;
-}
-
-export interface IntegrationEndpoint {
-  id: string;
-  name: string;
-  systemType: 'PMS' | 'WMS' | 'TMS' | 'Webhook';
-  url: string;
-  enabled: boolean;
-  lastDelivery: string;
-  lastStatus: number;
-  events: string[];
 }

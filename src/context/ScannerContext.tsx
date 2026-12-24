@@ -10,25 +10,16 @@ import React, {
 import {
 	AlertEvent,
 	CameraCapture,
-	CameraStream,
 	ContainerSide,
-	CurrencyCode,
 	DefectItem,
 	DefectType,
-	DeploymentMode,
 	InspectionRecord,
-	IntegrationEndpoint,
 	MeasureRules,
 	RateCard,
 	ReviewStatus,
 	ViewMode,
 } from "@/types/cdd";
-import {
-	INITIAL_ALERTS,
-	INITIAL_INTEGRATIONS,
-	INITIAL_STREAMS,
-} from "@/lib/mock-data";
-import { calculateDefectCost, DEFAULT_RATE_CARD } from "@/lib/iso6346";
+import { calculateDefectCost, DEFAULT_RATE_CARD, mapIsoCodeMeta } from "@/lib/iso6346";
 import { estimateAreaCm2 } from "@/lib/damage-review";
 import { useSession } from "@/lib/auth";
 import { EMPTY_INSPECTION, fetchInspections, saveInspection } from "@/lib/inspections";
@@ -37,8 +28,14 @@ import { EMPTY_INSPECTION, fetchInspections, saveInspection } from "@/lib/inspec
 /* 1. Interface                                                        */
 /* ================================================================== */
 
+/** Keadaan pemuatan riwayat dari database. */
+export type LoadState = "loading" | "ready" | "error";
+
 interface ScannerContextValue {
 	inspections: InspectionRecord[];
+	loadState: LoadState;
+	/** Ada perubahan yang belum tersimpan ke database (hilang saat refresh). */
+	hasUnsavedChanges: boolean;
 	activeInspection: InspectionRecord;
 	activeInspectionId: string;
 	setActiveInspectionId: (id: string) => void;
@@ -50,21 +47,9 @@ interface ScannerContextValue {
 	unreadAlertsCount: number;
 	markAlertRead: (id: string) => void;
 	markAllAlertsRead: () => void;
-	streams: CameraStream[];
-	updateStreamFilter: (
-		streamId: string,
-		envFilter: CameraStream["envFilter"],
-	) => void;
-	toggleStreamCalibration: (streamId: string) => void;
 	rateCard: RateCard;
-	setCurrency: (currency: CurrencyCode) => void;
 	updateRatePerCm2: (type: DefectType, rateIdr: number) => void;
 	updateMeasureRules: (rules: MeasureRules) => void;
-	deploymentMode: DeploymentMode;
-	setDeploymentMode: (mode: DeploymentMode) => void;
-	integrations: IntegrationEndpoint[];
-	toggleIntegration: (id: string) => void;
-	triggerIntegrationTest: (id: string) => void;
 	updateInspectionStatus: (id: string, status: ReviewStatus) => void;
 	updateInspectionOcr: (
 		id: string,
@@ -88,8 +73,7 @@ interface ScannerContextValue {
 		defectId: string,
 		patch: Partial<DefectItem>,
 	) => void;
-	addInspection: (inspection: InspectionRecord, alert?: AlertEvent) => Promise<void>;
-	retrySyncInspection: (id: string) => void;
+	addInspection: (inspection: InspectionRecord) => Promise<void>;
 	getInspectionTotals: (inspection: InspectionRecord) => {
 		totalAreaCm2: number;
 		totalCost: number;
@@ -137,18 +121,31 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 	// --- Inspections: dimuat dari PostgreSQL setelah login ---
 	const username = useSession()?.username;
 	const [inspections, setInspections] = useState<InspectionRecord[]>([]);
+	const [loadState, setLoadState] = useState<LoadState>("loading");
+
+	// Backend belum punya alamat untuk menyimpan perubahan ini, jadi dicatat
+	// supaya layar bisa memberi tahu bahwa perubahannya hanya sementara.
+	const [editedIds, setEditedIds] = useState<ReadonlySet<string>>(new Set());
+	const [ratesEdited, setRatesEdited] = useState(false);
 
 	useEffect(() => {
 		if (!username) return;
 		let cancelled = false;
 		fetchInspections()
 			.then((data) => {
-				if (!cancelled) setInspections(data);
+				if (cancelled) return;
+				setInspections(data);
+				setLoadState("ready");
 			})
-			.catch((err) => console.error("Gagal memuat riwayat:", err));
+			.catch((err) => {
+				console.error("Gagal memuat riwayat:", err);
+				if (!cancelled) setLoadState("error");
+			});
 		return () => {
 			cancelled = true;
 			setInspections([]);
+			setEditedIds(new Set());
+			setLoadState("loading");
 		};
 	}, [username]);
 
@@ -165,34 +162,51 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 		localStorage.setItem("activeInspectionId", activeInspectionId);
 	}, [activeInspectionId]);
 
-	// --- Alerts: localStorage (kecil, sering berubah) ---
-	const [alerts, setAlerts] = useState<AlertEvent[]>(() => {
-		if (typeof window !== "undefined") {
-			const saved = localStorage.getItem("alerts");
-			if (saved) {
-				try {
-					return JSON.parse(saved);
-				} catch (e) {
-					console.error("Failed to parse alerts from localStorage", e);
-				}
-			}
+	// --- Alerts: dihitung dari scan di database; yang disimpan hanya tanda sudah dibaca ---
+	const [readAlertIds, setReadAlertIds] = useState<string[]>(() => {
+		if (typeof window === "undefined") return [];
+		try {
+			const saved = JSON.parse(localStorage.getItem("readAlertIds") ?? "[]");
+			return Array.isArray(saved) ? saved : [];
+		} catch {
+			return [];
 		}
-		return INITIAL_ALERTS;
 	});
 
 	useEffect(() => {
-		localStorage.setItem("alerts", JSON.stringify(alerts));
-	}, [alerts]);
+		localStorage.setItem("readAlertIds", JSON.stringify(readAlertIds));
+		// Sisa alert contoh dari versi lama
+		localStorage.removeItem("alerts");
+	}, [readAlertIds]);
+
+	const alerts = useMemo<AlertEvent[]>(() => {
+		const read = new Set(readAlertIds);
+		return inspections.flatMap((item) => {
+			const count = Object.values(item.captures).reduce(
+				(sum, cap) => sum + cap.defects.length,
+				0,
+			);
+			if (item.status !== "To Be Reviewed" || count === 0) return [];
+			return [
+				{
+					id: item.id,
+					inspectionId: item.id,
+					containerId: item.containerId,
+					title: "Damage waiting for review",
+					description: `${count} ${count === 1 ? "finding" : "findings"} on this scan (${item.stage.toLowerCase()}).`,
+					riskLevel: item.riskLevel,
+					timestamp: item.surveyDate,
+					gateName: item.gateName,
+					read: read.has(item.id),
+				},
+			];
+		});
+	}, [inspections, readAlertIds]);
 
 	// --- State lain ---
 	const [activeSide, setActiveSide] = useState<ContainerSide>("REAR");
 	const [activeViewMode, setActiveViewMode] = useState<ViewMode>("markers");
-	const [streams, setStreams] = useState<CameraStream[]>(INITIAL_STREAMS);
 	const [rateCard, setRateCard] = useState<RateCard>(DEFAULT_RATE_CARD);
-	const [deploymentMode, setDeploymentMode] =
-		useState<DeploymentMode>("Hybrid Edge-Cloud");
-	const [integrations, setIntegrations] =
-		useState<IntegrationEndpoint[]>(INITIAL_INTEGRATIONS);
 
 	const activeInspection = useMemo(() => {
 		return (
@@ -210,41 +224,19 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 	/* ---------------- Alerts ---------------- */
 
 	const markAlertRead = (id: string) => {
-		setAlerts((prev) =>
-			prev.map((a) => (a.id === id ? { ...a, read: true } : a)),
-		);
+		setReadAlertIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
 	};
 
 	const markAllAlertsRead = () => {
-		setAlerts((prev) => prev.map((a) => ({ ...a, read: true })));
-	};
-
-	/* ---------------- Streams ---------------- */
-
-	const updateStreamFilter = (
-		streamId: string,
-		envFilter: CameraStream["envFilter"],
-	) => {
-		setStreams((prev) =>
-			prev.map((s) => (s.id === streamId ? { ...s, envFilter } : s)),
-		);
-	};
-
-	const toggleStreamCalibration = (streamId: string) => {
-		setStreams((prev) =>
-			prev.map((s) =>
-				s.id === streamId ? { ...s, calibrated: !s.calibrated } : s,
-			),
-		);
+		setReadAlertIds((prev) => [
+			...new Set([...prev, ...alerts.map((a) => a.id)]),
+		]);
 	};
 
 	/* ---------------- Rate card ---------------- */
 
-	const setCurrency = (currency: CurrencyCode) => {
-		setRateCard((prev) => ({ ...prev, currency }));
-	};
-
 	const updateRatePerCm2 = (type: DefectType, rateIdr: number) => {
+		setRatesEdited(true);
 		setRateCard((prev) => ({
 			...prev,
 			ratesPerCm2Idr: { ...prev.ratesPerCm2Idr, [type]: Math.max(0, rateIdr) },
@@ -252,130 +244,83 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 	};
 
 	const updateMeasureRules = (measure: MeasureRules) => {
+		setRatesEdited(true);
 		setRateCard((prev) => ({ ...prev, measure }));
-	};
-
-	/* ---------------- Integrations ---------------- */
-
-	const toggleIntegration = (id: string) => {
-		setIntegrations((prev) =>
-			prev.map((intg) =>
-				intg.id === id ? { ...intg, enabled: !intg.enabled } : intg,
-			),
-		);
-	};
-
-	const triggerIntegrationTest = (id: string) => {
-		const now = new Date().toISOString().replace("T", " ").slice(0, 19);
-		setIntegrations((prev) =>
-			prev.map((intg) =>
-				intg.id === id ? { ...intg, lastDelivery: now, lastStatus: 200 } : intg,
-			),
-		);
 	};
 
 	/* ---------------- Inspection mutations ---------------- */
 
-	const updateInspectionStatus = (id: string, status: ReviewStatus) => {
+	/** Ubah satu inspeksi di layar dan tandai belum tersimpan ke database. */
+	const editInspection = (
+		id: string,
+		change: (item: InspectionRecord) => InspectionRecord,
+	) => {
 		setInspections((prev) =>
-			prev.map((item) => (item.id === id ? { ...item, status } : item)),
+			prev.map((item) => (item.id === id ? change(item) : item)),
 		);
+		setEditedIds((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
 	};
+
+	const editDefects = (
+		id: string,
+		side: ContainerSide,
+		change: (defects: DefectItem[]) => DefectItem[],
+	) =>
+		editInspection(id, (item) => {
+			const capture = item.captures[side];
+			return {
+				...item,
+				captures: {
+					...item.captures,
+					[side]: { ...capture, defects: change(capture.defects) },
+				},
+			};
+		});
+
+	const updateInspectionStatus = (id: string, status: ReviewStatus) =>
+		editInspection(id, (item) => ({ ...item, status }));
 
 	const updateInspectionOcr = (
 		id: string,
 		containerId: string,
 		isoCode: string,
 		trailerPlate: string,
-	) => {
-		setInspections((prev) =>
-			prev.map((item) =>
-				item.id === id
-					? {
-							...item,
-							containerId: containerId.toUpperCase(),
-							isoCode: isoCode.toUpperCase(),
-							trailerPlate: trailerPlate.toUpperCase(),
-						}
-					: item,
-			),
-		);
-	};
+	) =>
+		editInspection(id, (item) => ({
+			...item,
+			containerId: containerId.toUpperCase(),
+			isoCode: isoCode.toUpperCase(),
+			...mapIsoCodeMeta(isoCode),
+			trailerPlate: trailerPlate.toUpperCase(),
+		}));
 
 	const deleteDefect = (
 		inspectionId: string,
 		side: ContainerSide,
 		defectId: string,
-	) => {
-		setInspections((prev) =>
-			prev.map((item) => {
-				if (item.id !== inspectionId) return item;
-				const capture = item.captures[side];
-				return {
-					...item,
-					captures: {
-						...item.captures,
-						[side]: {
-							...capture,
-							defects: capture.defects.filter((d) => d.id !== defectId),
-						},
-					},
-				};
-			}),
+	) =>
+		editDefects(inspectionId, side, (defects) =>
+			defects.filter((d) => d.id !== defectId),
 		);
-	};
 
 	const addDefect = (
 		inspectionId: string,
 		side: ContainerSide,
 		defect: DefectItem,
-	) => {
-		setInspections((prev) =>
-			prev.map((item) => {
-				if (item.id !== inspectionId) return item;
-				const capture = item.captures[side];
-				return {
-					...item,
-					captures: {
-						...item.captures,
-						[side]: {
-							...capture,
-							defects: [...capture.defects, defect],
-						},
-					},
-				};
-			}),
-		);
-	};
+	) => editDefects(inspectionId, side, (defects) => [...defects, defect]);
 
 	const updateDefect = (
 		inspectionId: string,
 		side: ContainerSide,
 		defectId: string,
 		patch: Partial<DefectItem>,
-	) => {
-		setInspections((prev) =>
-			prev.map((item) => {
-				if (item.id !== inspectionId) return item;
-				const capture = item.captures[side];
-				return {
-					...item,
-					captures: {
-						...item.captures,
-						[side]: {
-							...capture,
-							defects: capture.defects.map((d) =>
-								d.id === defectId ? { ...d, ...patch } : d,
-							),
-						},
-					},
-				};
-			}),
+	) =>
+		editDefects(inspectionId, side, (defects) =>
+			defects.map((d) => (d.id === defectId ? { ...d, ...patch } : d)),
 		);
-	};
 
 	/** Simpan scan baru ke PostgreSQL, lalu tampilkan. */
-	const addInspection = async (inspection: InspectionRecord, alert?: AlertEvent) => {
+	const addInspection = async (inspection: InspectionRecord) => {
 		// Lengkapi luas kerusakan sebelum disimpan
 		const normalized: InspectionRecord = {
 			...inspection,
@@ -394,22 +339,25 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 		};
 
 		const inspectionId = await saveInspection(normalized);
-		setInspections((prev) => [{ ...normalized, id: inspectionId }, ...prev]);
-		setActiveInspectionId(inspectionId);
-
-		if (alert) {
-			setAlerts((prev) => [{ ...alert, inspectionId }, ...prev]);
+		// Tampilkan persis seperti yang tersimpan di database. Kalau gagal dimuat
+		// ulang, scannya tetap sudah tersimpan, jadi jangan dianggap gagal.
+		let saved: InspectionRecord[] | null = null;
+		try {
+			saved = await fetchInspections();
+		} catch (err) {
+			console.error("Scan tersimpan, tetapi riwayat gagal dimuat ulang:", err);
 		}
-	};
-
-	const retrySyncInspection = (id: string) => {
 		setInspections((prev) =>
-			prev.map((item) =>
-				item.id === id
-					? { ...item, syncStatus: "Synced", pmsSynced: true, wmsSynced: true }
-					: item,
-			),
+			saved
+				? saved.map((item) =>
+						editedIds.has(item.id)
+							? (prev.find((p) => p.id === item.id) ?? item)
+							: item,
+					)
+				: [{ ...normalized, id: inspectionId }, ...prev],
 		);
+		if (saved) setLoadState("ready");
+		setActiveInspectionId(inspectionId);
 	};
 
 	/* ---------------- Totals ---------------- */
@@ -464,6 +412,8 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 		<ScannerContext.Provider
 			value={{
 				inspections,
+				loadState,
+				hasUnsavedChanges: editedIds.size > 0 || ratesEdited,
 				activeInspection,
 				activeInspectionId,
 				setActiveInspectionId,
@@ -475,25 +425,15 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 				unreadAlertsCount,
 				markAlertRead,
 				markAllAlertsRead,
-				streams,
-				updateStreamFilter,
-				toggleStreamCalibration,
 				rateCard,
-				setCurrency,
 				updateRatePerCm2,
 				updateMeasureRules,
-				deploymentMode,
-				setDeploymentMode,
-				integrations,
-				toggleIntegration,
-				triggerIntegrationTest,
 				updateInspectionStatus,
 				updateInspectionOcr,
 				deleteDefect,
 				addDefect,
 				updateDefect,
 				addInspection,
-				retrySyncInspection,
 				getInspectionTotals,
 				getSideTotals,
 			}}>

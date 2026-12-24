@@ -6,12 +6,12 @@ import { useRouter } from 'next/navigation';
 import { GitCompare, Search } from 'lucide-react';
 import { useScanner } from '@/context/ScannerContext';
 import { InspectionStage, ReviewStatus, RiskLevel } from '@/types/cdd';
-import { formatCurrency } from '@/lib/iso6346';
-import { ContainerMark, PageHeader, RiskChip, StatusTag, btn, field, fieldInline, panel } from '@/components/ui';
+import { describeIso, formatCurrency } from '@/lib/iso6346';
+import { ContainerMark, NoScans, PageHeader, RiskChip, StatusTag, btn, field, fieldInline, panel } from '@/components/ui';
 
 function HistoryContent() {
   const router = useRouter();
-  const { inspections, setActiveInspectionId, getInspectionTotals, rateCard } = useScanner();
+  const { inspections, loadState, setActiveInspectionId, getInspectionTotals, rateCard } = useScanner();
 
   const [query, setQuery] = useState('');
   const [stageFilter, setStageFilter] = useState<'ALL' | InspectionStage>('ALL');
@@ -38,6 +38,8 @@ function HistoryContent() {
     setActiveInspectionId(id);
     router.push('/');
   };
+
+  if (inspections.length === 0) return <NoScans state={loadState} />;
 
   const filtersActive = query || stageFilter !== 'ALL' || statusFilter !== 'ALL' || riskFilter !== 'ALL';
 
@@ -133,7 +135,7 @@ function HistoryContent() {
                       <button type="button" onClick={() => openInspection(item.id)} className="text-left hover:text-harbor">
                         <ContainerMark id={item.containerId} size="sm" />
                       </button>
-                      <div className="text-xs text-ink-3">{item.isoCode}, {item.capacity} {item.containerType.toLowerCase()}</div>
+                      <div className="text-xs text-ink-3">{describeIso(item)}</div>
                     </td>
                     <td className="py-3 px-3">
                       <div className="text-ink">{item.reportNumber}</div>

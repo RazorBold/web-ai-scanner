@@ -1,4 +1,5 @@
 import React from 'react';
+import Link from 'next/link';
 import { ReviewStatus, RiskLevel } from '@/types/cdd';
 import { validateIso6346 } from '@/lib/iso6346';
 
@@ -156,5 +157,18 @@ export function Box({
       </header>
       <div className={bodyClassName}>{children}</div>
     </section>
+  );
+}
+
+/** Shown in place of a page that needs scans while there are none to show. */
+export function NoScans({ state }: { state: 'loading' | 'ready' | 'error' }) {
+  if (state === 'loading') return <p className="p-6 text-ink-3">Loading scans…</p>;
+  if (state === 'error') return null; // The shell already shows the error.
+  return (
+    <div className={`${panel} px-6 py-14 text-center`}>
+      <p className="font-display text-xl font-semibold text-ink">No scans yet</p>
+      <p className="mt-1 mb-5 text-sm text-ink-2">Scan a container and it will show up here.</p>
+      <Link href="/scan" className={btn.primary}>Upload photos</Link>
+    </div>
   );
 }

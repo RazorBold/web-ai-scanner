@@ -58,10 +58,12 @@ export const EMPTY_INSPECTION: InspectionRecord = {
   id: "", reportNumber: "", containerId: "", isoCode: "", capacity: "", containerType: "",
   stage: "At Entry", source: "Mobile Camera", gateName: "", trailerPlate: "",
   hazmatStatus: "N/A", sealStatus: "N/A", riskLevel: "LOW", status: "To Be Reviewed",
-  capturedBy: "", contact: "", manager: "", carrierType: "", entryDate: "", surveyDate: "",
+  capturedBy: "", entryDate: "", surveyDate: "",
   ocrConfidence: 0, captures: emptyCaptures(),
-  syncStatus: "Pending", pmsSynced: false, wmsSynced: false,
 };
+
+const formatDate = (value: string | null) =>
+  value ? new Date(value).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" }) : "";
 
 function toDefect(d: DefectRow, side: ContainerSide): DefectItem {
   const cx = d.x + d.w / 2;
@@ -89,16 +91,14 @@ function toRecord(row: InspectionRow): InspectionRecord {
   for (const c of row.captures) {
     captures[c.side] = {
       ...emptyCapture(c.side),
-      timestamp: c.uploaded_at,
+      timestamp: formatDate(c.uploaded_at),
       imageUrl: `/api/data/files/${c.asset_id}`,
       width: c.width,
       height: c.height,
       defects: c.defects.map((d) => toDefect(d, c.side)),
     };
   }
-  const date = row.surveyed_at
-    ? new Date(row.surveyed_at).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })
-    : "";
+  const date = formatDate(row.surveyed_at);
   return {
     ...EMPTY_INSPECTION,
     ...mapIsoCodeMeta(row.iso_code ?? ""),

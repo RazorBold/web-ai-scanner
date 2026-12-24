@@ -20,7 +20,7 @@ import {
 } from '@/lib/damage-review';
 import { assessMeasured, showsLength, takesDepth } from '@/lib/measure';
 import { ImageFrame } from '@/components/ImageFrame';
-import { Box, ContainerMark, PageHeader, btn, fieldInline, panel } from '@/components/ui';
+import { Box, ContainerMark, NoScans, PageHeader, btn, fieldInline, panel } from '@/components/ui';
 
 const SIDE_LABEL: Record<ContainerSide, string> = { LEFT: 'Left side', TOP: 'Roof', RIGHT: 'Right side', REAR: 'Rear end' };
 
@@ -125,7 +125,7 @@ function Photo({
 function CompareContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const { inspections, activeInspectionId, setActiveInspectionId, rateCard, updateDefect } = useScanner();
+  const { inspections, loadState, activeInspectionId, setActiveInspectionId, rateCard, updateDefect } = useScanner();
 
   // A scan that another scan points back to is the entry half of a pair, not a row of its own.
   const options = useMemo(() => {
@@ -150,7 +150,7 @@ function CompareContent() {
 
   const current = options.find((o) => o.id === selectedId) ?? options[0];
   const entry = useMemo(() => (current ? findEntryScan(current, inspections) : null), [current, inspections]);
-  if (!current) return <p className="text-ink-2">No scans to compare yet.</p>;
+  if (!current) return <NoScans state={loadState} />;
 
   const totals = reviewTotals(current, rateCard);
   const exitCap = current.captures[side];

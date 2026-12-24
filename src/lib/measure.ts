@@ -1,7 +1,7 @@
 import { DefectItem, DefectType, MeasureRules, SeverityLevel } from '@/types/cdd';
 
 /**
- * Example price lists, to be replaced with the depot's own tariff in Sync & rates.
+ * Example price lists, to be replaced with the depot's own tariff in Repair rates.
  * Scratches are priced by length (and whether bare metal shows), dents by depth.
  */
 export const DEFAULT_MEASURE_RULES: MeasureRules = {
