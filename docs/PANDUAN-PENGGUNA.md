@@ -42,7 +42,7 @@ Siapkan empat foto: belakang (**REAR**), kiri (**LEFT**), kanan (**RIGHT**), dan
 2. Mulai dari sisi **REAR**, karena nomor kontainer, tipe, dan plat dibaca dari foto ini.
 3. Klik **Choose a photo**, pilih fotonya, lalu klik **Analyse photo**.
 4. Periksa kolom di sebelah kanan. Perbaiki kalau ada yang salah baca.
-   Di bawah foto juga muncul **Door locking bars**, yaitu perkiraan apakah tiang pintu lurus atau bengkok.
+   Tiang pintu juga ditandai di foto: hijau untuk lurus, merah untuk bengkok, kuning untuk cek manual.
 5. Pilih **Stage** (masuk, keluar, atau di yard) dan **Taken with** (sumber foto).
 6. Klik **Save REAR side**. Aplikasi pindah ke sisi berikutnya.
 7. Ulangi untuk LEFT, RIGHT, dan TOP.
@@ -76,7 +76,6 @@ Perubahan berikut baru tampil di layar dan **hilang saat halaman di-refresh**:
 - Koreksi nomor, tipe, dan plat **setelah** scan disimpan
 - Menambah, mengubah, atau menghapus kotak kerusakan
 - Keputusan di Entry vs exit
-- Hasil cek tiang pintu, yang hanya tampil saat scan sisi REAR
 - Perubahan harga di Repair rates
 
 Aplikasi menampilkan peringatan saat ada perubahan seperti ini. Kalau perubahan itu perlu masuk laporan, cetak laporannya sebelum refresh.

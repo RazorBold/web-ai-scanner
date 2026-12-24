@@ -35,10 +35,10 @@ Model berjalan di container terpisah. Kode dan file modelnya **belum ada di repo
 | Model | Container | Tugas |
 |---|---|---|
 | `rapidOCR.pt` dan library RapidOCR | `kontainer-ocr-api`, alamat `/scan` | Model mencari letak nomor, tipe, dan plat, lalu RapidOCR membaca tulisannya |
-| `best_batang.pt` | `kontainer-ocr-api`, alamat `/locking-bar` | Mencari tiang pintu dan mengukur lengkungannya |
+| `best_batang.pt` | `kontainer-ocr-api`, ikut dalam `/scan`, atau `/locking-bar` untuk tiang saja | Mencari tiang pintu dan mengukur lengkungannya |
 | Model kerusakan | `damage-ocr`, alamat `/detect` | Mencari kerusakan |
 
-Tiang pintu dinilai **BENGKOK** kalau lengkungannya lebih dari 1% panjang tiang, dan **CEK MANUAL** kalau 0,6% sampai 1%. Dataset-nya baru punya 5 foto tiang bengkok, dan belum satu pun dinilai BENGKOK. Karena itu hasilnya hanya info dan tidak disimpan ke database.
+Tiang pintu dinilai **BENGKOK** kalau lengkungannya lebih dari 1% panjang tiang, dan **CEK MANUAL** kalau 0,6% sampai 1%. Dataset-nya baru punya 5 foto tiang bengkok, dan belum satu pun dinilai BENGKOK. Karena itu hasilnya hanya info: tandanya ikut tersimpan di foto REAR, tetapi statusnya tidak punya kolom sendiri di database.
 
 ## Yang terjadi saat scan
 
