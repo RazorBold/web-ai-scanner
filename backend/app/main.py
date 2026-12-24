@@ -1,0 +1,140 @@
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, UploadFile, File, HTTPException, Request
+import httpx
+import psycopg
+
+from app.api.auth import router as auth_router
+from app.api.files import router as files_router
+from app.api.inspections import router as inspections_router
+from app.core.database import check_database, create_pool
+
+logger = logging.getLogger("uvicorn.error")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    pool = create_pool()
+    await pool.open(wait=False)
+    app.state.db_pool = pool
+    try:
+        yield
+    finally:
+        await pool.close()
+
+
+app = FastAPI(
+    title="Web AI Scanner Backend",
+    description="Backend API untuk Web AI Scanner",
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+app.include_router(auth_router)
+app.include_router(files_router)
+app.include_router(inspections_router)
+
+OCR_API_URL = "http://kontainer-ocr-api:4444"
+DAMAGE_API_URL = "http://damage-ocr:4445"
+
+
+@app.get("/")
+async def root():
+    return {
+        "service": "Web AI Scanner Backend",
+        "status": "running",
+    }
+
+
+@app.get("/health")
+async def health():
+    return {
+        "status": "healthy",
+        "service": "web-ai-scanner-backend",
+    }
+
+
+@app.get("/health/db")
+async def health_db(request: Request):
+    try:
+        result = await check_database(request.app.state.db_pool)
+    except psycopg.Error:
+        logger.exception("Pemeriksaan database gagal")
+        raise HTTPException(
+            status_code=503,
+            detail="Database tidak dapat dihubungi",
+        )
+
+    return {"status": "healthy", **result}
+
+
+async def forward_image(
+    upload: UploadFile,
+    target_url: str,
+    service_name: str,
+):
+    if not upload.content_type or not upload.content_type.startswith("image/"):
+        raise HTTPException(
+            status_code=400,
+            detail="File harus berupa gambar",
+        )
+
+    image_bytes = await upload.read()
+
+    if not image_bytes:
+        raise HTTPException(
+            status_code=400,
+            detail="File gambar kosong",
+        )
+
+    try:
+        async with httpx.AsyncClient(timeout=120.0) as client:
+            response = await client.post(
+                target_url,
+                files={
+                    "file": (
+                        upload.filename or "image.jpg",
+                        image_bytes,
+                        upload.content_type,
+                    )
+                },
+            )
+
+        if response.status_code >= 400:
+            raise HTTPException(
+                status_code=502,
+                detail=f"{service_name} gagal memproses gambar",
+            )
+
+        return response.json()
+
+    except httpx.RequestError:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Tidak dapat menghubungi {service_name}",
+        )
+
+    except ValueError:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Respons {service_name} bukan JSON yang valid",
+        )
+
+
+@app.post("/api/ai/scan")
+async def scan_ocr(file: UploadFile = File(...)):
+    return await forward_image(
+        upload=file,
+        target_url=f"{OCR_API_URL}/scan",
+        service_name="End-Rear-OCR",
+    )
+
+
+@app.post("/api/ai/detect")
+async def detect_damage(file: UploadFile = File(...)):
+    return await forward_image(
+        upload=file,
+        target_url=f"{DAMAGE_API_URL}/detect",
+        service_name="Damage-OCR",
+    )
