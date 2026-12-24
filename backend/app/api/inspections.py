@@ -3,7 +3,7 @@ from typing import Literal
 
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.api.auth import get_current_user
 from app.api.files import scan_site
@@ -39,6 +39,14 @@ class CaptureIn(BaseModel):
     defects: list[DefectIn] = Field(default=[], max_length=500)
 
 
+# Angka terakhir nomor kontainer dihitung dari 10 karakter sebelumnya (ISO 6346)
+def check_digit(number: str) -> int:
+    # Nilai huruf A=10 dan seterusnya, melewati kelipatan 11
+    letters = [n for n in range(10, 39) if n % 11]
+    values = [int(c) if c.isdigit() else letters[ord(c) - ord("A")] for c in number[:10]]
+    return sum(value * 2**i for i, value in enumerate(values)) % 11 % 10
+
+
 # Bentuk data satu scan lengkap
 class InspectionIn(BaseModel):
     container_number: str = Field(pattern=r"^[A-Z]{4}[0-9]{7}$")
@@ -47,6 +55,13 @@ class InspectionIn(BaseModel):
     stage: Literal["At Entry", "At Exit", "In Yard"]
     source: Literal["Mobile Camera", "Batch Upload", "Gate CCTV", "Gantry Portal"]
     captures: list[CaptureIn] = Field(min_length=1, max_length=4)
+
+    @field_validator("container_number")
+    @classmethod
+    def number_must_match_check_digit(cls, value: str) -> str:
+        if check_digit(value) != int(value[10]):
+            raise ValueError("Check digit nomor kontainer tidak cocok")
+        return value
 
 
 # Jaga agar kotak kerusakan tidak keluar dari foto

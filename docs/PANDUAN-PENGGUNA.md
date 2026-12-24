@@ -32,7 +32,9 @@ flowchart TD
 | **Keep me signed in** dicentang | Paling lama 30 hari, atau berakhir setelah 7 hari tidak dipakai |
 | Tidak dicentang | Paling lama 12 jam, atau berakhir setelah 2 jam tidak dipakai |
 
-Di komputer yang dipakai bersama, jangan centang pilihan itu, dan klik **Sign out** setelah selesai.
+Di komputer yang dipakai bersama, jangan centang pilihan itu, dan klik nama Anda di kanan atas, lalu **Sign out** setelah selesai.
+
+Tombol matahari/bulan di kanan atas mengganti mode terang dan gelap. Pilihannya diingat di browser itu. Laporan yang dicetak selalu berlatar putih.
 
 ## 2. Scan kontainer
 
@@ -52,7 +54,7 @@ Kalau berhasil, Anda pindah ke halaman **Gate inspection** dan scan tadi langsun
 
 > **Jangan refresh atau menutup halaman sebelum langkah 8.** Foto dan hasil analisis baru masuk database setelah tombol terakhir diklik.
 
-Nomor kontainer harus 4 huruf dan 7 angka. Tulisan **Check digit matches** berarti angka terakhirnya cocok dengan rumus standar ISO 6346. Kalau tidak cocok, bandingkan lagi dengan foto.
+Nomor kontainer harus 4 huruf dan 7 angka. Tulisan **Check digit matches** berarti angka terakhirnya cocok dengan rumus standar ISO 6346. Kalau tidak cocok, scan tidak bisa disimpan. Bandingkan lagi dengan foto, lalu betulkan.
 
 ## 3. Lihat hasil
 
@@ -66,7 +68,9 @@ Nomor kontainer harus 4 huruf dan 7 angka. Tulisan **Check digit matches** berar
 | **Cameras** | Disiapkan untuk CCTV gate, belum aktif |
 | Ikon lonceng | Scan yang punya kerusakan dan belum direview |
 
-Agar **Entry vs exit** bisa membandingkan, scan kontainer yang sama dua kali: sekali dengan stage **At entry**, sekali dengan **At exit**.
+Agar **Entry vs exit** bisa membandingkan, scan kontainer yang sama dua kali: sekali dengan stage **At entry**, sekali dengan **At exit**. Urutannya bebas: scan yang lebih lama menjadi **Before**, yang lebih baru menjadi **After**.
+
+Pasangannya dicari dari nomor kontainer yang sama persis. Kalau muncul peringatan nomor mirip atau tipe berbeda, periksa fotonya dulu, karena bisa jadi salah satunya salah baca atau kontainernya berbeda.
 
 ## 4. Yang belum tersimpan
 
@@ -88,7 +92,8 @@ Koreksi nomor, tipe, dan plat yang dibuat **sebelum** Finish inspection tetap te
 - **Tiang pintu** hanya info tambahan. Model masih sering menilai tiang bengkok sebagai lurus, jadi selalu periksa langsung.
 - **Luas dan panjang** diperkirakan dari ukuran kotak di foto, bukan hasil pengukuran.
 - **Biaya** memakai harga contoh, bukan tarif depo yang resmi.
-- **Label "New"** belum tentu berarti kerusakan baru. Umur kerusakan dari AI sebenarnya belum diketahui.
+- **Label "New"** adalah saran: di foto Before tidak ada kerusakan sejenis di tempat yang kira-kira sama. Sudut foto yang berbeda bisa membuatnya keliru, jadi betulkan di kolom **Since** kalau perlu. **Not compared** berarti belum ada scan pembanding.
+- **Tingkat keparahan** penyok dan karat dihitung dari perkiraan luas. Jenis lain selalu mulai dari Minor. Scan lama tetap memakai tingkat yang dulu.
 - **Not checked** pada segel dan plakat bahan berbahaya berarti belum ada data pemeriksaannya.
 
 ## 6. Kalau ada masalah
@@ -99,6 +104,6 @@ Koreksi nomor, tipe, dan plat yang dibuat **sebelum** Finish inspection tetap te
 | "That username and password do not match" | Periksa username dan password, atau minta bantuan admin |
 | "OCR gagal" | Isi nomor, tipe, dan plat secara manual, atau ulangi dengan foto yang lebih jelas |
 | "Deteksi kerusakan gagal" | Kalau ada tombol **Re-analyse photo**, klik lalu pilih fotonya lagi. Kalau tidak ada, klik **Analyse photo** sekali lagi |
-| "Data scan ditolak" | Periksa nomor kontainer: 4 huruf dan 7 angka |
+| "Data scan ditolak" | Periksa nomor kontainer: 4 huruf, 7 angka, dan check digit harus cocok |
 | "Scan gagal disimpan" | Jangan refresh. Klik **Finish inspection & submit** lagi. Kalau tetap gagal, hubungi admin |
 | "Scans could not be loaded from the database" | Refresh halaman. Kalau tetap muncul, hubungi admin |

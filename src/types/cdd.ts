@@ -50,7 +50,12 @@ export interface DefectItem {
   /** Scratch goes through the paint to bare metal. */
   toMetal?: boolean;
   confidence: number; // 0..1
+  /** Suggested by comparing with the earlier scan; false while there is nothing to compare with. */
   isNewDamage: boolean;
+  /** No earlier scan to compare with, so nobody can say yet whether this is new. */
+  ageUnknown?: boolean;
+  /** New or already there, once a person has decided. */
+  age?: 'NEW' | 'EXISTING';
   /** Normalized bounding box in percentage [0..100] of image dimensions */
   bbox: {
     x: number;
@@ -99,9 +104,10 @@ export interface InspectionRecord {
   capturedBy: string;
   entryDate: string;
   surveyDate: string;
+  /** Survey time as sent by the backend, used to order scans. */
+  surveyedAt: string;
   ocrConfidence: number;
   captures: Record<ContainerSide, CameraCapture>;
-  previousInspectionId?: string;
 }
 
 export interface AlertEvent {

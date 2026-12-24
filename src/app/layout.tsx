@@ -3,6 +3,7 @@ import { Barlow, Barlow_Condensed } from 'next/font/google';
 import './globals.css';
 import { ScannerProvider } from '@/context/ScannerContext';
 import { AppShell } from '@/components/AppShell';
+import { THEME_KEY } from '@/lib/theme';
 
 const barlow = Barlow({
   variable: '--font-barlow',
@@ -28,7 +29,20 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${barlow.variable} ${barlowCondensed.variable} h-full antialiased`}>
+    <html
+      lang="en"
+      data-theme="dark"
+      suppressHydrationWarning
+      className={`${barlow.variable} ${barlowCondensed.variable} h-full antialiased`}
+    >
+      <head>
+        {/* Applies the saved theme before the first paint, so light mode never flashes dark. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{if(localStorage.getItem("${THEME_KEY}")==="light")document.documentElement.dataset.theme="light"}catch(e){}})()`,
+          }}
+        />
+      </head>
       <body className="min-h-full bg-yard text-ink">
         <ScannerProvider>
           <AppShell>{children}</AppShell>

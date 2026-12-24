@@ -23,6 +23,7 @@ import { calculateDefectCost, DEFAULT_RATE_CARD, mapIsoCodeMeta } from "@/lib/is
 import { estimateAreaCm2 } from "@/lib/damage-review";
 import { useSession } from "@/lib/auth";
 import { EMPTY_INSPECTION, fetchInspections, saveInspection } from "@/lib/inspections";
+import { withComparison } from "@/lib/pairing";
 
 /* ================================================================== */
 /* 1. Interface                                                        */
@@ -120,7 +121,9 @@ function resolveAreaCm2(
 export function ScannerProvider({ children }: { children: React.ReactNode }) {
 	// --- Inspections: dimuat dari PostgreSQL setelah login ---
 	const username = useSession()?.username;
-	const [inspections, setInspections] = useState<InspectionRecord[]>([]);
+	const [scans, setInspections] = useState<InspectionRecord[]>([]);
+	// Dihitung ulang tiap ada perubahan, supaya koreksi nomor juga mengubah pasangannya
+	const inspections = useMemo(() => withComparison(scans), [scans]);
 	const [loadState, setLoadState] = useState<LoadState>("loading");
 
 	// Backend belum punya alamat untuk menyimpan perubahan ini, jadi dicatat

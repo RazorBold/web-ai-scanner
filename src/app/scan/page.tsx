@@ -21,11 +21,12 @@ import type {
 	DefectType,
 	InspectionRecord,
 	InspectionStage,
-	RiskLevel,
 } from "@/types/cdd";
 
 import { ImageFrame } from "@/components/ImageFrame";
+import { estimateAreaCm2 } from "@/lib/damage-review";
 import { mapIsoCodeMeta, validateIso6346 } from "@/lib/iso6346";
+import { severityFromArea } from "@/lib/pairing";
 import { ContainerMark, PageHeader, btn, field, panel } from "@/components/ui";
 
 /* ================================================================== */
@@ -256,22 +257,26 @@ function convertDetectionsToDefects(
 		const centerY = y + h / 2;
 		const confidence = clamp(Number(detection.confidence) || 0, 0, 1);
 		const markerNumber = defects.length + 1;
+		const areaCm2 = estimateAreaCm2(
+			{ w, h },
+			{ width: imageWidth, height: imageHeight },
+		);
 
 		defects.push({
 			id: `${inspectionId}-ai-${markerNumber}`,
 			markerNumber,
 			type,
 			label: type.replaceAll("_", " "),
-			severity: "MINOR",
+			severity: severityFromArea(type, areaCm2),
 			side,
 			panelSection: clamp(
 				Math.floor(centerX / (100 / PANEL_COUNT)) + 1,
 				1,
 				PANEL_COUNT,
 			),
-			areaCm2: 0,
+			areaCm2,
 			confidence,
-			isNewDamage: true,
+			isNewDamage: false,
 			bbox: { x, y, w, h },
 			hotspot: {
 				cx: centerX,
@@ -759,12 +764,15 @@ export default function UploadPhotosPage() {
 		const finalIsoCheck = validateIso6346(containerId);
 		const finalIsoMeta = mapIsoCodeMeta(isoCode);
 
-		// Hitung total defect dari semua sisi
-		const totalDefects = SIDES.reduce(
-			(sum, s) => sum + (allCaptures[s]?.defects.length ?? 0),
-			0,
-		);
-		const riskLevel: RiskLevel = totalDefects > 0 ? "MEDIUM" : "LOW";
+		// Nomor salah bisa membuat scan ini dibandingkan dengan kontainer lain
+		if (!finalIsoCheck.isCheckDigitValid) {
+			setOcrError(
+				finalIsoCheck.isValidFormat
+					? `Nomor kontainer belum benar: angka terakhir seharusnya ${finalIsoCheck.expectedCheckDigit}. Cocokkan dengan foto, lalu betulkan sebelum menyimpan.`
+					: "Nomor kontainer harus 4 huruf dan 7 angka.",
+			);
+			return;
+		}
 
 		// Bangun captures lengkap dari semua sisi
 		const captures = SIDES.reduce(
@@ -796,11 +804,12 @@ export default function UploadPhotosPage() {
 			gateName,
 			hazmatStatus: "N/A",
 			sealStatus: "N/A",
-			riskLevel,
+			riskLevel: "LOW", // dihitung ulang dari kerusakan saat ditampilkan
 			status: "To Be Reviewed",
 			capturedBy: accountName,
 			entryDate: dateLabel,
 			surveyDate: dateLabel,
+			surveyedAt: now.toISOString(),
 			ocrConfidence: ocr?.confidence?.id ?? 0,
 			captures,
 		};
@@ -1120,7 +1129,7 @@ export default function UploadPhotosPage() {
 							type='button'
 							onClick={handleFinishInspection}
 							disabled={saving}
-							className='w-full h-11 text-[15px] rounded-md bg-ok text-white font-semibold hover:bg-ok/90 disabled:opacity-70 transition-colors flex items-center justify-center gap-2'>
+							className='w-full h-11 text-[15px] rounded-md btn-primary font-semibold disabled:opacity-70 flex items-center justify-center gap-2'>
 							{saving ? (
 								<Loader2 className='w-4 h-4 animate-spin' />
 							) : (

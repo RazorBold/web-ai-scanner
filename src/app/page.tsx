@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useScanner } from "@/context/ScannerContext";
 import { ContainerViewport } from "@/components/ContainerViewport";
+import { CountUp } from "@/components/CountUp";
 import {
 	Box,
 	ContainerMark,
@@ -115,7 +116,7 @@ function Crop({
 	const vertical = r ? r.h > r.w : false;
 	return (
 		<div
-			className={`${vertical ? "h-40" : "h-14"} rounded-md overflow-hidden bg-ink border border-line flex items-center justify-center`}>
+			className={`${vertical ? "h-40" : "h-14"} rounded-md overflow-hidden bg-stage border border-line flex items-center justify-center`}>
 			{r ? (
 				<svg
 					role='img'
@@ -354,6 +355,7 @@ export default function GateInspectionPage() {
 			toMetal: draftSize.toMetal,
 			confidence: Math.min(100, Math.max(1, draftConfidence)) / 100,
 			isNewDamage: draftNew,
+			age: draftNew ? "NEW" : "EXISTING",
 			bbox: box,
 			hotspot: {
 				cx,
@@ -371,6 +373,10 @@ export default function GateInspectionPage() {
 
 	return (
 		<div className='space-y-5'>
+			<h1 className='font-display text-2xl font-semibold'>
+				Gate inspection
+			</h1>
+
 			{/* The container at the gate */}
 			<section
 				className={`${panel} px-5 py-4 flex flex-wrap items-center justify-between gap-x-8 gap-y-4`}>
@@ -419,7 +425,7 @@ export default function GateInspectionPage() {
 				</div>
 			</section>
 
-			<div className='grid grid-cols-1 xl:grid-cols-12 gap-5 [&>*]:min-w-0'>
+			<div className='grid grid-cols-1 stagger xl:grid-cols-12 gap-5 [&>*]:min-w-0'>
 				{/* LEFT — identity, condition, decision */}
 				<div className='xl:col-span-3 flex flex-col gap-5'>
 					<Box
@@ -524,7 +530,7 @@ export default function GateInspectionPage() {
 							<Row label='Findings, all sides' strong>
 								{totals.totalDefects}
 								{totals.newDefectsCount > 0 && (
-									<span className='ml-1.5 text-signal-700'>
+									<span className='ml-1.5 text-harbor'>
 										{totals.newDefectsCount} new
 									</span>
 								)}
@@ -536,10 +542,13 @@ export default function GateInspectionPage() {
 								cm²
 							</Row>
 						</dl>
-						<div className='mt-3 rounded-md bg-harbor-50 px-3 py-2.5'>
+						<div className='mt-3 rounded-md border border-harbor/30 bg-gradient-to-br from-harbor-100 to-harbor-50 px-4 py-3'>
 							<div className='text-sm text-harbor-700'>Repair estimate</div>
-							<div className='font-display text-[1.75rem] leading-tight font-semibold text-harbor'>
-								{formatCurrency(totals.totalCost, rateCard.currency)}
+							<div className='font-display text-[2rem] leading-tight font-semibold text-ink'>
+								<CountUp
+									value={totals.totalCost}
+									format={(n) => formatCurrency(n, rateCard.currency)}
+								/>
 							</div>
 						</div>
 						<div className='mt-4 grid grid-cols-2 gap-2'>
@@ -572,7 +581,7 @@ export default function GateInspectionPage() {
 				<Box
 					className={
 						cameraFull
-							? "fixed inset-0 z-50 !rounded-none flex flex-col"
+							? "panel-full fixed inset-0 z-50 !rounded-none flex flex-col"
 							: "xl:col-span-6 flex flex-col"
 					}
 					bodyClassName={`p-4 flex-1 flex flex-col ${cameraFull ? "overflow-y-auto" : ""}`}
@@ -645,7 +654,7 @@ export default function GateInspectionPage() {
 										role='tab'
 										aria-selected={active}
 										onClick={() => setActiveViewMode(m.id)}
-										className={`flex-1 px-3 h-8 rounded text-sm transition-colors ${active ? "bg-paper text-harbor font-semibold shadow-[0_1px_2px_rgba(14,34,64,0.12)]" : "text-ink-2 hover:text-ink"}`}>
+										className={`flex-1 px-3 h-8 rounded text-sm transition ${active ? "btn-primary font-semibold" : "text-ink-2 hover:text-ink"}`}>
 										{m.label}
 									</button>
 								);
@@ -866,7 +875,7 @@ export default function GateInspectionPage() {
 								draft={activeDraft?.box ?? null}
 							/>
 						) : (
-							<div className='rounded-md bg-ink aspect-[4/3] flex items-center justify-center'>
+							<div className='rounded-md bg-stage aspect-[4/3] flex items-center justify-center'>
 								<div className='text-center px-6'>
 									<ImageOff
 										className='w-8 h-8 mx-auto text-white/50'
@@ -949,17 +958,17 @@ export default function GateInspectionPage() {
 										type='button'
 										onClick={() => setActiveSide(side)}
 										aria-pressed={isSelected}
-										className={`w-full text-left rounded-md overflow-hidden bg-paper border-2 transition-colors ${
+										className={`group w-full text-left rounded-md overflow-hidden bg-paper border-2 btn-press transition ${
 											isSelected
 												? "border-harbor"
 												: "border-line hover:border-line-strong"
 										}`}>
-										<div className='relative aspect-[4/3] bg-ink'>
+										<div className='relative aspect-[4/3] overflow-hidden bg-stage'>
 											{photoReady ? (
 												<img
 													src={cap.imageUrl}
 													alt={`${SIDE_LABEL[side]} camera`}
-													className={`absolute inset-0 w-full h-full ${cap.width && cap.height && cap.width / cap.height > 2 ? "object-contain" : "object-cover"}`}
+													className={`absolute inset-0 w-full h-full transition-transform duration-500 ease-gate group-hover:scale-110 ${cap.width && cap.height && cap.width / cap.height > 2 ? "object-contain" : "object-cover"}`}
 												/>
 											) : (
 												<NoPhoto className='absolute inset-0' />
@@ -968,7 +977,7 @@ export default function GateInspectionPage() {
 												<span
 													className={`absolute top-1.5 right-1.5 h-5 min-w-5 px-1 rounded text-xs font-bold flex items-center justify-center ${
 														hasNew
-															? "bg-signal text-white"
+															? "bg-brand text-white"
 															: "bg-paper text-ink"
 													}`}
 													title={
@@ -1029,7 +1038,7 @@ export default function GateInspectionPage() {
 									type='button'
 									onClick={() => setActiveInspectionId(item.id)}
 									aria-current={isSelected}
-									className={`w-full flex items-center gap-3 p-2 rounded-md border-2 text-left transition-colors ${
+									className={`w-full flex items-center gap-3 p-2 rounded-md border-2 text-left btn-press transition ${
 										isSelected
 											? "border-harbor bg-harbor-50"
 											: "border-line hover:border-line-strong"
@@ -1041,7 +1050,7 @@ export default function GateInspectionPage() {
 											className='w-14 h-10 rounded object-cover shrink-0'
 										/>
 									) : (
-										<span className='w-14 h-10 rounded bg-ink flex items-center justify-center shrink-0'>
+										<span className='w-14 h-10 rounded bg-stage flex items-center justify-center shrink-0'>
 											<ImageOff
 												className='w-4 h-4 text-white/50'
 												aria-hidden='true'

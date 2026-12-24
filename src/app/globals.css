@@ -1,27 +1,33 @@
 @import "tailwindcss";
 
 /*
-  CDD palette — port-yard daylight.
-  harbor = navigation, selection, primary actions
-  signal = needs a human: new damage, alerts, invalid check digit
+  Telkom red on black (default) or white. Names are roles, not hues:
+  harbor = selection, links, focus; brand = solid red that carries white text
+  signal = needs a human: warnings, invalid check digit
+  stage  = backdrop behind photos, dark in both themes
+  mark   = the box selected on a photo
 */
 @theme {
-  --color-yard: #f3f6fa;
+  --color-yard: #f3f3f5;
   --color-paper: #ffffff;
-  --color-line: #dce3ec;
-  --color-line-strong: #c3cedb;
+  --color-line: #e1e1e6;
+  --color-line-strong: #c5c5cd;
 
-  --color-ink: #0e2240;
-  --color-ink-2: #44556e;
-  --color-ink-3: #74839a;
+  --color-ink: #16161a;
+  --color-ink-2: #4a4a55;
+  --color-ink-3: #6b6b77;
 
-  --color-harbor: #1e5aa8;
-  --color-harbor-700: #164682;
-  --color-harbor-50: #eaf1fb;
-  --color-harbor-100: #d4e3f6;
+  --color-brand: #cf1020;
+  --color-stage: #08080a;
+  --color-mark: #2f8bff;
+
+  --color-harbor: #c8101e;
+  --color-harbor-700: #960b16;
+  --color-harbor-50: #fdecee;
+  --color-harbor-100: #f8ccd0;
 
   --color-signal: #f26a1b;
-  --color-signal-700: #b9500f;
+  --color-signal-700: #b04a0c;
   --color-signal-50: #fef1e7;
   --color-signal-100: #fddcc4;
 
@@ -33,10 +39,55 @@
   --font-sans: var(--font-barlow), system-ui, sans-serif;
   --font-display: var(--font-barlow-condensed), var(--font-barlow), system-ui, sans-serif;
   --font-mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+
+  --ease-gate: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 html {
   color-scheme: light;
+}
+
+/* Screen only: printed survey reports are always black on white. */
+@media screen {
+  html[data-theme='dark'] {
+    color-scheme: dark;
+
+    --color-yard: #050506;
+    --color-paper: #0e0e11;
+    --color-line: #27272e;
+    --color-line-strong: #3d3d47;
+
+    --color-ink: #f5f5f6;
+    --color-ink-2: #bcbcc6;
+    --color-ink-3: #8f8f9b;
+
+    --color-harbor: #ff4753;
+    --color-harbor-700: #ff8d94;
+    --color-harbor-50: #2a0a0f;
+    --color-harbor-100: #56121b;
+
+    --color-signal: #ff8a3d;
+    --color-signal-700: #ffab70;
+    --color-signal-50: #2a1607;
+    --color-signal-100: #4d290d;
+
+    --color-ok: #3ddc84;
+    --color-ok-50: #0a2417;
+    --color-stop: #ff6b61;
+    --color-stop-50: #2c0d0a;
+  }
+  html[data-theme='dark'] .login-photo {
+    filter: brightness(0.5) saturate(0.8);
+  }
+  html[data-theme='dark'] .only-light {
+    display: none;
+  }
+  html[data-theme='dark'] .only-dark {
+    display: block;
+  }
+}
+.only-dark {
+  display: none;
 }
 
 body {
@@ -68,16 +119,196 @@ body {
   border: 2px solid var(--color-yard);
 }
 
+@layer components {
+  /* Panel: hairline that turns red at two opposite corners, like the gate frame lighting up. */
+  .panel {
+    border: 1px solid transparent;
+    border-radius: 12px;
+    background:
+      linear-gradient(var(--color-paper), var(--color-paper)) padding-box,
+      linear-gradient(125deg, var(--color-brand), var(--color-line) 24%, var(--color-line) 76%, var(--color-brand)) border-box;
+    animation: panel-in 0.55s var(--ease-gate) backwards;
+  }
+  .panel-head {
+    position: relative;
+    padding-left: 2.25rem;
+    background: linear-gradient(90deg, var(--color-harbor-50), transparent 45%);
+  }
+  .panel-head::before {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 1.75rem;
+    background: linear-gradient(115deg, var(--color-brand) 34%, transparent 34.5% 44%, var(--color-brand) 44.5% 52%, transparent 52.5%);
+    animation: slash-in 0.5s 0.2s var(--ease-gate) backwards;
+  }
+  /* No transform on the finished panel: the full-screen camera is position: fixed. */
+  .panel-full {
+    animation: full-in 0.35s var(--ease-gate) backwards;
+  }
+
+  .btn-primary {
+    position: relative;
+    overflow: hidden;
+    color: #fff;
+    background: linear-gradient(180deg, #dc1826, #a50c18);
+    box-shadow: 0 6px 18px -8px rgb(207 16 32 / 0.8), inset 0 1px 0 rgb(255 255 255 / 0.18);
+    transition: transform 0.2s var(--ease-gate), box-shadow 0.2s, filter 0.2s;
+  }
+  .btn-primary::after {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 40%;
+    background: linear-gradient(100deg, transparent, rgb(255 255 255 / 0.35), transparent);
+    transform: translateX(-120%);
+  }
+  .btn-primary:hover {
+    filter: brightness(1.12);
+    box-shadow: 0 8px 26px -6px rgb(207 16 32 / 0.95), inset 0 1px 0 rgb(255 255 255 / 0.18);
+  }
+  .btn-primary:hover::after {
+    transform: translateX(270%);
+    transition: transform 0.7s var(--ease-gate);
+  }
+  .btn-primary:active,
+  .btn-press:active {
+    transform: scale(0.96);
+  }
+
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    height: 2.5rem;
+    min-width: 2.5rem;
+    padding-inline: 0.625rem;
+    border: 1px solid var(--color-line-strong);
+    border-radius: 8px;
+    background: var(--color-paper);
+    color: var(--color-ink-2);
+    transition: color 0.2s, border-color 0.2s, transform 0.2s var(--ease-gate);
+  }
+  .icon-btn:hover {
+    color: var(--color-harbor);
+    border-color: var(--color-harbor);
+  }
+  .icon-btn:active {
+    transform: scale(0.94);
+  }
+
+  /* Header: slanted red bars behind the controls and a stepped rail along the bottom edge. */
+  .header-slashes {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 30rem;
+    background: linear-gradient(135deg, transparent 18%, var(--color-brand) 18.2% 22%, transparent 22.2% 24%, var(--color-brand) 24.2% 25.4%, transparent 25.6%);
+    -webkit-mask: linear-gradient(#000 20%, transparent 95%);
+    mask: linear-gradient(#000 20%, transparent 95%);
+    animation: slash-in 0.8s 0.1s var(--ease-gate) backwards;
+  }
+  .header-rail {
+    position: absolute;
+    inset: auto 0 0 0;
+    height: 7px;
+    overflow: hidden;
+    background: linear-gradient(90deg, transparent, var(--color-brand) 60%, #ff3341);
+    clip-path: polygon(0 calc(100% - 1px), 46% calc(100% - 1px), 47% 0, 100% 0, 100% 100%, 0 100%);
+  }
+  .header-rail::after {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 22%;
+    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.75), transparent);
+    animation: rail-run 5s linear infinite;
+  }
+  .side-slashes {
+    background: linear-gradient(135deg, transparent 62%, var(--color-brand) 62.3% 63%, transparent 63.3% 72%, #8f0a15 72.3% 82%, transparent 82.3% 86%, #5d0710 86.3%);
+    opacity: 0.85;
+  }
+
+  /* Scan beam: crosses the photo once; each damage box lights up as the beam reaches it. */
+  .scan-beam {
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    width: 14%;
+    z-index: 15;
+    pointer-events: none;
+    background: linear-gradient(90deg, transparent, rgb(255 40 55 / 0.35) 92%, #ff5a66 98%, #fff);
+    opacity: 0;
+    animation: beam 1s linear;
+  }
+  .mark-in {
+    animation: mark-in 0.45s var(--ease-gate) backwards;
+  }
+  .fade-in {
+    animation: fade-in 0.35s ease-out backwards;
+  }
+  .drop-in {
+    animation: drop-in 0.22s var(--ease-gate) backwards;
+    transform-origin: top right;
+  }
+  .drawer-in {
+    animation: drawer-in 0.35s var(--ease-gate) backwards;
+  }
+  .live-dot {
+    animation: live-dot 2s ease-out infinite;
+  }
+
+  .stagger > :nth-child(2) { --d: 90ms; }
+  .stagger > :nth-child(3) { --d: 180ms; }
+  .stagger > :nth-child(4) { --d: 270ms; }
+  .stagger > .panel,
+  .stagger .panel { animation-delay: var(--d, 0ms); }
+
+  main tbody tr { animation: row-in 0.35s ease-out backwards; }
+  main tbody tr:nth-child(2) { animation-delay: 40ms; }
+  main tbody tr:nth-child(3) { animation-delay: 80ms; }
+  main tbody tr:nth-child(4) { animation-delay: 120ms; }
+  main tbody tr:nth-child(5) { animation-delay: 160ms; }
+  main tbody tr:nth-child(n + 6) { animation-delay: 200ms; }
+}
+
+@keyframes panel-in { from { opacity: 0; transform: translateY(14px) scale(0.985); } }
+@keyframes full-in { from { opacity: 0; transform: scale(0.96); } }
+@keyframes slash-in { from { opacity: 0; transform: translateX(-24px); } }
+@keyframes rail-run { from { transform: translateX(-100%); } to { transform: translateX(560%); } }
+@keyframes beam { 0% { left: -14%; opacity: 1; } 95% { opacity: 1; } 100% { left: 100%; opacity: 0; } }
+@keyframes mark-in { from { opacity: 0; transform: scale(1.5); } }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes drop-in { from { opacity: 0; transform: translateY(-8px) scale(0.96); } }
+@keyframes drawer-in { from { transform: translateX(100%); } }
+@keyframes row-in { from { opacity: 0; transform: translateX(-10px); } }
+@keyframes live-dot {
+  from { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 60%, transparent); }
+  to { box-shadow: 0 0 0 9px transparent; }
+}
+
+/* Theme switch: ThemeToggle grows the new view as a circle, so the default cross-fade is off. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
 }
 
 @media print {
+  * {
+    animation: none !important;
+  }
   body {
     background: #ffffff !important;
   }
@@ -92,14 +323,4 @@ body {
     width: 100% !important;
     max-width: 100% !important;
   }
-}
-
-/* Login card: the one entrance on the page. */
-@keyframes login-rise {
-  from { opacity: 0; transform: translateY(12px); }
-  to { opacity: 1; transform: none; }
-}
-.login-rise { animation: login-rise 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
-@media (prefers-reduced-motion: reduce) {
-  .login-rise { animation: none; }
 }

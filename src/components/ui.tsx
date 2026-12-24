@@ -53,9 +53,9 @@ export function ContainerMark({
 }
 
 const RISK_STYLE: Record<RiskLevel, string> = {
-  CRITICAL: 'bg-stop text-white',
-  HIGH: 'bg-signal text-white',
-  MEDIUM: 'bg-signal-50 text-signal-700 ring-1 ring-inset ring-signal/30',
+  CRITICAL: 'bg-brand text-white ring-2 ring-harbor/50',
+  HIGH: 'bg-brand text-white',
+  MEDIUM: 'bg-harbor-50 text-harbor-700 ring-1 ring-inset ring-harbor/40',
   LOW: 'bg-ok-50 text-ok ring-1 ring-inset ring-ok/25',
 };
 
@@ -86,7 +86,7 @@ export function StatusTag({ status }: { status: ReviewStatus }) {
   const s = STATUS_STYLE[status];
   return (
     <span className={`inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap ${s.text}`}>
-      <span className={`w-2 h-2 rounded-full ${s.dot}`} />
+      <span className={`w-2 h-2 rounded-full ${s.dot} ${status === 'To Be Reviewed' ? 'text-signal live-dot' : ''}`} />
       {status === 'To Be Reviewed' ? 'Needs review' : status}
     </span>
   );
@@ -114,22 +114,22 @@ export function PageHeader({
 
 export const btn = {
   primary:
-    'inline-flex items-center justify-center gap-2 px-3.5 h-9 rounded-md bg-harbor text-white text-sm font-semibold hover:bg-harbor-700 transition-colors disabled:opacity-60',
+    'inline-flex items-center justify-center gap-2 px-3.5 h-9 rounded-md btn-primary text-sm font-semibold disabled:opacity-60',
   secondary:
-    'inline-flex items-center justify-center gap-2 px-3.5 h-9 rounded-md bg-paper text-ink text-sm font-medium border border-line-strong hover:border-harbor hover:text-harbor transition-colors',
+    'inline-flex items-center justify-center gap-2 px-3.5 h-9 rounded-md bg-paper text-ink text-sm font-medium border border-line-strong hover:border-harbor hover:text-harbor transition btn-press',
   ghost:
-    'inline-flex items-center justify-center gap-1.5 px-2.5 h-8 rounded-md text-sm font-medium text-ink-2 hover:bg-harbor-50 hover:text-harbor transition-colors',
+    'inline-flex items-center justify-center gap-1.5 px-2.5 h-8 rounded-md text-sm font-medium text-ink-2 hover:bg-harbor-50 hover:text-harbor transition btn-press',
 };
 
 const fieldBase =
-  'h-9 px-3 rounded-md bg-paper border border-line-strong text-sm text-ink placeholder:text-ink-3 focus:outline-none focus:border-harbor focus:ring-2 focus:ring-harbor-100';
+  'h-9 px-3 rounded-md bg-paper border border-line-strong text-sm text-ink placeholder:text-ink-3 focus:outline-none focus:border-harbor focus:ring-2 focus:ring-harbor-100 transition-[border-color,box-shadow]';
 
 /** Full-width input/select. */
 export const field = `w-full ${fieldBase}`;
 /** Select or input that sizes to its content (toolbars, filter rows). */
 export const fieldInline = fieldBase;
 
-export const panel = 'rounded-[10px] bg-paper border border-line';
+export const panel = 'panel';
 
 /**
  * The one container pattern for workspace sections: a 48px header strip
@@ -151,7 +151,7 @@ export function Box({
 }) {
   return (
     <section className={`${panel} overflow-hidden ${className}`}>
-      <header className="h-12 px-4 flex items-center justify-between gap-3 border-b border-line bg-[#f8fafc]">
+      <header className="panel-head h-12 pr-4 flex items-center justify-between gap-3 border-b border-line">
         <h2 className="text-[15px] font-semibold text-ink truncate">{title}</h2>
         {action && <div className="flex items-center gap-2 shrink-0">{action}</div>}
       </header>

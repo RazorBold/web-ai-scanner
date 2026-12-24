@@ -2,7 +2,7 @@
 
 import React, { Suspense, useMemo, useState } from "react";
 import Link from "next/link";
-import Image from "next/image"; // ← tambah
+import { TelkomLogo } from "@/components/Theme";
 import { useSearchParams } from "next/navigation";
 import { AlertTriangle, Check, GitCompare, Printer } from "lucide-react";
 import { useScanner } from "@/context/ScannerContext";
@@ -144,18 +144,10 @@ function ReportContent() {
 				</div>
 			</div>
 
-			<article className='print-sheet max-w-5xl mx-auto bg-paper border border-line rounded-[10px] shadow-[0_1px_2px_rgba(14,34,64,0.06),0_8px_24px_rgba(14,34,64,0.06)] p-6 md:p-10 space-y-8'>
+			<article className='print-sheet max-w-5xl mx-auto bg-paper border border-line rounded-[10px] shadow-xl shadow-black/10 fade-in p-6 md:p-10 space-y-8'>
 				<header className='flex flex-wrap items-start justify-between gap-6 pb-6 border-b-4 border-harbor'>
 					<div>
-						{/* ✅ Ganti <img> dengan <Image> */}
-						<Image
-							src='/brand/telkom-indonesia.png'
-							alt='Telkom Indonesia'
-							width={720}
-							height={390}
-							className='h-14 w-auto mb-5'
-							priority
-						/>
+						<TelkomLogo className='h-14 mb-5' />
 						<div className='text-sm font-semibold text-harbor'>
 							Equipment interchange condition survey
 						</div>
@@ -263,7 +255,7 @@ function ReportContent() {
 										<tr key={d.id}>
 											<td className='py-2 pr-3'>
 												<span
-													className='inline-flex w-6 h-6 rounded text-xs font-bold items-center justify-center'
+													className='inline-flex w-6 h-6 rounded text-xs font-bold items-center justify-center text-black'
 													style={{
 														backgroundColor: getDefectColor(d.type, d.severity)
 															.stroke,
@@ -281,7 +273,9 @@ function ReportContent() {
 														New
 													</span>
 												) : (
-													<span className='text-ink-3'>Before entry</span>
+													<span className='text-ink-3'>
+														{d.ageUnknown ? "Not compared" : "Already there"}
+													</span>
 												)}
 											</td>
 											<td className='py-2 pr-3 text-right'>
@@ -399,7 +393,7 @@ function ReportContent() {
 													className='absolute border-2 rounded-[2px]'>
 													<span
 														style={{ backgroundColor: c }}
-														className='absolute -top-[20px] -left-[2px] min-w-5 h-[18px] px-1 rounded-t-[3px] text-[11px] font-bold flex items-center justify-center'>
+														className='absolute -top-[20px] -left-[2px] min-w-5 h-[18px] px-1 rounded-t-[3px] text-[11px] font-bold flex items-center justify-center text-black'>
 														{d.markerNumber}
 													</span>
 												</div>

@@ -121,6 +121,7 @@ Semua tabel ada di skema `scanner`.
 | `src/app/api/` | Penghubung browser ke backend |
 | `src/context/ScannerContext.tsx` | Data scan yang dipakai semua halaman |
 | `src/lib/inspections.ts` | Mengambil dan menyimpan scan |
+| `src/lib/pairing.ts` | Memasangkan scan before dan after, menandai kerusakan baru, keparahan, dan risiko |
 | `src/lib/auth.ts` | Login di sisi browser |
 | `backend/app/main.py` | Awal program backend, OCR, dan deteksi |
 | `backend/app/api/` | Login, foto, dan scan |
@@ -168,7 +169,7 @@ Container lama tetap tersimpan sebagai cadangan. Hapus setelah versi baru terbuk
 | Skrip perubahan tabel | Belum masuk repository |
 | Tarif resmi | Masih harga contoh dari kode frontend |
 | Tiang pintu bengkok | Perlu lebih banyak foto tiang bengkok, lalu latih ulang modelnya |
-| Umur kerusakan | Database mencatat "belum diketahui", layar menampilkannya sebagai "New" |
+| Umur kerusakan | Dihitung di browser dengan membandingkan scan sebelumnya. Database masih mencatat "belum diketahui" |
 | Pengelolaan akun | Belum ada halaman untuk menambah petugas |
 | HTTPS | Perlu dipasang sebelum dipakai umum |
 | CCTV | Direncanakan Januari 2027 |

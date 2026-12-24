@@ -140,14 +140,14 @@ export function ContainerViewport({
                     className={`flex items-center ${expanded ? 'gap-2 py-1' : 'gap-3 py-2'} border-b border-line transition-colors ${active ? 'bg-harbor-50 -mx-2 px-2 rounded' : ''}`}
                   >
                     <span
-                      className={`${expanded ? 'w-5 h-5 text-[10px]' : 'w-6 h-6 text-xs'} rounded font-bold flex items-center justify-center shrink-0 text-ink`}
+                      className={`${expanded ? 'w-5 h-5 text-[10px]' : 'w-6 h-6 text-xs'} rounded font-bold flex items-center justify-center shrink-0 text-black`}
                       style={{ backgroundColor: colors.stroke }}
                     >
                       {defect.markerNumber}
                     </span>
                     <span className="flex-1 min-w-0 truncate text-ink">{defect.label}</span>
                     {defect.isNewDamage && (
-                      <span className="px-1.5 py-0.5 rounded bg-signal-50 text-signal-700 text-xs font-semibold shrink-0">
+                      <span className="px-1.5 py-0.5 rounded bg-harbor-50 text-harbor text-xs font-semibold shrink-0">
                         New
                       </span>
                     )}
@@ -293,7 +293,7 @@ function SinglePanel({
 			hud={
 				<>
 					{/* Camera stamp — kept dark: it sits on the photo, not on the page */}
-					<div className='pointer-events-none absolute top-2.5 left-2.5 px-2 py-0.5 rounded bg-ink/80 text-xs text-white z-20'>
+					<div className='pointer-events-none absolute top-2.5 left-2.5 px-2 py-0.5 rounded bg-stage/80 text-xs text-white z-20'>
 						{[capture.cameraId, capture.timestamp].filter(Boolean).join(", ")}
 					</div>
 					{title && (
@@ -316,7 +316,7 @@ function SinglePanel({
 				<svg
 					viewBox='0 0 100 100'
 					preserveAspectRatio='none'
-					className='absolute inset-0 w-full h-full pointer-events-none z-10'>
+					className='absolute inset-0 w-full h-full pointer-events-none z-10 fade-in'>
 					<defs>
 						{capture.defects.map((d) => (
 							<radialGradient
@@ -366,7 +366,7 @@ function SinglePanel({
 				<svg
 					viewBox='0 0 100 100'
 					preserveAspectRatio='none'
-					className='absolute inset-0 w-full h-full pointer-events-none z-10'>
+					className='absolute inset-0 w-full h-full pointer-events-none z-10 fade-in'>
 					{capture.defects.map((d) => {
 						const colors = getDefectColor(d.type, d.severity);
 						return (
@@ -388,7 +388,8 @@ function SinglePanel({
 			)}
 
 			{mode === "markers" && (
-				<div className='absolute inset-0 z-10'>
+				<div key={capture.imageUrl} className='absolute inset-0 z-10 overflow-hidden'>
+					<div className='scan-beam no-print' />
 					{capture.defects.map((d: DefectItem) => {
 						const colors = getDefectColor(d.type, d.severity);
 						const isHovered = hoveredDefectId === d.id;
@@ -404,11 +405,12 @@ function SinglePanel({
 									height: `${d.bbox.h}%`,
 									borderColor: colors.stroke,
 									backgroundColor: isHovered ? colors.bg : "transparent",
+									animationDelay: `${Math.round(d.bbox.x * 9)}ms`,
 								}}
-								className={`absolute border-2 rounded-[2px] transition-colors ${isHovered ? "z-20 outline-2 outline-white" : ""}`}>
+								className={`absolute mark-in border-2 rounded-[2px] transition-colors ${isHovered ? "z-20 outline-2 outline-white" : ""}`}>
 								<span
 									style={{ backgroundColor: colors.stroke }}
-									className='absolute -top-[22px] -left-[2px] min-w-[22px] h-5 px-1 rounded-t-[3px] text-xs font-bold text-ink flex items-center justify-center whitespace-nowrap'>
+									className='absolute -top-[22px] -left-[2px] min-w-[22px] h-5 px-1 rounded-t-[3px] text-xs font-bold text-black flex items-center justify-center whitespace-nowrap'>
 									{d.markerNumber}
 									{(isHovered || showLabels) && (
 										<span className='ml-1 font-semibold'>{d.label}</span>
@@ -429,7 +431,7 @@ function SinglePanel({
 						height: `${draft.h}%`,
 					}}
 					className='absolute z-20 border-[3px] border-harbor bg-harbor/25 rounded-[2px] pointer-events-none'>
-					<span className='absolute -top-[22px] -left-[3px] h-5 px-1.5 rounded-t-[3px] bg-harbor text-white text-xs font-bold flex items-center whitespace-nowrap'>
+					<span className='absolute -top-[22px] -left-[3px] h-5 px-1.5 rounded-t-[3px] bg-brand text-white text-xs font-bold flex items-center whitespace-nowrap'>
 						New marker
 					</span>
 				</div>
@@ -440,7 +442,7 @@ function SinglePanel({
 			)}
 
 			{(mode === "ocr" || mode === "raw") && (
-				<div className='absolute inset-0 pointer-events-none z-10'>
+				<div className='absolute inset-0 pointer-events-none z-10 fade-in'>
 					{capture.ocrBbox && (
 						<OcrBox box={capture.ocrBbox} color='#1e5aa8' label={containerId} />
 					)}
@@ -498,7 +500,7 @@ function DrawLayer({ onDrawn }: { onDrawn: (box: Box) => void }) {
         setEnd(null);
       }}
     >
-      <div className="absolute inset-0 bg-ink/15 pointer-events-none" />
+      <div className="absolute inset-0 bg-black/25 pointer-events-none" />
       {box && (
         <div
           style={{ left: `${box.x}%`, top: `${box.y}%`, width: `${box.w}%`, height: `${box.h}%` }}

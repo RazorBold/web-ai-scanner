@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { GitCompare, Search } from 'lucide-react';
 import { useScanner } from '@/context/ScannerContext';
+import { findPreviousScan } from '@/lib/pairing';
 import { InspectionStage, ReviewStatus, RiskLevel } from '@/types/cdd';
 import { describeIso, formatCurrency } from '@/lib/iso6346';
 import { ContainerMark, NoScans, PageHeader, RiskChip, StatusTag, btn, field, fieldInline, panel } from '@/components/ui';
@@ -126,8 +127,8 @@ function HistoryContent() {
               {filtered.map((item) => {
                 const totals = getInspectionTotals(item);
                 const hasCompare =
-                  Boolean(item.previousInspectionId) ||
-                  inspections.some((o) => o.id !== item.id && o.containerId === item.containerId);
+                  Boolean(findPreviousScan(item, inspections)) ||
+                  inspections.some((o) => findPreviousScan(o, inspections)?.id === item.id);
 
                 return (
                   <tr key={item.id} className="hover:bg-yard/70">

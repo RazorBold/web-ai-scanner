@@ -90,18 +90,6 @@ export function reviewTotals(
 	};
 }
 
-/**
- * The scan to compare against: the linked entry scan, else an earlier scan of
- * the same container. Null when none is on file.
- */
-export function findEntryScan(current: InspectionRecord, all: InspectionRecord[]) {
-  return (
-    (current.previousInspectionId ? all.find((i) => i.id === current.previousInspectionId) : undefined) ??
-    all.find((i) => i.id !== current.id && i.containerId === current.containerId && i.stage === 'At Entry') ??
-    null
-  );
-}
-
 /** Types a person can pick when marking damage by hand (seal problems are not drawn as boxes). */
 export const MARKABLE_TYPES: DefectType[] = ['DENT', 'DEFORMATION', 'RUST', 'SCRATCH', 'CRACK', 'HOLE', 'STAIN'];
 

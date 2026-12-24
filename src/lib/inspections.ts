@@ -58,7 +58,7 @@ export const EMPTY_INSPECTION: InspectionRecord = {
   id: "", reportNumber: "", containerId: "", isoCode: "", capacity: "", containerType: "",
   stage: "At Entry", source: "Mobile Camera", gateName: "", trailerPlate: "",
   hazmatStatus: "N/A", sealStatus: "N/A", riskLevel: "LOW", status: "To Be Reviewed",
-  capturedBy: "", entryDate: "", surveyDate: "",
+  capturedBy: "", entryDate: "", surveyDate: "", surveyedAt: "",
   ocrConfidence: 0, captures: emptyCaptures(),
 };
 
@@ -80,7 +80,8 @@ function toDefect(d: DefectRow, side: ContainerSide): DefectItem {
     depthMm: d.depth_mm ?? undefined,
     toMetal: d.to_metal ?? undefined,
     confidence: d.confidence ?? 0,
-    isNewDamage: d.damage_age !== "EXISTING",
+    isNewDamage: false, // diisi withComparison setelah dibandingkan dengan scan sebelumnya
+    age: d.damage_age === "NEW" || d.damage_age === "EXISTING" ? d.damage_age : undefined,
     bbox: { x: d.x, y: d.y, w: d.w, h: d.h },
     hotspot: { cx, cy: d.y + d.h / 2, r: Math.max(d.w, d.h) / 2, intensity: d.confidence ?? 0 },
   };
@@ -112,11 +113,11 @@ function toRecord(row: InspectionRow): InspectionRecord {
     gateName: row.gate_name,
     hazmatStatus: row.hazmat_status ?? "N/A",
     sealStatus: row.seal_status ?? "N/A",
-    riskLevel: row.captures.some((c) => c.defects.length > 0) ? "MEDIUM" : "LOW",
     status: STATUS[row.status] ?? "To Be Reviewed",
     capturedBy: row.captured_by,
     entryDate: date,
     surveyDate: date,
+    surveyedAt: row.surveyed_at ?? "",
     captures,
   };
 }
@@ -174,7 +175,7 @@ export async function saveInspection(insp: InspectionRecord): Promise<string> {
       captures,
     }),
   });
-  if (res.status === 422) throw new Error("Data scan ditolak. Nomor kontainer harus 4 huruf dan 7 angka.");
+  if (res.status === 422) throw new Error("Data scan ditolak. Periksa nomor kontainer: 4 huruf, 7 angka, dan angka terakhirnya harus cocok (check digit).");
   if (!res.ok) throw new Error(`Scan gagal disimpan (${res.status})`);
   return ((await res.json()) as { id: string }).id;
 }
