@@ -17,9 +17,6 @@ import {
 	DefectType,
 	DeploymentMode,
 	InspectionRecord,
-	InspectionStage,
-	CaptureSource,
-	RiskLevel,
 	IntegrationEndpoint,
 	MeasureRules,
 	RateCard,
@@ -28,13 +25,13 @@ import {
 } from "@/types/cdd";
 import {
 	INITIAL_ALERTS,
-	INITIAL_INSPECTIONS,
 	INITIAL_INTEGRATIONS,
 	INITIAL_STREAMS,
 } from "@/lib/mock-data";
 import { calculateDefectCost, DEFAULT_RATE_CARD } from "@/lib/iso6346";
-import { estimateAreaCm2 } from "@/lib/damage-review"; // ✅ FIX: dipakai untuk fallback area
-import { supabase } from "@/lib/supabase";
+import { estimateAreaCm2 } from "@/lib/damage-review";
+import { useSession } from "@/lib/auth";
+import { EMPTY_INSPECTION, fetchInspections, saveInspection } from "@/lib/inspections";
 
 /* ================================================================== */
 /* 1. Interface                                                        */
@@ -91,7 +88,7 @@ interface ScannerContextValue {
 		defectId: string,
 		patch: Partial<DefectItem>,
 	) => void;
-	addInspection: (inspection: InspectionRecord, alert?: AlertEvent) => void;
+	addInspection: (inspection: InspectionRecord, alert?: AlertEvent) => Promise<void>;
 	retrySyncInspection: (id: string) => void;
 	getInspectionTotals: (inspection: InspectionRecord) => {
 		totalAreaCm2: number;
@@ -112,90 +109,10 @@ interface ScannerContextValue {
 const ScannerContext = createContext<ScannerContextValue | null>(null);
 
 /* ================================================================== */
-/* 2. Type definitions untuk Supabase rows                             */
+/* 2. Helper                                                           */
 /* ================================================================== */
 
-type DefectRow = {
-	id: string;
-	capture_id: string | null;
-	inspection_id: string;
-	side: string;
-	marker_number: number | null;
-	type: string;
-	label: string | null;
-	severity: string | null;
-	panel_section: number | null;
-	area_cm2: number | null;
-	length_cm: number | null; // ✅ FIX: kolom baru
-	depth_mm: number | null; // ✅ FIX: kolom baru
-	to_metal: boolean | null; // ✅ FIX: kolom baru
-	confidence: number | null;
-	is_new_damage: boolean | null;
-	bbox_x: number | null;
-	bbox_y: number | null;
-	bbox_w: number | null;
-	bbox_h: number | null;
-	hotspot_cx: number | null;
-	hotspot_cy: number | null;
-	hotspot_r: number | null;
-	hotspot_intensity: number | null;
-	created_at: string;
-};
-
-type CaptureRow = {
-	id: string;
-	inspection_id: string;
-	side: string;
-	camera_id: string | null;
-	timestamp: string | null;
-	image_url: string | null;
-	width: number | null;
-	height: number | null;
-	created_at: string;
-	ocr_bbox: { x: number; y: number; w: number; h: number } | null;
-	iso_bbox: { x: number; y: number; w: number; h: number } | null;
-	defects?: DefectRow[];
-};
-
-type InspectionRow = {
-	id: string;
-	report_number: string;
-	container_id: string;
-	iso_code: string | null;
-	capacity: string | null;
-	container_type: string | null;
-	trailer_plate: string | null;
-	stage: string;
-	source: string;
-	gate_name: string | null;
-	hazmat_status: string | null;
-	seal_status: string | null;
-	risk_level: string;
-	status: string;
-	captured_by: string | null;
-	contact: string | null;
-	manager: string | null;
-	carrier_type: string | null;
-	entry_date: string | null;
-	survey_date: string | null;
-	ocr_confidence: number | null;
-	sync_status: string | null;
-	pms_synced: boolean | null;
-	wms_synced: boolean | null;
-	created_at: string;
-	updated_at: string;
-	captures?: CaptureRow[];
-};
-
-/* ================================================================== */
-/* 3. Helper: map DB row ↔ domain model                                */
-/* ================================================================== */
-
-/**
- * ✅ FIX — Sumber kebenaran tunggal untuk area defect.
- * Kalau areaCm2 kosong/0 tapi bbox ada, hitung ulang dari bbox + dimensi
- * capture. Ini menyelamatkan data lama yang tersimpan dengan area_cm2 NULL.
- */
+/** Luas kerusakan. Kalau kosong, dihitung dari kotak dan ukuran foto. */
 function resolveAreaCm2(
 	d: {
 		areaCm2?: number | null;
@@ -212,270 +129,28 @@ function resolveAreaCm2(
 	return 0;
 }
 
-/** Konversi row Supabase (snake_case) ke InspectionRecord (camelCase). */
-function rowToInspection(row: InspectionRow): InspectionRecord {
-	const capturesArray = row.captures ?? [];
-	const captures = capturesArray.reduce(
-		(acc: Record<string, unknown>, cap: CaptureRow) => {
-			acc[cap.side] = {
-				side: cap.side,
-				cameraId: cap.camera_id ?? "",
-				timestamp: cap.timestamp ?? "",
-				imageUrl: cap.image_url ?? "",
-				width: cap.width ?? 0,
-				height: cap.height ?? 0,
-				ocrBbox: cap.ocr_bbox ?? undefined,
-				isoBbox: cap.iso_bbox ?? undefined,
-				defects: (cap.defects ?? []).map((d: DefectRow) => {
-					const bbox = {
-						x: d.bbox_x ?? 0,
-						y: d.bbox_y ?? 0,
-						w: d.bbox_w ?? 0,
-						h: d.bbox_h ?? 0,
-					};
-					return {
-						id: d.id,
-						markerNumber: d.marker_number ?? 0,
-						type: d.type as DefectType,
-						label: d.label ?? "",
-						severity: (d.severity ?? "MINOR") as DefectItem["severity"],
-						side: cap.side as ContainerSide,
-						panelSection: d.panel_section ?? 0,
-						// ✅ FIX: fallback hitung dari bbox kalau area_cm2 NULL/0
-						areaCm2: resolveAreaCm2(
-							{ areaCm2: d.area_cm2, bbox },
-							{ width: cap.width ?? 0, height: cap.height ?? 0 },
-						),
-						// ✅ FIX: jangan buang pengukuran manual
-						lengthCm: d.length_cm ?? undefined,
-						depthMm: d.depth_mm ?? undefined,
-						toMetal: d.to_metal ?? undefined,
-						confidence: d.confidence ?? 0,
-						isNewDamage: d.is_new_damage ?? true,
-						bbox,
-						hotspot: {
-							cx: d.hotspot_cx ?? 0,
-							cy: d.hotspot_cy ?? 0,
-							r: d.hotspot_r ?? 0,
-							intensity: d.hotspot_intensity ?? 0,
-						},
-					} satisfies DefectItem;
-				}),
-			};
-			return acc;
-		},
-		{} as Record<string, unknown>,
-	);
-
-	for (const s of ["LEFT", "RIGHT", "TOP", "REAR"]) {
-		if (!captures[s]) {
-			captures[s] = {
-				side: s,
-				cameraId: "",
-				timestamp: "",
-				imageUrl: "",
-				width: 0,
-				height: 0,
-				defects: [],
-			};
-		}
-	}
-
-	return {
-		id: row.id,
-		reportNumber: row.report_number,
-		containerId: row.container_id,
-		isoCode: row.iso_code ?? "",
-		capacity: row.capacity ?? "",
-		containerType: row.container_type ?? "",
-		trailerPlate: row.trailer_plate ?? "",
-		stage: row.stage as InspectionStage,
-		source: row.source as CaptureSource,
-		gateName: row.gate_name ?? "",
-		hazmatStatus: (row.hazmat_status ??
-			"N/A") as InspectionRecord["hazmatStatus"],
-		sealStatus: (row.seal_status ?? "Intact") as InspectionRecord["sealStatus"],
-		riskLevel: row.risk_level as RiskLevel,
-		status: row.status as ReviewStatus,
-		capturedBy: row.captured_by ?? "",
-		contact: row.contact ?? "",
-		manager: row.manager ?? "",
-		carrierType: row.carrier_type ?? "",
-		entryDate: row.entry_date ?? "",
-		surveyDate: row.survey_date ?? "",
-		ocrConfidence: row.ocr_confidence ?? 0,
-		syncStatus: (row.sync_status ??
-			"Pending") as InspectionRecord["syncStatus"],
-		pmsSynced: row.pms_synced ?? false,
-		wmsSynced: row.wms_synced ?? true,
-		captures: captures as InspectionRecord["captures"],
-	};
-}
-
-/** Konversi InspectionRecord ke row Supabase (snake_case). */
-function inspectionToRow(insp: InspectionRecord) {
-	return {
-		id: insp.id,
-		report_number: insp.reportNumber,
-		container_id: insp.containerId,
-		iso_code: insp.isoCode,
-		capacity: insp.capacity,
-		container_type: insp.containerType,
-		trailer_plate: insp.trailerPlate,
-		stage: insp.stage,
-		source: insp.source,
-		gate_name: insp.gateName,
-		hazmat_status: insp.hazmatStatus,
-		seal_status: insp.sealStatus,
-		risk_level: insp.riskLevel,
-		status: insp.status,
-		captured_by: insp.capturedBy,
-		contact: insp.contact,
-		manager: insp.manager,
-		carrier_type: insp.carrierType,
-		entry_date: insp.entryDate,
-		survey_date: insp.surveyDate,
-		ocr_confidence: insp.ocrConfidence,
-		sync_status: insp.syncStatus,
-		pms_synced: insp.pmsSynced,
-		wms_synced: insp.wmsSynced,
-	};
-}
-
-/**
- * Simpan satu inspection + captures + defects ke Supabase.
- * Menggunakan upsert agar idempotent (aman dipanggil berulang).
- */
-async function persistInspectionToSupabase(insp: InspectionRecord) {
-	try {
-		// 1. Upsert inspection
-		const { error: inspError } = await supabase
-			.from("inspections")
-			.upsert(inspectionToRow(insp), { onConflict: "id" });
-
-		if (inspError) {
-			console.error("[Supabase] Failed to upsert inspection:", inspError);
-			return;
-		}
-
-		// 2. Upsert captures (4 sisi)
-		for (const [side, capture] of Object.entries(insp.captures)) {
-			const captureRow = {
-				inspection_id: insp.id,
-				side,
-				camera_id: capture.cameraId,
-				timestamp: capture.timestamp,
-				image_url: capture.imageUrl,
-				width: capture.width,
-				height: capture.height,
-			};
-
-			const { error: capError } = await supabase
-				.from("captures")
-				.upsert(captureRow, { onConflict: "inspection_id,side" });
-
-			if (capError) {
-				console.error(`[Supabase] Failed to upsert capture ${side}:`, capError);
-				continue;
-			}
-
-			// 3. Upsert defects untuk capture ini
-			if (capture.defects.length > 0) {
-				const defectRows = capture.defects.map((d) => ({
-					id: d.id,
-					inspection_id: insp.id,
-					side,
-					marker_number: d.markerNumber,
-					type: d.type,
-					label: d.label,
-					severity: d.severity,
-					panel_section: d.panelSection,
-					// ✅ FIX: simpan area hasil resolve (bukan 0 mentah)
-					area_cm2: resolveAreaCm2(d, capture) || d.areaCm2 || null,
-					// ✅ FIX: simpan pengukuran manual
-					length_cm: d.lengthCm ?? null,
-					depth_mm: d.depthMm ?? null,
-					to_metal: d.toMetal ?? null,
-					confidence: d.confidence,
-					is_new_damage: d.isNewDamage,
-					bbox_x: d.bbox.x,
-					bbox_y: d.bbox.y,
-					bbox_w: d.bbox.w,
-					bbox_h: d.bbox.h,
-					hotspot_cx: d.hotspot.cx,
-					hotspot_cy: d.hotspot.cy,
-					hotspot_r: d.hotspot.r,
-					hotspot_intensity: d.hotspot.intensity,
-				}));
-
-				const { error: defError } = await supabase
-					.from("defects")
-					.upsert(defectRows, { onConflict: "id" });
-
-				if (defError) {
-					console.error(
-						`[Supabase] Failed to upsert defects for ${side}:`,
-						defError,
-					);
-				}
-			}
-		}
-	} catch (err) {
-		console.error("[Supabase] Unexpected error persisting inspection:", err);
-	}
-}
-
 /* ================================================================== */
-/* 4. Provider                                                         */
+/* 3. Provider                                                         */
 /* ================================================================== */
 
 export function ScannerProvider({ children }: { children: React.ReactNode }) {
-	// --- Inspections: load dari Supabase saat mount ---
+	// --- Inspections: dimuat dari PostgreSQL setelah login ---
+	const username = useSession()?.username;
 	const [inspections, setInspections] = useState<InspectionRecord[]>([]);
 
 	useEffect(() => {
+		if (!username) return;
 		let cancelled = false;
-
-		async function load() {
-			try {
-				const { data, error } = await supabase
-					.from("inspections")
-					.select(
-						`
-            *,
-            captures!inspection_id (
-              *,
-              defects!capture_id (*)
-            )
-          `,
-					)
-					.order("created_at", { ascending: false });
-
-				if (error) {
-					console.error("[Supabase] Failed to load inspections:", error);
-					if (!cancelled) setInspections(INITIAL_INSPECTIONS);
-					return;
-				}
-
-				if (cancelled) return;
-
-				if (data && data.length > 0) {
-					const mapped = (data as InspectionRow[]).map(rowToInspection);
-					setInspections(mapped);
-				} else {
-					setInspections(INITIAL_INSPECTIONS);
-				}
-			} catch (err) {
-				console.error("[Supabase] Unexpected error loading inspections:", err);
-				if (!cancelled) setInspections(INITIAL_INSPECTIONS);
-			}
-		}
-
-		load();
+		fetchInspections()
+			.then((data) => {
+				if (!cancelled) setInspections(data);
+			})
+			.catch((err) => console.error("Gagal memuat riwayat:", err));
 		return () => {
 			cancelled = true;
+			setInspections([]);
 		};
-	}, []);
+	}, [username]);
 
 	// --- Active inspection ID: localStorage (kecil, cepat) ---
 	const [activeInspectionId, setActiveInspectionId] = useState<string>(() => {
@@ -483,7 +158,7 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 			const saved = localStorage.getItem("activeInspectionId");
 			if (saved) return saved;
 		}
-		return INITIAL_INSPECTIONS[0].id;
+		return "";
 	});
 
 	useEffect(() => {
@@ -523,7 +198,7 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 		return (
 			inspections.find((item) => item.id === activeInspectionId) ??
 			inspections[0] ??
-			INITIAL_INSPECTIONS[0]
+			EMPTY_INSPECTION
 		);
 	}, [inspections, activeInspectionId]);
 
@@ -699,80 +374,27 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 		);
 	};
 
-	/**
-	 * Tambah inspection baru ATAU merge ke yang existing (jika container ID sama).
-	 * Langsung persist ke Supabase.
-	 */
-	const addInspection = (inspection: InspectionRecord, alert?: AlertEvent) => {
-		const normalizedContainerId = inspection.containerId
-			.replace(/\s/g, "")
-			.toUpperCase();
-		const existing = inspections.find(
-			(item) =>
-				item.containerId.replace(/\s/g, "").toUpperCase() ===
-				normalizedContainerId,
-		);
-		const inspectionId = existing?.id ?? inspection.id;
-
-		setInspections((prev) => {
-			let next: InspectionRecord[];
-
-			if (!existing) {
-				// ✅ FIX: normalisasi area defect incoming sebelum simpan
-				const normalized: InspectionRecord = {
-					...inspection,
-					captures: Object.fromEntries(
-						Object.entries(inspection.captures).map(([side, cap]) => [
-							side,
-							{
-								...cap,
-								defects: cap.defects.map((d) => ({
-									...d,
-									areaCm2: resolveAreaCm2(d, cap) || d.areaCm2,
-								})),
-							},
-						]),
-					) as InspectionRecord["captures"],
-				};
-				next = [normalized, ...prev];
-			} else {
-				const merged: InspectionRecord = {
-					...existing,
-					...inspection,
-					id: existing.id,
-					reportNumber: existing.reportNumber,
-					captures: { ...existing.captures },
-				};
-
-				for (const side of Object.keys(
-					inspection.captures,
-				) as ContainerSide[]) {
-					const incoming = inspection.captures[side];
-					if (!incoming.imageUrl) continue;
-					const current = existing.captures[side];
-					merged.captures[side] = {
-						...incoming,
-						defects: incoming.defects.map((defect, index) => ({
-							...defect,
-							id: `${existing.id}-${side.toLowerCase()}-${Date.now()}-${index}`,
-							markerNumber: current.defects.length + index + 1,
-							side,
-							// ✅ FIX: pastikan area terisi sebelum di-persist
-							areaCm2: resolveAreaCm2(defect, incoming) || defect.areaCm2,
+	/** Simpan scan baru ke PostgreSQL, lalu tampilkan. */
+	const addInspection = async (inspection: InspectionRecord, alert?: AlertEvent) => {
+		// Lengkapi luas kerusakan sebelum disimpan
+		const normalized: InspectionRecord = {
+			...inspection,
+			captures: Object.fromEntries(
+				Object.entries(inspection.captures).map(([side, cap]) => [
+					side,
+					{
+						...cap,
+						defects: cap.defects.map((d) => ({
+							...d,
+							areaCm2: resolveAreaCm2(d, cap) || d.areaCm2,
 						})),
-					};
-				}
+					},
+				]),
+			) as InspectionRecord["captures"],
+		};
 
-				next = prev.map((item) => (item.id === existing.id ? merged : item));
-			}
-
-			// Persist ke Supabase (fire-and-forget)
-			const toPersist = next.find((i) => i.id === inspectionId);
-			if (toPersist) persistInspectionToSupabase(toPersist);
-
-			return next;
-		});
-
+		const inspectionId = await saveInspection(normalized);
+		setInspections((prev) => [{ ...normalized, id: inspectionId }, ...prev]);
 		setActiveInspectionId(inspectionId);
 
 		if (alert) {
@@ -798,7 +420,6 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 		let areaCm2 = 0;
 		let cost = 0;
 		for (const d of defects) {
-			// ✅ FIX: pakai area yang sudah di-resolve dari bbox
 			const area = resolveAreaCm2(d, capture);
 			areaCm2 += area;
 			cost += calculateDefectCost({ ...d, areaCm2: area }, rateCard);
@@ -826,7 +447,6 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 			const capture = inspection.captures[side];
 			const defects = capture?.defects ?? [];
 			for (const d of defects) {
-				// ✅ FIX: pakai area yang sudah di-resolve dari bbox
 				const area = resolveAreaCm2(d, capture);
 				totalAreaCm2 += area;
 				totalCost += calculateDefectCost({ ...d, areaCm2: area }, rateCard);

@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff, Loader2, Lock, User } from 'lucide-react';
-import { DEMO_ACCOUNT, signIn, useSession } from '@/lib/auth';
+import { signIn, useSession } from '@/lib/auth';
 
 const input =
   'w-full h-11 pl-10 pr-3 rounded-lg bg-paper border border-line-strong text-[15px] text-ink placeholder:text-ink-3 focus:outline-none focus:border-harbor focus:ring-4 focus:ring-harbor-100 transition-shadow';
@@ -24,7 +24,7 @@ export default function LoginPage() {
     if (session) router.replace('/');
   }, [session, router]);
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     if (!username.trim() || !password) {
@@ -32,12 +32,10 @@ export default function LoginPage() {
       return;
     }
     setBusy(true);
-    // A short beat so the button visibly responds; there is no network call yet.
-    window.setTimeout(() => {
-      const ok = signIn(username, password, remember);
-      setBusy(false);
-      if (!ok) setError('That username and password do not match. Check them and try again.');
-    }, 450);
+    const result = await signIn(username, password, remember);
+    setBusy(false);
+    if (result === 'invalid') setError('That username and password do not match. Check them and try again.');
+    if (result === 'error') setError('Sign-in is unavailable right now. Try again in a moment.');
   };
 
   return (
@@ -138,19 +136,6 @@ export default function LoginPage() {
               </button>
             </form>
 
-            <div className="mt-6 pt-5 border-t border-line flex items-center justify-between gap-3 text-sm">
-              <div className="text-ink-3">
-                Demo account
-                <div className="text-ink font-medium">{DEMO_ACCOUNT.username} / {DEMO_ACCOUNT.password}</div>
-              </div>
-              <button
-                type="button"
-                onClick={() => { setUsername(DEMO_ACCOUNT.username); setPassword(DEMO_ACCOUNT.password); setError(''); }}
-                className="px-3 h-8 rounded-md border border-line-strong text-ink font-medium hover:border-harbor hover:text-harbor transition-colors"
-              >
-                Fill in
-              </button>
-            </div>
           </section>
         </div>
 

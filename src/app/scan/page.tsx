@@ -33,11 +33,9 @@ import { ContainerMark, PageHeader, btn, field, panel } from "@/components/ui";
 /* 1. Konfigurasi                                                      */
 /* ================================================================== */
 
-const OCR_API_URL =
-	process.env.NEXT_PUBLIC_OCR_API_URL ?? "http://localhost:4444";
-const DAMAGE_API_URL =
-	process.env.NEXT_PUBLIC_DAMAGE_API_URL ?? "http://localhost:4445";
-const REQUEST_TIMEOUT_MS = 30_000;
+const OCR_API_URL = "/api/ai";
+const DAMAGE_API_URL = "/api/ai";
+const REQUEST_TIMEOUT_MS = 120_000;
 
 const SIDE_ANALYSIS: Record<ContainerSide, { ocr: boolean; damage: boolean }> =
 	{
@@ -301,13 +299,6 @@ const emptyCapture = (
 const formatDateTime = (date: Date) =>
 	date.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
 
-function describeSideAnalysis(side: ContainerSide): string {
-	const { ocr, damage } = SIDE_ANALYSIS[side];
-	if (ocr && damage) return "OCR (nomor, tipe, plat) + deteksi kerusakan";
-	if (ocr) return "OCR (nomor, tipe, plat)";
-	return "Deteksi kerusakan saja";
-}
-
 /* ================================================================== */
 /* 5. Komponen kecil                                                   */
 /* ================================================================== */
@@ -381,7 +372,7 @@ export default function UploadPhotosPage() {
 	const router = useRouter();
 	const { addInspection, setActiveSide } = useScanner();
 
-	// Form — TIDAK direset saat ganti sisi, hanya saat "New inspection"
+	// Form — TIDAK direset saat ganti sisi, hanya saat pindah halaman
 	const [containerId, setContainerId] = useState("");
 	const [isoCode, setIsoCode] = useState("");
 	const [stage, setStage] = useState<InspectionStage>("At Entry");
@@ -396,6 +387,7 @@ export default function UploadPhotosPage() {
 
 	// Status dan hasil analisis
 	const [scanning, setScanning] = useState(false);
+	const [saving, setSaving] = useState(false);
 	const [ocr, setOcr] = useState<ScanResult | null>(null);
 	const [damage, setDamage] = useState<DamageResult | null>(null);
 	const [ocrError, setOcrError] = useState<string | null>(null);
@@ -413,7 +405,7 @@ export default function UploadPhotosPage() {
 		Partial<Record<ContainerSide, CameraCapture>>
 	>({});
 
-	// ✅ FIX: inisialisasi null, diisi saat scan PERTAMA (di dalam event handler)
+	// Diisi saat scan PERTAMA (di dalam event handler)
 	const [inspectionId, setInspectionId] = useState<string | null>(null);
 	const [inspectionStartedAt, setInspectionStartedAt] = useState<Date | null>(
 		null,
@@ -458,25 +450,6 @@ export default function UploadPhotosPage() {
 		setPending(null);
 	};
 
-	/**
-	 * Reset SEMUA termasuk field. Dipakai saat user klik "New inspection"
-	 * setelah semua sisi selesai.
-	 */
-	const resetFullInspection = () => {
-		resetPhotoAndAnalysis();
-		setContainerId("");
-		setIsoCode("");
-		setTrailerPlate("");
-		setCapturedBy("");
-		setStage("At Entry");
-		setSource("Mobile Camera");
-		setSide("REAR");
-		setCompletedSides(new Set());
-		setAllCaptures({});
-		setInspectionId(null);
-		setInspectionStartedAt(null);
-	};
-
 	/* ---------------- Pilih foto ---------------- */
 
 	const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -515,15 +488,6 @@ export default function UploadPhotosPage() {
 		setSide(preset.side);
 	};
 
-	/**
-	 * Ganti sisi TIDAK mereset field containerId/isoCode/trailerPlate.
-	 * Hanya reset foto dan hasil analisis sisi sebelumnya.
-	 */
-	const handleSideChange = (next: ContainerSide) => {
-		setSide(next);
-		resetPhotoAndAnalysis();
-	};
-
 	/* ---------------- Langkah 1: Analisis foto ---------------- */
 
 	const handleRunScan = async (e: React.FormEvent) => {
@@ -560,16 +524,14 @@ export default function UploadPhotosPage() {
 		setScanning(true);
 		clearResults();
 
-		// ✅ FIX: inisialisasi inspection ID & start time saat scan PERTAMA
-		// (di dalam event handler, bukan di initializer useState)
+		const now = new Date();
+		// ID dibuat saat scan pertama, lalu dipakai untuk semua sisi
+		const id = inspectionId ?? `insp-${now.getTime()}`;
 		if (!inspectionId) {
-			const startedAt = new Date();
-			setInspectionId(`insp-${startedAt.getTime()}`);
-			setInspectionStartedAt(startedAt);
+			setInspectionId(id);
+			setInspectionStartedAt(now);
 		}
 
-		const now = new Date();
-		const id = inspectionId!;
 		const timestamp = now.toISOString().replace("T", " ").slice(0, 19);
 		const cameraId = CAMERA_ID_BY_SOURCE[source];
 		const plan = SIDE_ANALYSIS[side];
@@ -729,8 +691,8 @@ export default function UploadPhotosPage() {
 
 	/* ---------------- Langkah 3: Finalisasi inspeksi ---------------- */
 
-	const handleFinishInspection = () => {
-		if (!allSidesCompleted || !inspectionId || !inspectionStartedAt) return;
+	const handleFinishInspection = async () => {
+		if (saving || !allSidesCompleted || !inspectionId || !inspectionStartedAt) return;
 
 		const now = inspectionStartedAt;
 		const dateLabel = formatDateTime(now);
@@ -776,37 +738,43 @@ export default function UploadPhotosPage() {
 			source,
 			gateName,
 			hazmatStatus: "N/A",
-			sealStatus: "Intact",
+			sealStatus: "N/A",
 			riskLevel,
 			status: "To Be Reviewed",
 			capturedBy,
-			contact: "+62 884-0795-323",
-			manager: "Pranav Kusuma",
-			carrierType: "Standard chassis",
+			contact: "",
+			manager: "",
+			carrierType: "",
 			entryDate: dateLabel,
 			surveyDate: dateLabel,
 			ocrConfidence: ocr?.confidence?.id ?? 0,
 			syncStatus: "Pending",
 			pmsSynced: false,
-			wmsSynced: true,
+			wmsSynced: false,
 			captures,
 		};
 
 		setActiveSide(side);
-
-		addInspection(inspection, {
-			id: `al-mob-${now.getTime()}`,
-			inspectionId: inspectionId,
-			containerId: inspection.containerId,
-			title: "Inspection completed",
-			description: `All 4 sides scanned. Total defects: ${totalDefects}.`,
-			riskLevel,
-			timestamp: "Just now",
-			gateName,
-			read: false,
-		});
-
-		router.push("/");
+		setSaving(true);
+		try {
+			// Tunggu sampai benar-benar tersimpan, baru pindah halaman
+			await addInspection(inspection, {
+				id: `al-mob-${now.getTime()}`,
+				inspectionId: inspectionId,
+				containerId: inspection.containerId,
+				title: "Inspection completed",
+				description: `All 4 sides scanned. Total defects: ${totalDefects}.`,
+				riskLevel,
+				timestamp: "Just now",
+				gateName,
+				read: false,
+			});
+			router.push("/");
+		} catch (error) {
+			window.alert(error instanceof Error ? error.message : "Scan gagal disimpan");
+		} finally {
+			setSaving(false);
+		}
 	};
 
 	/* ---------------- Render ---------------- */
@@ -1152,9 +1120,14 @@ export default function UploadPhotosPage() {
 						<button
 							type='button'
 							onClick={handleFinishInspection}
-							className='w-full h-11 text-[15px] rounded-md bg-ok text-white font-semibold hover:bg-ok/90 transition-colors flex items-center justify-center gap-2'>
-							<CheckCircle2 className='w-4 h-4' />
-							Finish inspection & submit
+							disabled={saving}
+							className='w-full h-11 text-[15px] rounded-md bg-ok text-white font-semibold hover:bg-ok/90 disabled:opacity-70 transition-colors flex items-center justify-center gap-2'>
+							{saving ? (
+								<Loader2 className='w-4 h-4 animate-spin' />
+							) : (
+								<CheckCircle2 className='w-4 h-4' />
+							)}
+							{saving ? "Saving…" : "Finish inspection & submit"}
 						</button>
 					)}
 
