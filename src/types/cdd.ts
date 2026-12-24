@@ -104,6 +104,7 @@ export interface InspectionRecord {
   riskLevel: RiskLevel;
   status: ReviewStatus;
   capturedBy: string;
+  capturedById: string;
   /** Who approved or flagged this scan, and when; empty until then. */
   reviewedBy: string;
   reviewedAt: string;

@@ -2,6 +2,7 @@
 
 import React, {
 	createContext,
+	useCallback,
 	useContext,
 	useEffect,
 	useMemo,
@@ -23,6 +24,7 @@ import {
 import { calculateDefectCost, DEFAULT_RATE_CARD, mapIsoCodeMeta } from "@/lib/iso6346";
 import { SIDES, allDefects, estimateAreaCm2, reviewOf } from "@/lib/damage-review";
 import { useSession } from "@/lib/auth";
+import { BACKGROUND, SessionEnded, fetchUpdates } from "@/lib/messages";
 import {
 	EMPTY_INSPECTION,
 	SaveError,
@@ -41,11 +43,29 @@ import { withComparison } from "@/lib/pairing";
 /* ================================================================== */
 
 /** Keadaan pemuatan riwayat dari database. */
-export type LoadState = "loading" | "ready" | "error";
+export type LoadState = "loading" | "ready" | "error" | "ended";
+
+/** Pemberitahuan singkat yang muncul saat ada sesuatu yang baru. */
+export interface Notice {
+	id: string;
+	title: string;
+	detail: string;
+	href: string;
+	/** Scan yang dibuka saat diklik. */
+	scanId?: string;
+}
+
+/** Jeda antar pengecekan data baru. */
+const REFRESH_MS = 3000;
 
 interface ScannerContextValue {
 	inspections: InspectionRecord[];
 	loadState: LoadState;
+	notices: Notice[];
+	dismissNotice: (id: string) => void;
+	unreadMessages: number;
+	/** Berganti setiap ada pesan baru atau pesan dibaca. */
+	messagesVersion: string;
 	/** Harga di Repair rates diubah; harga belum disimpan ke database. */
 	ratesEdited: boolean;
 	/** Masih ada perubahan yang sedang dikirim ke database. */
@@ -143,32 +163,13 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 	// --- Inspections: dimuat dari PostgreSQL setelah login ---
 	const session = useSession();
 	const username = session?.username;
+	const name = session?.name;
 	const [scans, setInspections] = useState<InspectionRecord[]>([]);
 	// Dihitung ulang tiap ada perubahan, supaya koreksi nomor juga mengubah pasangannya
 	const inspections = useMemo(() => withComparison(scans), [scans]);
 	const [loadState, setLoadState] = useState<LoadState>("loading");
 
 	const [ratesEdited, setRatesEdited] = useState(false);
-
-	useEffect(() => {
-		if (!username) return;
-		let cancelled = false;
-		fetchInspections()
-			.then((data) => {
-				if (cancelled) return;
-				setInspections(data);
-				setLoadState("ready");
-			})
-			.catch((err) => {
-				console.error("Gagal memuat riwayat:", err);
-				if (!cancelled) setLoadState("error");
-			});
-		return () => {
-			cancelled = true;
-			setInspections([]);
-			setLoadState("loading");
-		};
-	}, [username]);
 
 	// --- Active inspection ID: localStorage (kecil, cepat) ---
 	const [activeInspectionId, setActiveInspectionId] = useState<string>(() => {
@@ -182,6 +183,134 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 	useEffect(() => {
 		localStorage.setItem("activeInspectionId", activeInspectionId);
 	}, [activeInspectionId]);
+
+	// --- Pembaruan otomatis ---
+	const [notices, setNotices] = useState<Notice[]>([]);
+	const [unreadMessages, setUnreadMessages] = useState(0);
+	const [messagesVersion, setMessagesVersion] = useState("");
+	const dismissNotice = useCallback(
+		(id: string) => setNotices((prev) => prev.filter((n) => n.id !== id)),
+		[],
+	);
+
+	// Dipakai supaya data dari server tidak menimpa perubahan yang sedang dibuat di layar
+	const [pending, setPending] = useState(0);
+	const unsaved = useRef(0);
+	const edits = useRef(0);
+	const track = (change: number) => {
+		unsaved.current += change;
+		setPending(unsaved.current);
+	};
+
+	useEffect(() => {
+		if (!username) return;
+		let stopped = false;
+		let running = false;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		let scansVersion: string | null = null;
+		let latestMessage: string | null | undefined;
+		let known: Map<string, ReviewStatus> | null = null;
+
+		const notify = (notice: Notice) =>
+			setNotices((prev) =>
+				[...prev.filter((n) => n.id !== notice.id), notice].slice(-3),
+			);
+
+		const announceScans = (data: InspectionRecord[]) => {
+			for (const scan of known ? data : []) {
+				const before = known?.get(scan.id);
+				const open = { href: "/", scanId: scan.id };
+				if (before === undefined) {
+					if (scan.capturedBy === name) continue;
+					const count = allDefects(scan).length;
+					notify({
+						id: scan.id,
+						title: `New scan ${scan.containerId}`,
+						detail: `${scan.stage}, ${count} ${count === 1 ? "finding" : "findings"}, by ${scan.capturedBy}`,
+						...open,
+					});
+				} else if (
+					before !== scan.status &&
+					scan.capturedBy === name &&
+					scan.reviewedBy !== name
+				) {
+					notify({
+						id: scan.id,
+						title: `${scan.containerId} was ${scan.status.toLowerCase()}`,
+						detail: `By ${scan.reviewedBy}`,
+						...open,
+					});
+				}
+			}
+			known = new Map(data.map((scan) => [scan.id, scan.status]));
+		};
+
+		const refresh = async () => {
+			if (running || stopped) return;
+			running = true;
+			clearTimeout(timer);
+			try {
+				const now = await fetchUpdates();
+				if (stopped) return;
+				setUnreadMessages(now.unread);
+				setMessagesVersion(now.messages);
+				const latest = now.latest;
+				if (latest && latestMessage !== undefined && latest.id !== latestMessage) {
+					notify({
+						id: `message-${latest.id}`,
+						title: `Message from ${latest.sender_name}`,
+						detail: latest.body,
+						href: `/messages?to=${latest.sender_id}`,
+					});
+				}
+				latestMessage = latest?.id ?? latestMessage ?? null;
+
+				if (now.scans !== scansVersion && unsaved.current === 0) {
+					const editsBefore = edits.current;
+					const data = await fetchInspections(BACKGROUND);
+					if (stopped) return;
+					// Ada yang diubah selagi memuat: buang hasil ini, coba lagi di putaran berikutnya
+					if (unsaved.current === 0 && edits.current === editsBefore) {
+						scansVersion = now.scans;
+						announceScans(data);
+						setInspections(data);
+						// Scan yang sedang dibuka tetap terbuka walaupun ada scan yang lebih baru
+						setActiveInspectionId((id) =>
+							data.some((scan) => scan.id === id) ? id : (data[0]?.id ?? ""),
+						);
+					}
+				}
+				setLoadState("ready");
+			} catch (err) {
+				if (stopped) return;
+				if (err instanceof SessionEnded) {
+					stopped = true;
+					setLoadState("ended");
+					return;
+				}
+				console.error("Gagal memperbarui data:", err);
+				setLoadState("error");
+			} finally {
+				running = false;
+				if (!stopped) timer = setTimeout(refresh, REFRESH_MS);
+			}
+		};
+
+		// Tab yang lama tertutup langsung diperbarui begitu dibuka lagi
+		const onVisible = () => !document.hidden && void refresh();
+		document.addEventListener("visibilitychange", onVisible);
+		void refresh();
+		return () => {
+			stopped = true;
+			clearTimeout(timer);
+			document.removeEventListener("visibilitychange", onVisible);
+			setInspections([]);
+			setNotices([]);
+			setUnreadMessages(0);
+			setMessagesVersion("");
+			setLoadState("loading");
+		};
+	}, [username, name]);
 
 	// --- Alerts: dihitung dari scan di database; yang disimpan hanya tanda sudah dibaca ---
 	const [readAlertIds, setReadAlertIds] = useState<string[]>(() => {
@@ -271,7 +400,6 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 
 	/* ---------------- Inspection mutations ---------------- */
 
-	const [pending, setPending] = useState(0);
 	const [saveError, setSaveError] = useState("");
 	// Perubahan dikirim satu per satu sesuai urutan, supaya yang terakhir selalu menang
 	const queue = useRef<Promise<unknown>>(Promise.resolve());
@@ -283,7 +411,7 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 
 	/** Kirim ke database. Kalau gagal, layar dikembalikan ke isi database. */
 	const save = (send: () => Promise<unknown>): Promise<boolean> => {
-		setPending((n) => n + 1);
+		track(1);
 		const result = queue.current.then(async () => {
 			try {
 				await send();
@@ -296,7 +424,7 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 				await fetchInspections().then(setInspections, () => undefined);
 				return false;
 			} finally {
-				setPending((n) => n - 1);
+				track(-1);
 			}
 		});
 		queue.current = result;
@@ -308,7 +436,7 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 		for (const [defectId, { inspectionId, patch }] of waiting.current) {
 			void save(() => saveDefect(inspectionId, defectId, patch));
 		}
-		if (waiting.current.size > 0) setPending((n) => n - 1);
+		if (waiting.current.size > 0) track(-1);
 		waiting.current.clear();
 	};
 
@@ -330,10 +458,12 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 	const showChange = (
 		id: string,
 		change: (item: InspectionRecord) => InspectionRecord,
-	) =>
+	) => {
+		edits.current += 1;
 		setInspections((prev) =>
 			prev.map((item) => (item.id === id ? change(item) : item)),
 		);
+	};
 
 	const showDefects = (
 		id: string,
@@ -481,7 +611,7 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 		showDefects(inspectionId, side, (defects) =>
 			defects.map((d) => (d.id === defectId ? { ...d, ...patch } : d)),
 		);
-		if (waiting.current.size === 0) setPending((n) => n + 1);
+		if (waiting.current.size === 0) track(1);
 		waiting.current.set(defectId, {
 			inspectionId,
 			patch: { ...waiting.current.get(defectId)?.patch, ...patch },
@@ -518,6 +648,7 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 		} catch (err) {
 			console.error("Scan tersimpan, tetapi riwayat gagal dimuat ulang:", err);
 		}
+		edits.current += 1;
 		setInspections((prev) =>
 			saved ?? [{ ...normalized, id: inspectionId }, ...prev],
 		);
@@ -578,6 +709,10 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 			value={{
 				inspections,
 				loadState,
+				notices,
+				dismissNotice,
+				unreadMessages,
+				messagesVersion,
 				ratesEdited,
 				saving,
 				saveError,

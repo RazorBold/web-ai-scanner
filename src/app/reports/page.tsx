@@ -6,7 +6,7 @@ import { TelkomLogo } from "@/components/Theme";
 import { useSearchParams } from "next/navigation";
 import { AlertTriangle, Check, GitCompare, Printer } from "lucide-react";
 import { useScanner } from "@/context/ScannerContext";
-import { ContainerSide, DefectItem } from "@/types/cdd";
+import { CameraCapture, ContainerSide, DefectItem } from "@/types/cdd";
 import {
 	calculateDefectCost,
 	describeIso,
@@ -16,6 +16,7 @@ import {
 import { ImageFrame } from "@/components/ImageFrame";
 import { showsLength, takesDepth } from "@/lib/measure";
 import { reviewOf, reviewTotals } from "@/lib/damage-review";
+import { findPreviousScan } from "@/lib/pairing";
 import {
 	ContainerMark,
 	NoScans,
@@ -33,6 +34,45 @@ const SIDE_LABEL: Record<ContainerSide, string> = {
 	REAR: "Rear end",
 };
 
+/** Foto satu sisi beserta tanda kerusakannya. */
+function MarkedPhoto({ capture, label }: { capture: CameraCapture; label: string }) {
+	return (
+		<ImageFrame
+			src={capture.imageUrl}
+			alt={label}
+			width={capture.width}
+			height={capture.height}
+			rounded='rounded-md'
+			hud={
+				<span className='absolute bottom-2 left-2 px-2 py-0.5 rounded bg-paper text-xs font-semibold'>
+					{label}
+				</span>
+			}>
+			{capture.defects.map((d) => {
+				const c = getDefectColor(d.type, d.severity).stroke;
+				return (
+					<div
+						key={d.id}
+						style={{
+							left: `${d.bbox.x}%`,
+							top: `${d.bbox.y}%`,
+							width: `${d.bbox.w}%`,
+							height: `${d.bbox.h}%`,
+							borderColor: c,
+						}}
+						className='absolute border-2 rounded-[2px]'>
+						<span
+							style={{ backgroundColor: c }}
+							className='absolute -top-[20px] -left-[2px] min-w-5 h-[18px] px-1 rounded-t-[3px] text-[11px] font-bold flex items-center justify-center text-black'>
+							{d.markerNumber}
+						</span>
+					</div>
+				);
+			})}
+		</ImageFrame>
+	);
+}
+
 function ReportContent() {
 	const searchParams = useSearchParams();
 	const {
@@ -46,12 +86,27 @@ function ReportContent() {
 
 	// ✅ SEMUA HOOKS DI ATAS — urutan sama setiap render
 	const [selectedId, setSelectedId] = useState(
-		searchParams.get("id") ?? activeInspectionId,
+		searchParams.get("id") ?? "",
 	);
 
 	const report = useMemo(
-		() => inspections.find((i) => i.id === selectedId) ?? inspections[0],
-		[inspections, selectedId],
+		() =>
+			inspections.find((i) => i.id === (selectedId || activeInspectionId)) ??
+			inspections[0],
+		[inspections, selectedId, activeInspectionId],
+	);
+
+	// Scan sebelumnya dari kontainer yang sama, dan scan sesudahnya kalau laporan ini justru yang before
+	const { before, later } = useMemo(
+		() => ({
+			before: report ? findPreviousScan(report, inspections) : null,
+			later: report
+				? inspections.find(
+						(i) => findPreviousScan(i, inspections)?.id === report.id,
+					)
+				: undefined,
+		}),
+		[report, inspections],
 	);
 
 	const totals = getInspectionTotals(report);
@@ -348,10 +403,37 @@ function ReportContent() {
 				</section>
 
 				<section className='space-y-6'>
-					<h2 className='font-display text-xl font-semibold'>Photographs</h2>
+					<div>
+						<h2 className='font-display text-xl font-semibold'>
+							{before ? "Photographs, before and after" : "Photographs"}
+						</h2>
+						{before ? (
+							<p className='mt-1 text-sm text-ink-3'>
+								Before: {before.stage.toLowerCase()}, {before.surveyDate}.
+								After: {report.stage.toLowerCase()}, {report.surveyDate}. Marker
+								numbers in the damage log belong to the after photos.
+							</p>
+						) : (
+							<p className='mt-1 text-sm text-ink-3'>
+								There is no earlier entry or exit scan of {report.containerId} to
+								show as before.
+								{later && (
+									<button
+										type='button'
+										onClick={() => setSelectedId(later.id)}
+										className='no-print ml-1 text-harbor font-medium hover:underline'>
+										Open the {later.stage.toLowerCase()} report to see both
+									</button>
+								)}
+							</p>
+						)}
+					</div>
 					{sidesWithPhotos.map((side) => {
 						const cap = report.captures[side];
 						if (!cap) return null;
+						const old = before?.captures[side];
+						const wide =
+							cap.width && cap.height && cap.width / cap.height > 2.5;
 						return (
 							<figure key={side} className='break-inside-avoid space-y-2'>
 								<figcaption className='flex items-baseline justify-between'>
@@ -361,52 +443,24 @@ function ReportContent() {
 									</span>
 								</figcaption>
 								<div
-									className={`grid grid-cols-1 gap-3 ${cap.width && cap.height && cap.width / cap.height > 2.5 ? "" : "md:grid-cols-2"}`}>
-									<ImageFrame
-										src={cap.imageUrl}
-										alt={`${SIDE_LABEL[side]}, as captured`}
-										width={cap.width}
-										height={cap.height}
-										rounded='rounded-md'
-										hud={
-											<span className='absolute bottom-2 left-2 px-2 py-0.5 rounded bg-paper text-xs font-semibold'>
-												As captured
-											</span>
+									className={`grid grid-cols-1 gap-3 ${before && !wide ? "md:grid-cols-2" : ""}`}>
+									{before &&
+										(old?.imageUrl ? (
+											<MarkedPhoto
+												capture={old}
+												label={`Before, ${before.stage.toLowerCase()}`}
+											/>
+										) : (
+											<p className='min-h-24 rounded-md border border-dashed border-line-strong p-4 flex items-center justify-center text-center text-sm text-ink-3'>
+												No photo of this side in the {before.stage.toLowerCase()} scan.
+											</p>
+										))}
+									<MarkedPhoto
+										capture={cap}
+										label={
+											before ? `After, ${report.stage.toLowerCase()}` : report.stage
 										}
 									/>
-									<ImageFrame
-										src={cap.imageUrl}
-										alt={`${SIDE_LABEL[side]}, with damage marked`}
-										width={cap.width}
-										height={cap.height}
-										rounded='rounded-md'
-										hud={
-											<span className='absolute bottom-2 left-2 px-2 py-0.5 rounded bg-paper text-xs font-semibold'>
-												Damage marked
-											</span>
-										}>
-										{cap.defects.map((d) => {
-											const c = getDefectColor(d.type, d.severity).stroke;
-											return (
-												<div
-													key={d.id}
-													style={{
-														left: `${d.bbox.x}%`,
-														top: `${d.bbox.y}%`,
-														width: `${d.bbox.w}%`,
-														height: `${d.bbox.h}%`,
-														borderColor: c,
-													}}
-													className='absolute border-2 rounded-[2px]'>
-													<span
-														style={{ backgroundColor: c }}
-														className='absolute -top-[20px] -left-[2px] min-w-5 h-[18px] px-1 rounded-t-[3px] text-[11px] font-bold flex items-center justify-center text-black'>
-														{d.markerNumber}
-													</span>
-												</div>
-											);
-										})}
-									</ImageFrame>
 								</div>
 								{cap.defects.length > 0 && (
 									<ul className='flex flex-wrap gap-x-5 gap-y-1 text-sm text-ink-2'>
@@ -429,6 +483,7 @@ function ReportContent() {
 					</div>
 					<div className='pt-2 border-t border-ink-3'>
 						Approved by
+						{report.status === "Approved" && `, ${report.reviewedBy}`}
 					</div>
 				</footer>
 			</article>

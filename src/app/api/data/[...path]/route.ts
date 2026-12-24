@@ -3,8 +3,8 @@ const BACKEND_URL = "http://web-ai-scanner-backend:8001/api";
 // Hanya alamat ini yang boleh diteruskan ke backend
 const ID = "[0-9a-f-]{36}";
 const ALLOWED = {
-  GET: new RegExp(`^(inspections|files/${ID})$`),
-  POST: new RegExp(`^(inspections|files|inspections/${ID}/(status|defects))$`),
+  GET: new RegExp(`^(inspections|updates|messages(/${ID})?|files/${ID})$`),
+  POST: new RegExp(`^(inspections|files|inspections/${ID}/(status|defects)|messages/${ID}(/read)?)$`),
   PATCH: new RegExp(`^inspections/${ID}(/defects/${ID})?$`),
   DELETE: new RegExp(`^inspections/${ID}/defects/${ID}$`),
 };
@@ -19,7 +19,7 @@ async function forward(request: Request, { params }: Context, method: keyof type
 
   // Teruskan cookie login dan jenis isi kiriman
   const headers = new Headers();
-  for (const name of ["cookie", "content-type"]) {
+  for (const name of ["cookie", "content-type", "x-background"]) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }

@@ -161,9 +161,9 @@ export function Box({
 }
 
 /** Shown in place of a page that needs scans while there are none to show. */
-export function NoScans({ state }: { state: 'loading' | 'ready' | 'error' }) {
+export function NoScans({ state }: { state: 'loading' | 'ready' | 'error' | 'ended' }) {
   if (state === 'loading') return <p className="p-6 text-ink-3">Loading scans…</p>;
-  if (state === 'error') return null; // The shell already shows the error.
+  if (state !== 'ready') return null; // The shell already shows the error.
   return (
     <div className={`${panel} px-6 py-14 text-center`}>
       <p className="font-display text-xl font-semibold text-ink">No scans yet</p>

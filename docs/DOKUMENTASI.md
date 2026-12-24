@@ -82,6 +82,14 @@ Dua perubahan ini dibuat langsung di database. **Skrip SQL-nya belum ada di repo
 - Ditambah sumber `AI` dan kolom `confidence`, supaya hasil deteksi AI bisa disimpan.
 - Aturan kedalaman diperbaiki. Sebelumnya kerusakan selain penyok, misalnya karat, selalu ditolak walaupun kedalamannya kosong.
 
+### Tabel `messages`
+
+SQL-nya ada di `backend/migrations/002_messages.sql`. Jalankan **sebelum** memasang backend yang memakai pesan. Skrip ini hanya menambah tabel baru.
+
+### Menambah akun
+
+`python -m app.create_user` menambah akun petugas atau supervisor. Skripnya perlu password pemilik database, sama seperti `create_admin`.
+
 ## Alamat API backend
 
 | Metode | Alamat | Kegunaan |
@@ -97,6 +105,10 @@ Dua perubahan ini dibuat langsung di database. **Skrip SQL-nya belum ada di repo
 | POST | `/api/inspections/{id}/defects` | Tambah kotak kerusakan |
 | PATCH, DELETE | `/api/inspections/{id}/defects/{defect_id}` | Ubah atau hapus kerusakan, simpan keputusan |
 | POST | `/api/inspections/{id}/status` | Approve atau Flag |
+| GET | `/api/updates` | Tanda ada data atau pesan baru, ditanya browser setiap 3 detik |
+| GET | `/api/messages` | Daftar orang yang bisa dikirimi pesan |
+| GET, POST | `/api/messages/{user_id}` | Baca atau kirim pesan |
+| POST | `/api/messages/{user_id}/read` | Tandai sudah dibaca |
 | POST | `/api/ai/scan` | Baca nomor, tipe, dan plat |
 | POST | `/api/ai/detect` | Deteksi kerusakan |
 | POST | `/api/ai/locking-bar` | Cek tiang pintu |
@@ -114,6 +126,7 @@ Dua perubahan ini dibuat langsung di database. **Skrip SQL-nya belum ada di repo
 | `captures`, `file_assets` | Foto setiap sisi |
 | `defects` | Kerusakan. Yang dihapus hanya disembunyikan |
 | `defect_reviews` | Keputusan wajar atau ditagih |
+| `messages` | Pesan petugas dan supervisor |
 | `audit_events` | Catatan siapa mengubah apa dan kapan |
 | `rate_versions` | Tarif |
 
@@ -172,11 +185,11 @@ Container lama tetap tersimpan sebagai cadangan. Hapus setelah versi baru terbuk
 |---|---|
 | Menyimpan perubahan harga | Harga di Repair rates kembali ke contoh saat refresh |
 | Backup rutin database dan foto | Belum ada jadwalnya |
-| Skrip perubahan tabel | Belum masuk repository |
+| Skrip perubahan tabel | Baru `messages` yang ada di repository |
 | Tarif resmi | Masih harga contoh dari kode frontend |
 | Tiang pintu bengkok | Perlu lebih banyak foto tiang bengkok, lalu latih ulang modelnya |
 | Umur kerusakan | Disarankan di browser dengan membandingkan scan sebelumnya. Baru tercatat di database setelah diputuskan atau disetujui |
-| Pengelolaan akun | Belum ada halaman untuk menambah petugas |
+| Pengelolaan akun | Belum ada halamannya, masih lewat skrip `create_user` |
 | HTTPS | Perlu dipasang sebelum dipakai umum |
 | CCTV | Direncanakan Januari 2027 |
 

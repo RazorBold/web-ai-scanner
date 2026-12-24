@@ -8,6 +8,7 @@ import psycopg
 from app.api.auth import router as auth_router
 from app.api.files import router as files_router
 from app.api.inspections import router as inspections_router
+from app.api.messages import router as messages_router
 from app.api.reviews import router as reviews_router
 from app.core.database import check_database, create_pool
 
@@ -36,6 +37,7 @@ app.include_router(auth_router)
 app.include_router(files_router)
 app.include_router(inspections_router)
 app.include_router(reviews_router)
+app.include_router(messages_router)
 
 OCR_API_URL = "http://kontainer-ocr-api:4444"
 DAMAGE_API_URL = "http://damage-ocr:4445"

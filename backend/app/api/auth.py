@@ -76,12 +76,14 @@ async def login(body: LoginRequest, request: Request, response: Response):
 
 async def get_current_user(request: Request) -> dict:
     token = request.cookies.get(COOKIE_NAME, "")
+    # Pembaruan otomatis bukan aktivitas pengguna, jadi tidak memperpanjang masa login
+    background = request.headers.get("x-background") == "1"
     async with request.app.state.db_pool.connection() as conn:
         cursor = await conn.execute(
             """UPDATE sessions s
             SET last_seen_at = GREATEST(s.last_seen_at, CURRENT_TIMESTAMP),
-                idle_expires_at = LEAST(s.absolute_expires_at,
-                    GREATEST(s.idle_expires_at, CURRENT_TIMESTAMP + CASE WHEN s.remember_me THEN %s ELSE %s END))
+                idle_expires_at = CASE WHEN %s THEN s.idle_expires_at ELSE LEAST(s.absolute_expires_at,
+                    GREATEST(s.idle_expires_at, CURRENT_TIMESTAMP + CASE WHEN s.remember_me THEN %s ELSE %s END)) END
             FROM users u
             WHERE s.token_digest = %s AND u.id = s.user_id
               AND s.revoked_at IS NULL AND u.status = 'ACTIVE'
@@ -89,7 +91,7 @@ async def get_current_user(request: Request) -> dict:
               AND s.absolute_expires_at > CURRENT_TIMESTAMP
               AND s.security_version = u.security_version
             RETURNING u.id, u.login_key, u.display_name""",
-            (IDLE_REMEMBER, IDLE, digest(token)),
+            (background, IDLE_REMEMBER, IDLE, digest(token)),
         )
         user = await cursor.fetchone()
         if user is None:

@@ -7,6 +7,7 @@ import {
 	Check,
 	FileText,
 	GitCompare,
+	MessageSquare,
 	ImageOff,
 	Maximize2,
 	Minimize2,
@@ -419,6 +420,12 @@ export default function GateInspectionPage() {
 						className={btn.secondary}>
 						<GitCompare className='w-4 h-4' />
 						Compare with entry
+					</Link>
+					<Link
+						href={`/messages?to=${activeInspection.capturedById}&scan=${activeInspection.id}`}
+						className={btn.secondary}>
+						<MessageSquare className='w-4 h-4' />
+						Message about this scan
 					</Link>
 					<Link
 						href={`/reports?id=${activeInspection.id}`}

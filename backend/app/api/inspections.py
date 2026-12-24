@@ -145,7 +145,7 @@ async def list_inspections(request: Request, user: dict = Depends(get_current_us
             """
             SELECT i.id, i.container_number, i.iso_code, i.trailer_plate, i.stage, i.source,
                 i.status, i.seal_status, i.hazmat_status, i.surveyed_at,
-                g.name AS gate_name, u.display_name AS captured_by,
+                g.name AS gate_name, u.display_name AS captured_by, u.id AS captured_by_id,
                 s.display_name AS reviewed_by, i.submitted_at AS reviewed_at,
                 COALESCE((
                     SELECT json_agg(json_build_object(

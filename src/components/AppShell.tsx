@@ -6,31 +6,33 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   Activity,
   Bell,
-  Camera,
+  Cctv,
   ChevronDown,
   FileText,
   GitCompare,
   History,
   LogOut,
   Menu,
+  MessageSquare,
   Tag,
   Upload,
   User,
   X,
 } from 'lucide-react';
-import { useScanner } from '@/context/ScannerContext';
+import { useScanner, type Notice } from '@/context/ScannerContext';
 import { ContainerMark, RiskChip } from '@/components/ui';
 import { TelkomLogo, ThemeToggle } from '@/components/Theme';
 import { signOut, useSession, type Session } from '@/lib/auth';
 
 const NAV_ITEMS = [
   { href: '/', label: 'Gate inspection', icon: Activity },
-  { href: '/streams', label: 'Cameras', icon: Camera },
+  { href: '/streams', label: 'CCTV', icon: Cctv },
   { href: '/compare', label: 'Entry vs exit', icon: GitCompare },
   { href: '/history', label: 'History', icon: History },
   { href: '/reports', label: 'Survey reports', icon: FileText },
   { href: '/scan', label: 'Upload photos', icon: Upload },
   { href: '/sync', label: 'Repair rates', icon: Tag },
+  { href: '/messages', label: 'Messages', icon: MessageSquare },
 ];
 
 function isActive(pathname: string, href: string) {
@@ -42,7 +44,8 @@ const DATA_STATUS = {
   loading: { label: 'Loading scans', dot: 'bg-signal text-signal' },
   ready: { label: 'Database connected', dot: 'bg-ok text-ok' },
   saving: { label: 'Saving changes', dot: 'bg-signal text-signal' },
-  error: { label: 'Database unavailable', dot: 'bg-stop text-stop' },
+  error: { label: 'Reconnecting', dot: 'bg-stop text-stop' },
+  ended: { label: 'Signed out', dot: 'bg-stop text-stop' },
 };
 
 function UserMenu({ session, onSignOut }: { session: Session; onSignOut: () => void }) {
@@ -81,6 +84,26 @@ function UserMenu({ session, onSignOut }: { session: Session; onSignOut: () => v
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** A short notice that leaves by itself. Clicking it opens what it is about. */
+function Toast({ notice, onOpen, onClose }: { notice: Notice; onOpen: () => void; onClose: (id: string) => void }) {
+  const { id } = notice;
+  useEffect(() => {
+    const timer = setTimeout(() => onClose(id), 10_000);
+    return () => clearTimeout(timer);
+  }, [id, onClose]);
+  return (
+    <div className="drop-in flex items-start gap-2 rounded-lg border border-line-strong border-l-4 border-l-harbor bg-paper p-3 shadow-2xl">
+      <button type="button" onClick={onOpen} className="flex-1 min-w-0 text-left">
+        <span className="block font-semibold">{notice.title}</span>
+        <span className="block text-sm text-ink-2 line-clamp-2 break-words">{notice.detail}</span>
+      </button>
+      <button type="button" onClick={() => onClose(id)} className="p-1 rounded text-ink-3 hover:text-ink" aria-label="Dismiss">
+        <X className="w-4 h-4" />
+      </button>
     </div>
   );
 }
@@ -146,6 +169,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     saving,
     saveError,
     clearSaveError,
+    notices,
+    dismissNotice,
+    unreadMessages,
   } = useScanner();
 
   const session = useSession();
@@ -160,6 +186,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [alertsOpen]);
+
+  // The tab title shows what is waiting, for people who have another tab open.
+  const waiting = session ? unreadAlertsCount + unreadMessages : 0;
+  useEffect(() => {
+    const title = document.title.replace(/^\(\d+\) /, '');
+    document.title = waiting > 0 ? `(${waiting}) ${title}` : title;
+  }, [waiting, pathname]);
+
+  const openNotice = (notice: Notice) => {
+    dismissNotice(notice.id);
+    if (notice.scanId) setActiveInspectionId(notice.scanId);
+    router.push(notice.href);
+  };
 
   const handleAlertClick = (alertId: string, inspectionId: string) => {
     markAlertRead(alertId);
@@ -244,6 +283,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </span>
               )}
             </button>
+            <Link href="/messages" className="icon-btn" aria-label={`Messages, ${unreadMessages} unread`}>
+              <MessageSquare className="w-[18px] h-[18px]" />
+              {unreadMessages > 0 && (
+                <span
+                  key={unreadMessages}
+                  className="mark-in min-w-5 h-5 px-1.5 rounded-full bg-brand text-white text-xs font-bold flex items-center justify-center"
+                >
+                  {unreadMessages}
+                </span>
+              )}
+            </Link>
             <UserMenu session={session} onSignOut={handleSignOut} />
           </div>
         </div>
@@ -272,7 +322,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <main className="flex-1 px-4 py-5 md:px-6 md:py-6 max-w-[1680px] w-full mx-auto">
           {loadState === 'error' && (
             <p role="alert" className="no-print mb-5 rounded-md border border-stop/30 bg-stop-50 px-4 py-2.5 text-sm text-stop">
-              Scans could not be loaded from the database. Refresh the page to try again.
+              The server could not be reached. What you see may be out of date; the page keeps trying by itself.
+            </p>
+          )}
+          {loadState === 'ended' && (
+            <p role="alert" className="no-print mb-5 rounded-md border border-stop/30 bg-stop-50 px-4 py-2.5 text-sm text-stop">
+              Your session has ended, so this page no longer updates.{' '}
+              <button type="button" onClick={handleSignOut} className="font-semibold underline underline-offset-2">Sign in again</button>
             </p>
           )}
           {saveError && (
@@ -294,6 +350,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </main>
         <Footer />
         </div>
+      </div>
+
+      {/* On the messages page a new message is already visible, so it needs no notice. */}
+      <div className="no-print fixed bottom-4 right-4 z-40 w-[min(22rem,calc(100vw-2rem))] space-y-2" role="status">
+        {notices
+          .filter((n) => !(pathname === '/messages' && n.href.startsWith('/messages')))
+          .map((n) => (
+            <Toast key={n.id} notice={n} onOpen={() => openNotice(n)} onClose={dismissNotice} />
+          ))}
       </div>
 
       {/* Alerts drawer */}

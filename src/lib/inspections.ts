@@ -38,6 +38,7 @@ interface InspectionRow {
   surveyed_at: string | null;
   gate_name: string;
   captured_by: string;
+  captured_by_id: string;
   reviewed_by: string | null;
   reviewed_at: string | null;
   captures: {
@@ -64,7 +65,7 @@ export const EMPTY_INSPECTION: InspectionRecord = {
   id: "", reportNumber: "", containerId: "", isoCode: "", capacity: "", containerType: "",
   stage: "At Entry", source: "Mobile Camera", gateName: "", trailerPlate: "",
   hazmatStatus: "N/A", sealStatus: "N/A", riskLevel: "LOW", status: "To Be Reviewed",
-  capturedBy: "", reviewedBy: "", reviewedAt: "", entryDate: "", surveyDate: "", surveyedAt: "",
+  capturedBy: "", capturedById: "", reviewedBy: "", reviewedAt: "", entryDate: "", surveyDate: "", surveyedAt: "",
   ocrConfidence: 0, captures: emptyCaptures(),
 };
 
@@ -123,6 +124,7 @@ function toRecord(row: InspectionRow): InspectionRecord {
     sealStatus: row.seal_status ?? "N/A",
     status: STATUS[row.status] ?? "To Be Reviewed",
     capturedBy: row.captured_by,
+    capturedById: row.captured_by_id,
     reviewedBy: row.reviewed_by ?? "",
     reviewedAt: formatDate(row.reviewed_at),
     entryDate: date,
@@ -133,8 +135,9 @@ function toRecord(row: InspectionRow): InspectionRecord {
 }
 
 // Ambil riwayat scan dari PostgreSQL
-export async function fetchInspections(): Promise<InspectionRecord[]> {
-  const res = await fetch("/api/data/inspections", { cache: "no-store" });
+/** `headers` diisi penanda latar belakang kalau dimuat otomatis, bukan oleh pengguna. */
+export async function fetchInspections(headers?: HeadersInit): Promise<InspectionRecord[]> {
+  const res = await fetch("/api/data/inspections", { cache: "no-store", headers });
   if (!res.ok) throw new Error(`Gagal memuat riwayat (${res.status})`);
   return ((await res.json()) as InspectionRow[]).map(toRecord);
 }

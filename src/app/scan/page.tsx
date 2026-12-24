@@ -807,6 +807,7 @@ export default function UploadPhotosPage() {
 			riskLevel: "LOW", // dihitung ulang dari kerusakan saat ditampilkan
 			status: "To Be Reviewed",
 			capturedBy: accountName,
+			capturedById: "",
 			reviewedBy: "",
 			reviewedAt: "",
 			entryDate: dateLabel,

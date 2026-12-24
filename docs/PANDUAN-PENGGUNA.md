@@ -63,14 +63,29 @@ Nomor kontainer harus 4 huruf dan 7 angka. Tulisan **Check digit matches** berar
 | **Gate inspection** | Detail satu scan: foto, kotak kerusakan, luas, dan perkiraan biaya |
 | **History** | Mencari scan menurut nomor, plat, gate, risiko, atau status. Menampilkan 200 scan terbaru |
 | **Entry vs exit** | Membandingkan foto saat masuk dan saat keluar |
-| **Survey reports** | Laporan lengkap. Klik **Print or save PDF** untuk mencetak |
+| **Survey reports** | Laporan lengkap. Kalau kontainernya punya scan masuk dan keluar, fotonya tampil berdampingan sebagai before dan after. Klik **Print or save PDF** untuk mencetak |
 | **Repair rates** | Harga yang dipakai untuk perkiraan biaya |
-| **Cameras** | Disiapkan untuk CCTV gate, belum aktif |
+| **CCTV** | Scan dari CCTV gate, yang terbaru di atas. Masih kosong sampai CCTV disambungkan |
+| **Messages** | Pesan antara petugas dan supervisor |
 | Ikon lonceng | Scan yang punya kerusakan dan belum direview |
 
 Agar **Entry vs exit** bisa membandingkan, scan kontainer yang sama dua kali: sekali dengan stage **At entry**, sekali dengan **At exit**. Urutannya bebas: scan yang lebih lama menjadi **Before**, yang lebih baru menjadi **After**.
 
 Pasangannya dicari dari nomor kontainer yang sama persis. Kalau muncul peringatan nomor mirip atau tipe berbeda, periksa fotonya dulu, karena bisa jadi salah satunya salah baca atau kontainernya berbeda.
+
+### Data memperbarui sendiri
+
+Halaman tidak perlu di-refresh. Scan, keputusan, dan pesan baru muncul dalam beberapa detik, dengan pemberitahuan di kanan bawah. Klik pemberitahuannya untuk membukanya. Angka di judul tab menunjukkan jumlah yang belum dilihat.
+
+- **Reconnecting** berarti server tidak terjangkau. Halaman mencoba lagi sendiri.
+- **Signed out** berarti masa login habis. Klik **Sign in again**.
+
+### Kirim pesan
+
+1. Buka **Messages**, lalu pilih orangnya. Dari **Gate inspection**, tombol **Message about this scan** langsung menyertakan scan yang sedang dibuka.
+2. Tulis pesannya, lalu tekan **Enter**. Untuk baris baru, tekan **Shift + Enter**.
+
+Petugas bisa berkirim pesan dengan supervisor, dan sesama supervisor. Sesama petugas tidak bisa. Pesan yang sudah terkirim tidak bisa diubah atau dihapus.
 
 ## 4. Periksa dan setujui
 
