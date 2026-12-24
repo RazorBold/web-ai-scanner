@@ -902,6 +902,31 @@ export default function GateInspectionPage() {
 									Scratch, stain
 								</span>
 							</div>
+							{activeSide === "REAR" &&
+								activeHasPhoto &&
+								activeViewMode !== "quad" && (
+									<div className='mt-2 rounded-md bg-yard px-3 py-2.5 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm text-ink-2'>
+										<span className='font-medium text-ink'>
+											Door locking bars
+										</span>
+										<span className='inline-flex items-center gap-1.5'>
+											<span className='w-1 h-4 rounded-sm bg-[#00c800]' />
+											Straight (LURUS)
+										</span>
+										<span className='inline-flex items-center gap-1.5'>
+											<span className='w-1 h-4 rounded-sm bg-[#ffc800]' />
+											Check manually (CEK MANUAL)
+										</span>
+										<span className='inline-flex items-center gap-1.5'>
+											<span className='w-1 h-4 rounded-sm bg-[#ff0000]' />
+											Bent (BENGKOK)
+										</span>
+										<span className='basis-full text-xs text-ink-3'>
+											Bars are lines on the photo and are not counted as
+											findings. A bar without a line was not checked.
+										</span>
+									</div>
+								)}
 						</div>
 					</div>
 				</Box>

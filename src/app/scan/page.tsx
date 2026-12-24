@@ -319,6 +319,28 @@ function ErrorNotice({ message }: { message: string }) {
 
 function OcrResultCard({ result }: { result: ScanResult }) {
 	const { ok, status, confidence, waktu_proses_ms } = result;
+	const plateMissing =
+		result.plate_state === "absent" ? "Not visible" : "Not readable";
+	const rows = [
+		{
+			label: "Container number",
+			value: result.container_id ?? "Not readable",
+			note: result.container_id && !result.id_valid ? "check digit problem" : "",
+		},
+		{
+			label: "Type",
+			value: result.iso_desc || result.iso_code || "Not readable",
+			note: "",
+		},
+		{
+			label: "Trailer plate",
+			value: result.trailer_plate || plateMissing,
+			note:
+				result.trailer_plate && result.plate_state === "unclear"
+					? "not clear, check it"
+					: "",
+		},
+	];
 
 	return (
 		<div
@@ -335,6 +357,25 @@ function OcrResultCard({ result }: { result: ScanResult }) {
 				)}
 				<b>OCR result:</b> {status}
 			</div>
+			<dl className='my-2 space-y-1 text-ink'>
+				{rows.map((row) => (
+					<div key={row.label} className='flex flex-wrap gap-x-2'>
+						<dt className='text-ink-3'>{row.label}:</dt>
+						<dd className='font-semibold'>
+							{row.value}
+							{row.note && (
+								<span className='font-normal text-signal-700'>
+									{" "}
+									({row.note})
+								</span>
+							)}
+						</dd>
+					</div>
+				))}
+			</dl>
+			{result.catatan && (
+				<p className='text-xs text-ink-2 mb-1'>Note: {result.catatan}</p>
+			)}
 			<div className='text-xs opacity-80'>
 				ID {confidence.id.toFixed(2)} · Type {confidence.tipe.toFixed(2)} ·
 				Plate {confidence.plat.toFixed(2)} · {waktu_proses_ms} ms
@@ -396,6 +437,9 @@ function LockingBarCard({ result }: { result: LockingBarResult }) {
 									{" "}
 									· curve {bar.lengkungan_persen.toFixed(1)}%
 								</span>
+							)}
+							{bar.alasan && (
+								<span className='text-ink-3'> · {bar.alasan}</span>
 							)}
 						</li>
 					))}
@@ -891,6 +935,9 @@ export default function UploadPhotosPage() {
 						<DamageResultCard result={damage} mappedCount={mappedCount} />
 					)}
 					{ocr?.locking_bar && <LockingBarCard result={ocr.locking_bar} />}
+					{ocr && !ocr.locking_bar && (
+						<ErrorNotice message='Door locking bars could not be checked. Look at them yourself.' />
+					)}
 					{ocrError && <ErrorNotice message={ocrError} />}
 					{damageError && <ErrorNotice message={damageError} />}
 				</div>
