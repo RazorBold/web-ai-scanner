@@ -169,6 +169,7 @@ function CompareContent() {
   const beforeCap = before?.captures[side];
   const typeDiffers = Boolean(before?.isoCode && current.isoCode && before.isoCode !== current.isoCode);
   const rows = exitCap.defects;
+  const locked = current.status === 'Approved';
   const undecidedOnSide = rows.filter((d) => !d.review).length;
   // Portal line scans are ~4.5:1; stacked full-width they show the whole box and line up top to bottom.
   const exitRatio = (exitCap.width ?? 16) / (exitCap.height ?? 9);
@@ -332,7 +333,9 @@ function CompareContent() {
         title={`Findings on the ${SIDE_LABEL[side].toLowerCase()}`}
         bodyClassName="p-0"
         action={
-          undecidedOnSide > 0 ? (
+          locked ? (
+            <span className="text-sm font-medium text-ok">Approved and locked</span>
+          ) : undecidedOnSide > 0 ? (
             <button type="button" onClick={acceptSide} className={btn.secondary}>
               <Check className="w-4 h-4" />
               Accept suggestions for {undecidedOnSide}
@@ -345,7 +348,7 @@ function CompareContent() {
         {rows.length === 0 ? (
           <p className="p-6 text-center text-ink-2">No damage found on this side.</p>
         ) : (
-          <div className="overflow-x-auto">
+          <fieldset disabled={locked} className="overflow-x-auto min-w-0">
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="text-ink-3 border-b border-line">
@@ -464,7 +467,7 @@ function CompareContent() {
                         <Choice
                           label={`Charge for finding ${d.markerNumber}`}
                           value={r.billable}
-                          onChange={(v) => decide(d, { billable: v })}
+                          onChange={(v) => decide(d, v ? { billable: true, tolerated: false } : { billable: false })}
                           options={[
                             { text: 'Charge', tone: 'bg-brand text-white' },
                             { text: 'No charge', tone: 'bg-yard text-ink' },
@@ -489,7 +492,7 @@ function CompareContent() {
                 })}
               </tbody>
             </table>
-          </div>
+          </fieldset>
         )}
       </Box>
     </div>

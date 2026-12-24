@@ -50,6 +50,8 @@ export interface DefectItem {
   /** Scratch goes through the paint to bare metal. */
   toMetal?: boolean;
   confidence: number; // 0..1
+  /** Drawn by a person, so there is no model confidence. */
+  manual?: boolean;
   /** Suggested by comparing with the earlier scan; false while there is nothing to compare with. */
   isNewDamage: boolean;
   /** No earlier scan to compare with, so nobody can say yet whether this is new. */
@@ -102,6 +104,9 @@ export interface InspectionRecord {
   riskLevel: RiskLevel;
   status: ReviewStatus;
   capturedBy: string;
+  /** Who approved or flagged this scan, and when; empty until then. */
+  reviewedBy: string;
+  reviewedAt: string;
   entryDate: string;
   surveyDate: string;
   /** Survey time as sent by the backend, used to order scans. */

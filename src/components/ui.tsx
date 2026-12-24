@@ -116,7 +116,7 @@ export const btn = {
   primary:
     'inline-flex items-center justify-center gap-2 px-3.5 h-9 rounded-md btn-primary text-sm font-semibold disabled:opacity-60',
   secondary:
-    'inline-flex items-center justify-center gap-2 px-3.5 h-9 rounded-md bg-paper text-ink text-sm font-medium border border-line-strong hover:border-harbor hover:text-harbor transition btn-press',
+    'inline-flex items-center justify-center gap-2 px-3.5 h-9 rounded-md bg-paper text-ink text-sm font-medium border border-line-strong hover:border-harbor hover:text-harbor transition btn-press disabled:opacity-50 disabled:pointer-events-none',
   ghost:
     'inline-flex items-center justify-center gap-1.5 px-2.5 h-8 rounded-md text-sm font-medium text-ink-2 hover:bg-harbor-50 hover:text-harbor transition btn-press',
 };

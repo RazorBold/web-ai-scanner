@@ -181,6 +181,7 @@ export default function GateInspectionPage() {
 		addDefect,
 		getInspectionTotals,
 		getSideTotals,
+		saving,
 	} = useScanner();
 
 	/* ================================================================ */
@@ -200,7 +201,6 @@ export default function GateInspectionPage() {
 	} | null>(null);
 	const [draftType, setDraftType] = useState<DefectType>("DENT");
 	const [draftSeverity, setDraftSeverity] = useState<SeverityLevel>("MINOR");
-	const [draftConfidence, setDraftConfidence] = useState(100);
 	const [draftNew, setDraftNew] = useState(true);
 	const [draftLength, setDraftLength] = useState<string | null>(null);
 	const [draftDepth, setDraftDepth] = useState("");
@@ -264,8 +264,11 @@ export default function GateInspectionPage() {
 
 	const here = activeInspection ? `${activeInspection.id}:${activeSide}` : "";
 
-	const drawing = hitlMode && drawWhere === here;
-	const activeDraft = hitlMode && draft?.where === here ? draft : null;
+	// Setelah Approve, scan jadi bukti dan database menolak perubahan
+	const locked = activeInspection?.status === "Approved";
+	const editing = hitlMode && !locked;
+	const drawing = editing && drawWhere === here;
+	const activeDraft = editing && draft?.where === here ? draft : null;
 
 	const draftAutoLength =
 		activeDraft && activeCapture
@@ -332,7 +335,7 @@ export default function GateInspectionPage() {
 		setDrawWhere(null);
 	};
 
-	const saveDraft = () => {
+	const saveDraft = async () => {
 		if (!activeDraft || !activeCapture) return;
 		const { box } = activeDraft;
 		const severity = draftFinalSeverity;
@@ -341,7 +344,7 @@ export default function GateInspectionPage() {
 				activeInspection.captures[s]?.defects.map((d) => d.markerNumber) ?? [],
 		);
 		const cx = box.x + box.w / 2;
-		addDefect(activeInspection.id, activeSide, {
+		const saved = await addDefect(activeInspection.id, activeSide, {
 			id: `manual-${activeInspection.id}-${Math.max(0, ...allMarkers) + 1}`,
 			markerNumber: Math.max(0, ...allMarkers) + 1,
 			type: draftType,
@@ -353,7 +356,7 @@ export default function GateInspectionPage() {
 			lengthCm: draftSize.lengthCm,
 			depthMm: draftSize.depthMm,
 			toMetal: draftSize.toMetal,
-			confidence: Math.min(100, Math.max(1, draftConfidence)) / 100,
+			confidence: 1,
 			isNewDamage: draftNew,
 			age: draftNew ? "NEW" : "EXISTING",
 			bbox: box,
@@ -364,7 +367,8 @@ export default function GateInspectionPage() {
 				intensity: HEAT_INTENSITY[severity],
 			},
 		});
-		cancelDraft();
+		// Kalau gagal, kotaknya tetap ada supaya bisa dicoba lagi
+		if (saved) cancelDraft();
 	};
 
 	/* ================================================================ */
@@ -431,7 +435,7 @@ export default function GateInspectionPage() {
 					<Box
 						title='What the camera read'
 						action={
-							!editingOcr ? (
+							locked ? null : !editingOcr ? (
 								<button
 									type='button'
 									onClick={startEditOcr}
@@ -449,7 +453,7 @@ export default function GateInspectionPage() {
 								</button>
 							)
 						}>
-						{editingOcr ? (
+						{editingOcr && !locked ? (
 							<div className='space-y-2'>
 								<label className='block text-sm text-ink-2'>
 									Container number
@@ -569,9 +573,10 @@ export default function GateInspectionPage() {
 								onClick={() =>
 									updateInspectionStatus(activeInspection.id, "Flagged")
 								}
+								disabled={locked || activeInspection.status === "Flagged"}
 								className={`${btn.secondary} hover:border-stop hover:text-stop`}>
 								<AlertTriangle className='w-4 h-4' />
-								Flag
+								{activeInspection.status === "Flagged" ? "Flagged" : "Flag"}
 							</button>
 						</div>
 					</Box>
@@ -588,7 +593,7 @@ export default function GateInspectionPage() {
 					title={`${SIDE_LABEL[activeSide]} camera`}
 					action={
 						<>
-							{activeViewMode === "markers" && activeHasPhoto && (
+							{activeViewMode === "markers" && activeHasPhoto && !locked && (
 								<>
 									{hitlMode && !drawing && !activeDraft && (
 										<button
@@ -712,24 +717,6 @@ export default function GateInspectionPage() {
 											))}
 										</select>
 									</label>
-									<label className='text-sm'>
-										<span className='block mb-1 text-ink-2'>Confidence</span>
-										<span className='relative inline-block'>
-											<input
-												type='number'
-												min={1}
-												max={100}
-												value={draftConfidence}
-												onChange={(e) =>
-													setDraftConfidence(Number(e.target.value))
-												}
-												className={`${fieldInline} w-24 pr-7`}
-											/>
-											<span className='absolute right-3 top-1/2 -translate-y-1/2 text-ink-3'>
-												%
-											</span>
-										</span>
-									</label>
 									<label className='h-9 inline-flex items-center gap-2 text-sm text-ink cursor-pointer'>
 										<input
 											type='checkbox'
@@ -842,6 +829,7 @@ export default function GateInspectionPage() {
 									<button
 										type='button'
 										onClick={saveDraft}
+										disabled={saving}
 										className={btn.primary}>
 										<Check className='w-4 h-4' />
 										Save marker
@@ -858,7 +846,7 @@ export default function GateInspectionPage() {
 								trailerPlate={activeInspection.trailerPlate}
 								viewMode={activeViewMode}
 								rateCard={rateCard}
-								editable={hitlMode}
+								editable={editing}
 								onDeleteDefect={(defectId) =>
 									deleteDefect(activeInspection.id, activeSide, defectId)
 								}
@@ -1018,6 +1006,11 @@ export default function GateInspectionPage() {
 							<Row label='Survey'>{activeInspection.surveyDate}</Row>
 							<Row label='Source'>{activeInspection.source}</Row>
 							<Row label='Captured by'>{activeInspection.capturedBy}</Row>
+							{activeInspection.reviewedBy && (
+								<Row label={locked ? "Approved by" : "Flagged by"}>
+									{activeInspection.reviewedBy}, {activeInspection.reviewedAt}
+								</Row>
+							)}
 						</dl>
 					</Box>
 				</div>

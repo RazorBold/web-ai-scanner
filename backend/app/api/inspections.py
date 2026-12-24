@@ -146,6 +146,7 @@ async def list_inspections(request: Request, user: dict = Depends(get_current_us
             SELECT i.id, i.container_number, i.iso_code, i.trailer_plate, i.stage, i.source,
                 i.status, i.seal_status, i.hazmat_status, i.surveyed_at,
                 g.name AS gate_name, u.display_name AS captured_by,
+                s.display_name AS reviewed_by, i.submitted_at AS reviewed_at,
                 COALESCE((
                     SELECT json_agg(json_build_object(
                         'side', c.side, 'asset_id', c.canonical_asset_id,
@@ -159,9 +160,11 @@ async def list_inspections(request: Request, user: dict = Depends(get_current_us
                                 'x', d.bbox_x, 'y', d.bbox_y, 'w', d.bbox_w, 'h', d.bbox_h,
                                 'area_cm2', COALESCE(d.manual_area_cm2, d.estimated_area_cm2),
                                 'length_cm', COALESCE(d.manual_length_cm, d.estimated_length_cm),
-                                'depth_mm', d.manual_depth_mm, 'to_metal', d.to_metal
+                                'depth_mm', d.manual_depth_mm, 'to_metal', d.to_metal,
+                                'tolerated', r.tolerated, 'billable', r.billable
                             ) ORDER BY d.marker_number)
                             FROM defects d
+                            LEFT JOIN defect_reviews r ON r.defect_id = d.id AND r.invalidated_at IS NULL
                             WHERE d.capture_id = c.id AND d.deleted_at IS NULL
                         ), '[]'::json)
                     ))
@@ -171,6 +174,7 @@ async def list_inspections(request: Request, user: dict = Depends(get_current_us
             FROM inspections i
             JOIN gates g ON g.id = i.gate_id
             JOIN users u ON u.id = i.captured_by_user_id
+            LEFT JOIN users s ON s.id = i.submitted_by
             WHERE i.site_id = ANY(%s) AND i.status <> 'CANCELLED'
             ORDER BY i.created_at DESC, i.id DESC
             LIMIT 200

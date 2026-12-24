@@ -90,6 +90,12 @@ function ReportContent() {
 					report.hazmatStatus === "N/A" ? "Not checked" : report.hazmatStatus,
 				],
 				["Captured by", report.capturedBy],
+				...(report.reviewedBy
+					? ([[
+							report.status === "Approved" ? "Approved by" : "Flagged by",
+							`${report.reviewedBy}, ${report.reviewedAt}`,
+						]] as [string, React.ReactNode][])
+					: []),
 			]
 		: [];
 
@@ -122,9 +128,10 @@ function ReportContent() {
 					<button
 						type='button'
 						onClick={() => updateInspectionStatus(report.id, "Flagged")}
+						disabled={report.status !== "To Be Reviewed"}
 						className={`${btn.secondary} hover:border-stop hover:text-stop`}>
 						<AlertTriangle className='w-4 h-4' />
-						Flag
+						{report.status === "Flagged" ? "Flagged" : "Flag"}
 					</button>
 					<button
 						type='button'

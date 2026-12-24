@@ -151,8 +151,8 @@ export function ContainerViewport({
                         New
                       </span>
                     )}
-                    <span className="text-ink-3 shrink-0" title="Model confidence">
-                      {Math.round(defect.confidence * 100)}%
+                    <span className="text-ink-3 shrink-0" title={defect.manual ? 'Marked by a person' : 'Model confidence'}>
+                      {defect.manual ? 'Manual' : `${Math.round(defect.confidence * 100)}%`}
                     </span>
                     {editable && onUpdateDefect && (
                       <select

@@ -41,6 +41,7 @@ function isActive(pathname: string, href: string) {
 const DATA_STATUS = {
   loading: { label: 'Loading scans', dot: 'bg-signal text-signal' },
   ready: { label: 'Database connected', dot: 'bg-ok text-ok' },
+  saving: { label: 'Saving changes', dot: 'bg-signal text-signal' },
   error: { label: 'Database unavailable', dot: 'bg-stop text-stop' },
 };
 
@@ -141,11 +142,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     markAllAlertsRead,
     setActiveInspectionId,
     loadState,
-    hasUnsavedChanges,
+    ratesEdited,
+    saving,
+    saveError,
+    clearSaveError,
   } = useScanner();
 
   const session = useSession();
   const isLogin = pathname === '/login';
+  const dataState = saving ? 'saving' : loadState;
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -219,8 +224,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               role="status"
               className="hidden xl:inline-flex items-center gap-2.5 h-10 px-4 rounded-md border border-line-strong bg-paper text-sm font-medium"
             >
-              <span className={`w-2.5 h-2.5 rounded-full live-dot ${DATA_STATUS[loadState].dot}`} />
-              {DATA_STATUS[loadState].label}
+              <span className={`w-2.5 h-2.5 rounded-full live-dot ${DATA_STATUS[dataState].dot}`} />
+              {DATA_STATUS[dataState].label}
             </span>
             <ThemeToggle />
             <button
@@ -270,9 +275,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               Scans could not be loaded from the database. Refresh the page to try again.
             </p>
           )}
-          {hasUnsavedChanges && (
+          {saveError && (
+            <div role="alert" className="no-print fade-in sticky top-20 lg:top-26 z-20 mb-5 flex items-center justify-between gap-3 rounded-md border border-stop/40 bg-stop-50 px-4 py-2.5 text-sm text-stop">
+              <span>
+                <strong className="font-semibold">Not saved.</strong> {saveError} The page shows what is in the database.
+              </span>
+              <button type="button" onClick={clearSaveError} className="shrink-0 p-1 rounded hover:bg-stop/10" aria-label="Dismiss">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+          {ratesEdited && (
             <p role="status" className="no-print mb-5 rounded-md border border-signal/30 bg-signal-50 px-4 py-2.5 text-sm text-signal-700">
-              Your changes are not saved to the database yet. They only show in this tab and disappear when you refresh.
+              The repair rates you changed are not saved. They only apply in this tab and go back to the example prices when you refresh.
             </p>
           )}
           {children}

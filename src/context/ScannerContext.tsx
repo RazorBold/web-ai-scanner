@@ -5,6 +5,7 @@ import React, {
 	useContext,
 	useEffect,
 	useMemo,
+	useRef,
 	useState,
 } from "react";
 import {
@@ -20,9 +21,19 @@ import {
 	ViewMode,
 } from "@/types/cdd";
 import { calculateDefectCost, DEFAULT_RATE_CARD, mapIsoCodeMeta } from "@/lib/iso6346";
-import { estimateAreaCm2 } from "@/lib/damage-review";
+import { SIDES, allDefects, estimateAreaCm2, reviewOf } from "@/lib/damage-review";
 import { useSession } from "@/lib/auth";
-import { EMPTY_INSPECTION, fetchInspections, saveInspection } from "@/lib/inspections";
+import {
+	EMPTY_INSPECTION,
+	SaveError,
+	fetchInspections,
+	removeDefect,
+	saveDefect,
+	saveInspection,
+	saveMarker,
+	saveNumber,
+	saveStatus,
+} from "@/lib/inspections";
 import { withComparison } from "@/lib/pairing";
 
 /* ================================================================== */
@@ -35,8 +46,13 @@ export type LoadState = "loading" | "ready" | "error";
 interface ScannerContextValue {
 	inspections: InspectionRecord[];
 	loadState: LoadState;
-	/** Ada perubahan yang belum tersimpan ke database (hilang saat refresh). */
-	hasUnsavedChanges: boolean;
+	/** Harga di Repair rates diubah; harga belum disimpan ke database. */
+	ratesEdited: boolean;
+	/** Masih ada perubahan yang sedang dikirim ke database. */
+	saving: boolean;
+	/** Perubahan terakhir yang gagal disimpan; layar sudah kembali ke isi database. */
+	saveError: string;
+	clearSaveError: () => void;
 	activeInspection: InspectionRecord;
 	activeInspectionId: string;
 	setActiveInspectionId: (id: string) => void;
@@ -67,7 +83,7 @@ interface ScannerContextValue {
 		inspectionId: string,
 		side: ContainerSide,
 		defect: DefectItem,
-	) => void;
+	) => Promise<boolean>;
 	updateDefect: (
 		inspectionId: string,
 		side: ContainerSide,
@@ -114,21 +130,24 @@ function resolveAreaCm2(
 	return 0;
 }
 
+/** Umur kerusakan yang sedang ditampilkan, kalau memang sudah dibandingkan. */
+function suggestedAge(d: DefectItem): Pick<DefectItem, "age"> {
+	return d.ageUnknown ? {} : { age: d.isNewDamage ? "NEW" : "EXISTING" };
+}
+
 /* ================================================================== */
 /* 3. Provider                                                         */
 /* ================================================================== */
 
 export function ScannerProvider({ children }: { children: React.ReactNode }) {
 	// --- Inspections: dimuat dari PostgreSQL setelah login ---
-	const username = useSession()?.username;
+	const session = useSession();
+	const username = session?.username;
 	const [scans, setInspections] = useState<InspectionRecord[]>([]);
 	// Dihitung ulang tiap ada perubahan, supaya koreksi nomor juga mengubah pasangannya
 	const inspections = useMemo(() => withComparison(scans), [scans]);
 	const [loadState, setLoadState] = useState<LoadState>("loading");
 
-	// Backend belum punya alamat untuk menyimpan perubahan ini, jadi dicatat
-	// supaya layar bisa memberi tahu bahwa perubahannya hanya sementara.
-	const [editedIds, setEditedIds] = useState<ReadonlySet<string>>(new Set());
 	const [ratesEdited, setRatesEdited] = useState(false);
 
 	useEffect(() => {
@@ -147,7 +166,6 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 		return () => {
 			cancelled = true;
 			setInspections([]);
-			setEditedIds(new Set());
 			setLoadState("loading");
 		};
 	}, [username]);
@@ -253,23 +271,76 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 
 	/* ---------------- Inspection mutations ---------------- */
 
-	/** Ubah satu inspeksi di layar dan tandai belum tersimpan ke database. */
-	const editInspection = (
+	const [pending, setPending] = useState(0);
+	const [saveError, setSaveError] = useState("");
+	// Perubahan dikirim satu per satu sesuai urutan, supaya yang terakhir selalu menang
+	const queue = useRef<Promise<unknown>>(Promise.resolve());
+	// Ubahan kerusakan ditahan sebentar, supaya mengetik "120" tidak menyimpan 1, 12, lalu 120
+	const waiting = useRef(
+		new Map<string, { inspectionId: string; patch: Partial<DefectItem> }>(),
+	);
+	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+	/** Kirim ke database. Kalau gagal, layar dikembalikan ke isi database. */
+	const save = (send: () => Promise<unknown>): Promise<boolean> => {
+		setPending((n) => n + 1);
+		const result = queue.current.then(async () => {
+			try {
+				await send();
+				return true;
+			} catch (err) {
+				console.error("Perubahan gagal disimpan:", err);
+				setSaveError(
+					err instanceof SaveError ? err.message : "Something went wrong while saving.",
+				);
+				await fetchInspections().then(setInspections, () => undefined);
+				return false;
+			} finally {
+				setPending((n) => n - 1);
+			}
+		});
+		queue.current = result;
+		return result;
+	};
+
+	const flushDefects = () => {
+		clearTimeout(timer.current);
+		for (const [defectId, { inspectionId, patch }] of waiting.current) {
+			void save(() => saveDefect(inspectionId, defectId, patch));
+		}
+		if (waiting.current.size > 0) setPending((n) => n - 1);
+		waiting.current.clear();
+	};
+
+	const saving = pending > 0;
+	useEffect(() => {
+		if (!saving) return;
+		const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+		window.addEventListener("beforeunload", warn);
+		return () => window.removeEventListener("beforeunload", warn);
+	}, [saving]);
+
+	/** Scan yang masih boleh diubah; setelah Approved, database menolak semua perubahan. */
+	const openScan = (id: string) => {
+		setSaveError("");
+		const scan = inspections.find((item) => item.id === id);
+		return scan && scan.status !== "Approved" ? scan : undefined;
+	};
+
+	const showChange = (
 		id: string,
 		change: (item: InspectionRecord) => InspectionRecord,
-	) => {
+	) =>
 		setInspections((prev) =>
 			prev.map((item) => (item.id === id ? change(item) : item)),
 		);
-		setEditedIds((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
-	};
 
-	const editDefects = (
+	const showDefects = (
 		id: string,
 		side: ContainerSide,
 		change: (defects: DefectItem[]) => DefectItem[],
 	) =>
-		editInspection(id, (item) => {
+		showChange(id, (item) => {
 			const capture = item.captures[side];
 			return {
 				...item,
@@ -280,47 +351,144 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 			};
 		});
 
-	const updateInspectionStatus = (id: string, status: ReviewStatus) =>
-		editInspection(id, (item) => ({ ...item, status }));
+	const updateInspectionStatus = (id: string, status: ReviewStatus) => {
+		const scan = openScan(id);
+		if (!scan || scan.status === status) return;
+		// Saran yang belum diputuskan ikut disimpan, supaya isi bukti tidak berubah lagi nanti
+		const undecided =
+			status === "Approved"
+				? allDefects(scan)
+						.filter((d) => !d.review)
+						.map((d) => ({
+							...d,
+							...suggestedAge(d),
+							review: decisionOf(d),
+						}))
+				: [];
+		if (
+			status === "Approved" &&
+			!window.confirm(
+				`Approve ${scan.containerId}? The scan is locked afterwards and cannot be changed.` +
+					(undecided.length > 0
+						? ` The suggested decision is used for ${undecided.length} findings nobody has decided on.`
+						: ""),
+			)
+		)
+			return;
+		flushDefects();
+		const decided = new Map(undecided.map((d) => [d.id, d]));
+		showChange(id, (item) => ({
+			...item,
+			status,
+			reviewedBy: session?.name ?? "",
+			reviewedAt: new Date().toLocaleString("id-ID", {
+				dateStyle: "medium",
+				timeStyle: "short",
+			}),
+			captures: Object.fromEntries(
+				SIDES.map((side) => [
+					side,
+					{
+						...item.captures[side],
+						defects: item.captures[side].defects.map(
+							(d) => decided.get(d.id) ?? d,
+						),
+					},
+				]),
+			) as InspectionRecord["captures"],
+		}));
+		void save(() => saveStatus(id, status, undecided));
+	};
+
+	const decisionOf = (d: DefectItem) => {
+		const { tolerated, billable } = reviewOf(d, rateCard.measure);
+		return { tolerated, billable };
+	};
 
 	const updateInspectionOcr = (
 		id: string,
 		containerId: string,
 		isoCode: string,
 		trailerPlate: string,
-	) =>
-		editInspection(id, (item) => ({
+	) => {
+		const scan = openScan(id);
+		if (!scan) return;
+		const number = containerId.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+		const iso = isoCode.trim().toUpperCase();
+		const plate = trailerPlate.trim().toUpperCase();
+		// Hanya yang berubah yang dikirim, jadi plat bisa dibetulkan walau nomornya belum
+		const change = {
+			...(number !== scan.containerId && { container_number: number }),
+			...(iso !== scan.isoCode && { iso_code: iso || null }),
+			...(plate !== scan.trailerPlate && { trailer_plate: plate || null }),
+		};
+		if (Object.keys(change).length === 0) return;
+		showChange(id, (item) => ({
 			...item,
-			containerId: containerId.toUpperCase(),
-			isoCode: isoCode.toUpperCase(),
-			...mapIsoCodeMeta(isoCode),
-			trailerPlate: trailerPlate.toUpperCase(),
+			containerId: number,
+			isoCode: iso,
+			...mapIsoCodeMeta(iso),
+			trailerPlate: plate,
 		}));
+		void save(() => saveNumber(id, change));
+	};
 
 	const deleteDefect = (
 		inspectionId: string,
 		side: ContainerSide,
 		defectId: string,
-	) =>
-		editDefects(inspectionId, side, (defects) =>
+	) => {
+		if (!openScan(inspectionId)) return;
+		flushDefects();
+		showDefects(inspectionId, side, (defects) =>
 			defects.filter((d) => d.id !== defectId),
 		);
+		void save(() => removeDefect(inspectionId, defectId));
+	};
 
-	const addDefect = (
+	/** Marker baru muncul setelah tersimpan, karena nomor dan ID-nya dari database. */
+	const addDefect = async (
 		inspectionId: string,
 		side: ContainerSide,
 		defect: DefectItem,
-	) => editDefects(inspectionId, side, (defects) => [...defects, defect]);
+	) => {
+		const capture = openScan(inspectionId)?.captures[side];
+		if (!capture) return false;
+		return save(async () => {
+			const saved = await saveMarker(inspectionId, defect, capture);
+			showDefects(inspectionId, side, (defects) => [
+				...defects,
+				{ ...defect, ...saved, manual: true },
+			]);
+		});
+	};
 
 	const updateDefect = (
 		inspectionId: string,
 		side: ContainerSide,
 		defectId: string,
-		patch: Partial<DefectItem>,
-	) =>
-		editDefects(inspectionId, side, (defects) =>
+		change: Partial<DefectItem>,
+	) => {
+		const defect = openScan(inspectionId)?.captures[side].defects.find(
+			(d) => d.id === defectId,
+		);
+		if (!defect) return;
+		const patch = change.review
+			? // Keputusan disimpan bersama umur kerusakan yang jadi dasarnya
+				{ ...suggestedAge(defect), ...change }
+			: // Data kerusakannya berubah, jadi keputusan lama tidak berlaku lagi
+				{ ...change, review: undefined };
+		showDefects(inspectionId, side, (defects) =>
 			defects.map((d) => (d.id === defectId ? { ...d, ...patch } : d)),
 		);
+		if (waiting.current.size === 0) setPending((n) => n + 1);
+		waiting.current.set(defectId, {
+			inspectionId,
+			patch: { ...waiting.current.get(defectId)?.patch, ...patch },
+		});
+		clearTimeout(timer.current);
+		timer.current = setTimeout(flushDefects, 500);
+	};
 
 	/** Simpan scan baru ke PostgreSQL, lalu tampilkan. */
 	const addInspection = async (inspection: InspectionRecord) => {
@@ -351,13 +519,7 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 			console.error("Scan tersimpan, tetapi riwayat gagal dimuat ulang:", err);
 		}
 		setInspections((prev) =>
-			saved
-				? saved.map((item) =>
-						editedIds.has(item.id)
-							? (prev.find((p) => p.id === item.id) ?? item)
-							: item,
-					)
-				: [{ ...normalized, id: inspectionId }, ...prev],
+			saved ?? [{ ...normalized, id: inspectionId }, ...prev],
 		);
 		if (saved) setLoadState("ready");
 		setActiveInspectionId(inspectionId);
@@ -416,7 +578,10 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 			value={{
 				inspections,
 				loadState,
-				hasUnsavedChanges: editedIds.size > 0 || ratesEdited,
+				ratesEdited,
+				saving,
+				saveError,
+				clearSaveError: () => setSaveError(""),
 				activeInspection,
 				activeInspectionId,
 				setActiveInspectionId,

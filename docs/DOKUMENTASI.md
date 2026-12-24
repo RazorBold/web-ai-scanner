@@ -93,6 +93,10 @@ Dua perubahan ini dibuat langsung di database. **Skrip SQL-nya belum ada di repo
 | GET | `/api/files/{id}` | Buka foto |
 | POST | `/api/inspections` | Simpan scan |
 | GET | `/api/inspections` | Riwayat scan |
+| PATCH | `/api/inspections/{id}` | Koreksi nomor, tipe, dan plat |
+| POST | `/api/inspections/{id}/defects` | Tambah kotak kerusakan |
+| PATCH, DELETE | `/api/inspections/{id}/defects/{defect_id}` | Ubah atau hapus kerusakan, simpan keputusan |
+| POST | `/api/inspections/{id}/status` | Approve atau Flag |
 | POST | `/api/ai/scan` | Baca nomor, tipe, dan plat |
 | POST | `/api/ai/detect` | Deteksi kerusakan |
 | POST | `/api/ai/locking-bar` | Cek tiang pintu |
@@ -108,7 +112,9 @@ Dua perubahan ini dibuat langsung di database. **Skrip SQL-nya belum ada di repo
 | `sites`, `gates` | Lokasi dan gate |
 | `inspection_lineages`, `inspections` | Data scan |
 | `captures`, `file_assets` | Foto setiap sisi |
-| `defects` | Kerusakan |
+| `defects` | Kerusakan. Yang dihapus hanya disembunyikan |
+| `defect_reviews` | Keputusan wajar atau ditagih |
+| `audit_events` | Catatan siapa mengubah apa dan kapan |
 | `rate_versions` | Tarif |
 
 Semua tabel ada di skema `scanner`.
@@ -124,7 +130,7 @@ Semua tabel ada di skema `scanner`.
 | `src/lib/pairing.ts` | Memasangkan scan before dan after, menandai kerusakan baru, keparahan, dan risiko |
 | `src/lib/auth.ts` | Login di sisi browser |
 | `backend/app/main.py` | Awal program backend, OCR, dan deteksi |
-| `backend/app/api/` | Login, foto, dan scan |
+| `backend/app/api/` | Login, foto, dan scan. `reviews.py` menyimpan koreksi, keputusan, dan persetujuan |
 | `backend/app/core/` | Pengaturan dan koneksi database |
 | `backend/app/create_admin.py` | Membuat akun admin pertama |
 
@@ -164,12 +170,12 @@ Container lama tetap tersimpan sebagai cadangan. Hapus setelah versi baru terbuk
 
 | Pekerjaan | Keterangan |
 |---|---|
-| Menyimpan Approve, Flag, koreksi, dan edit kerusakan | Baru tampil di layar, hilang saat refresh |
+| Menyimpan perubahan harga | Harga di Repair rates kembali ke contoh saat refresh |
 | Backup rutin database dan foto | Belum ada jadwalnya |
 | Skrip perubahan tabel | Belum masuk repository |
 | Tarif resmi | Masih harga contoh dari kode frontend |
 | Tiang pintu bengkok | Perlu lebih banyak foto tiang bengkok, lalu latih ulang modelnya |
-| Umur kerusakan | Dihitung di browser dengan membandingkan scan sebelumnya. Database masih mencatat "belum diketahui" |
+| Umur kerusakan | Disarankan di browser dengan membandingkan scan sebelumnya. Baru tercatat di database setelah diputuskan atau disetujui |
 | Pengelolaan akun | Belum ada halaman untuk menambah petugas |
 | HTTPS | Perlu dipasang sebelum dipakai umum |
 | CCTV | Direncanakan Januari 2027 |

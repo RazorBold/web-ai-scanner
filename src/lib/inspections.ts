@@ -1,5 +1,6 @@
 import type { CameraCapture, ContainerSide, DefectItem, InspectionRecord, ReviewStatus } from "@/types/cdd";
 import { mapIsoCodeMeta } from "@/lib/iso6346";
+import { estimateLengthCm } from "@/lib/measure";
 
 const SIDES: ContainerSide[] = ["LEFT", "TOP", "RIGHT", "REAR"];
 
@@ -9,6 +10,7 @@ interface DefectRow {
   marker_number: number;
   type: DefectItem["type"];
   severity: DefectItem["severity"];
+  source: string;
   confidence: number | null;
   damage_age: string;
   x: number;
@@ -19,6 +21,8 @@ interface DefectRow {
   length_cm: number | null;
   depth_mm: number | null;
   to_metal: boolean | null;
+  tolerated: boolean | null;
+  billable: boolean | null;
 }
 
 interface InspectionRow {
@@ -34,6 +38,8 @@ interface InspectionRow {
   surveyed_at: string | null;
   gate_name: string;
   captured_by: string;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
   captures: {
     side: ContainerSide;
     asset_id: string;
@@ -58,7 +64,7 @@ export const EMPTY_INSPECTION: InspectionRecord = {
   id: "", reportNumber: "", containerId: "", isoCode: "", capacity: "", containerType: "",
   stage: "At Entry", source: "Mobile Camera", gateName: "", trailerPlate: "",
   hazmatStatus: "N/A", sealStatus: "N/A", riskLevel: "LOW", status: "To Be Reviewed",
-  capturedBy: "", entryDate: "", surveyDate: "", surveyedAt: "",
+  capturedBy: "", reviewedBy: "", reviewedAt: "", entryDate: "", surveyDate: "", surveyedAt: "",
   ocrConfidence: 0, captures: emptyCaptures(),
 };
 
@@ -80,6 +86,8 @@ function toDefect(d: DefectRow, side: ContainerSide): DefectItem {
     depthMm: d.depth_mm ?? undefined,
     toMetal: d.to_metal ?? undefined,
     confidence: d.confidence ?? 0,
+    manual: d.source === "MANUAL",
+    review: d.tolerated === null || d.billable === null ? undefined : { tolerated: d.tolerated, billable: d.billable },
     isNewDamage: false, // diisi withComparison setelah dibandingkan dengan scan sebelumnya
     age: d.damage_age === "NEW" || d.damage_age === "EXISTING" ? d.damage_age : undefined,
     bbox: { x: d.x, y: d.y, w: d.w, h: d.h },
@@ -115,6 +123,8 @@ function toRecord(row: InspectionRow): InspectionRecord {
     sealStatus: row.seal_status ?? "N/A",
     status: STATUS[row.status] ?? "To Be Reviewed",
     capturedBy: row.captured_by,
+    reviewedBy: row.reviewed_by ?? "",
+    reviewedAt: formatDate(row.reviewed_at),
     entryDate: date,
     surveyDate: date,
     surveyedAt: row.surveyed_at ?? "",
@@ -179,3 +189,72 @@ export async function saveInspection(insp: InspectionRecord): Promise<string> {
   if (!res.ok) throw new Error(`Scan gagal disimpan (${res.status})`);
   return ((await res.json()) as { id: string }).id;
 }
+
+/** Perubahan yang ditolak backend, dengan pesan yang bisa ditampilkan ke petugas. */
+export class SaveError extends Error {}
+
+const SAVE_ERROR: Record<number, string> = {
+  401: "Your session has ended. Sign in again, then repeat the change.",
+  403: "Your account is not allowed to change this scan.",
+  404: "That finding or scan no longer exists.",
+  409: "This scan is already approved and locked, or someone else changed it.",
+  422: "Check the values. The container number needs 4 letters, 7 digits and a matching check digit.",
+};
+
+async function send(method: "POST" | "PATCH" | "DELETE", path: string, body?: unknown) {
+  let res: Response;
+  try {
+    res = await fetch(`/api/data/inspections/${path}`, {
+      method,
+      headers: { "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new SaveError("The server could not be reached.");
+  }
+  if (!res.ok) throw new SaveError(SAVE_ERROR[res.status] ?? `The server returned an error (${res.status}).`);
+  return res.json();
+}
+
+export const saveNumber = (id: string, number: { container_number?: string; iso_code?: string | null; trailer_plate?: string | null }) =>
+  send("PATCH", id, number);
+
+/** Simpan sebagian perubahan satu kerusakan. Ukuran yang dikosongkan dikirim sebagai null. */
+export function saveDefect(id: string, defectId: string, patch: Partial<DefectItem>) {
+  const body: Record<string, unknown> = {};
+  if (patch.type) body.type = patch.type;
+  if (patch.severity) body.severity = patch.severity;
+  if (patch.age) body.damage_age = patch.age;
+  if ("lengthCm" in patch) body.length_cm = patch.lengthCm ?? null;
+  if ("depthMm" in patch) body.depth_mm = patch.depthMm ?? null;
+  if ("toMetal" in patch) body.to_metal = patch.toMetal ?? null;
+  if (patch.review) body.review = patch.review;
+  return send("PATCH", `${id}/defects/${defectId}`, body);
+}
+
+/** Simpan kotak yang digambar petugas. Hasilnya ID dan nomor marker dari database. */
+export async function saveMarker(id: string, d: DefectItem, capture: CameraCapture): Promise<Pick<DefectItem, "id" | "markerNumber">> {
+  const saved = (await send("POST", `${id}/defects`, {
+    side: d.side,
+    type: d.type,
+    severity: d.severity,
+    damage_age: d.isNewDamage ? "NEW" : "EXISTING",
+    ...d.bbox,
+    area_cm2: d.areaCm2,
+    length_cm: d.lengthCm ?? null,
+    // Angka yang sama dengan perkiraan dari kotak berarti petugas tidak mengukurnya
+    measured_length: d.lengthCm !== undefined && d.lengthCm !== estimateLengthCm(d.bbox, capture),
+    depth_mm: d.depthMm ?? null,
+    to_metal: d.toMetal ?? null,
+  })) as { id: string; marker_number: number };
+  return { id: saved.id, markerNumber: saved.marker_number };
+}
+
+export const removeDefect = (id: string, defectId: string) => send("DELETE", `${id}/defects/${defectId}`);
+
+/** Setujui atau tandai scan. Saran yang belum diputuskan ikut dikirim supaya tersimpan apa adanya. */
+export const saveStatus = (id: string, status: ReviewStatus, undecided: DefectItem[]) =>
+  send("POST", `${id}/status`, {
+    status: status === "Approved" ? "APPROVED" : "FLAGGED",
+    decisions: undecided.map((d) => ({ defect_id: d.id, damage_age: d.age ?? null, ...d.review })),
+  });

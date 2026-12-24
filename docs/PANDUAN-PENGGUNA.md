@@ -72,19 +72,26 @@ Agar **Entry vs exit** bisa membandingkan, scan kontainer yang sama dua kali: se
 
 Pasangannya dicari dari nomor kontainer yang sama persis. Kalau muncul peringatan nomor mirip atau tipe berbeda, periksa fotonya dulu, karena bisa jadi salah satunya salah baca atau kontainernya berbeda.
 
-## 4. Yang belum tersimpan
+## 4. Periksa dan setujui
 
-Perubahan berikut baru tampil di layar dan **hilang saat halaman di-refresh**:
+Semua perubahan berikut **langsung tersimpan** ke database, tanpa tombol simpan tambahan:
 
-- Approve dan Flag
-- Koreksi nomor, tipe, dan plat **setelah** scan disimpan
-- Menambah, mengubah, atau menghapus kotak kerusakan
-- Keputusan di Entry vs exit
-- Perubahan harga di Repair rates
+| Yang diubah | Di mana |
+|---|---|
+| Nomor, tipe, dan plat | **Gate inspection**, tombol **Correct** |
+| Kotak kerusakan: tambah, ubah, hapus | **Gate inspection**, centang **Edit markers** |
+| Kerusakan baru atau lama, ukuran, tingkat, wajar atau tidak, ditagih atau tidak | **Entry vs exit** |
+| Approve dan Flag | **Gate inspection** atau **Survey reports** |
 
-Aplikasi menampilkan peringatan saat ada perubahan seperti ini. Kalau perubahan itu perlu masuk laporan, cetak laporannya sebelum refresh.
+- Tulisan **Saving changes** berarti perubahan masih dikirim. Tunggu sampai kembali menjadi **Database connected** sebelum menutup halaman.
+- Tulisan **Not saved** berarti perubahan gagal disimpan. Layar kembali menampilkan isi database, jadi ulangi perubahannya.
+- Kalau jenis, ukuran, atau tingkat kerusakan diubah, keputusan sebelumnya batal dan perlu diputuskan lagi.
+- **Flag** menandai scan yang bermasalah. Scan masih bisa dibetulkan, lalu disetujui.
+- **Approve** mengunci scan sebagai bukti. **Setelah itu scan tidak bisa diubah lagi**, termasuk oleh admin. Kerusakan yang belum diputuskan memakai saran aplikasi, dan jumlahnya disebutkan sebelum Anda menyetujui.
 
-Koreksi nomor, tipe, dan plat yang dibuat **sebelum** Finish inspection tetap tersimpan.
+Nama petugas dan waktunya tercatat di setiap perubahan.
+
+**Yang belum tersimpan:** perubahan harga di **Repair rates**. Harganya kembali ke contoh saat halaman di-refresh.
 
 ## 5. Cara membaca hasil
 
