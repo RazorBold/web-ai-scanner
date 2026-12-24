@@ -138,3 +138,12 @@ async def detect_damage(file: UploadFile = File(...)):
         target_url=f"{DAMAGE_API_URL}/detect",
         service_name="Damage-OCR",
     )
+
+
+@app.post("/api/ai/locking-bar")
+async def check_locking_bar(file: UploadFile = File(...)):
+    return await forward_image(
+        upload=file,
+        target_url=f"{OCR_API_URL}/locking-bar",
+        service_name="Cek tiang pintu",
+    )

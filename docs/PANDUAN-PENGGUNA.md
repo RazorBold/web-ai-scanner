@@ -1,0 +1,105 @@
+# Panduan Pengguna Web AI Scanner
+
+Web AI Scanner membantu petugas memeriksa kontainer dari foto. Aplikasi membaca nomor kontainer, tipe, dan plat, lalu menandai kerusakan yang terlihat. Hasilnya disimpan dan bisa dicetak sebagai laporan.
+
+## Alur singkat
+
+```mermaid
+flowchart TD
+    A[Login] --> B[Buka Upload photos]
+    B --> C[Pilih foto sisi REAR]
+    C --> D[Klik Analyse photo]
+    D --> E{Nomor, tipe, dan plat benar?}
+    E -- Belum --> F[Perbaiki di kolom kanan]
+    F --> G[Klik Save side]
+    E -- Sudah --> G
+    G --> H{Keempat sisi selesai?}
+    H -- Belum --> I[Pilih foto sisi berikutnya, lalu Analyse photo]
+    I --> G
+    H -- Sudah --> J[Klik Finish inspection & submit]
+    J --> K[Scan tersimpan]
+    K --> L[Lihat di History]
+    L --> M[Cetak dari Survey reports]
+```
+
+## 1. Login
+
+1. Buka alamat aplikasi di browser. Tanyakan alamat dan akunnya ke admin.
+2. Isi username dan password, lalu klik **Sign in**.
+
+| Pilihan | Lama login |
+|---|---|
+| **Keep me signed in** dicentang | Paling lama 30 hari, atau berakhir setelah 7 hari tidak dipakai |
+| Tidak dicentang | Paling lama 12 jam, atau berakhir setelah 2 jam tidak dipakai |
+
+Di komputer yang dipakai bersama, jangan centang pilihan itu, dan klik **Sign out** setelah selesai.
+
+## 2. Scan kontainer
+
+Siapkan empat foto: belakang (**REAR**), kiri (**LEFT**), kanan (**RIGHT**), dan atap (**TOP**). Formatnya JPG, PNG, atau WEBP, maksimal 15 MB per foto.
+
+1. Buka **Upload photos**.
+2. Mulai dari sisi **REAR**, karena nomor kontainer, tipe, dan plat dibaca dari foto ini.
+3. Klik **Choose a photo**, pilih fotonya, lalu klik **Analyse photo**.
+4. Periksa kolom di sebelah kanan. Perbaiki kalau ada yang salah baca.
+   Di bawah foto juga muncul **Door locking bars**, yaitu perkiraan apakah tiang pintu lurus atau bengkok.
+5. Pilih **Stage** (masuk, keluar, atau di yard) dan **Taken with** (sumber foto).
+6. Klik **Save REAR side**. Aplikasi pindah ke sisi berikutnya.
+7. Ulangi untuk LEFT, RIGHT, dan TOP.
+8. Setelah keempatnya selesai, klik **Finish inspection & submit**.
+
+Kalau berhasil, Anda pindah ke halaman **Gate inspection** dan scan tadi langsung tampil.
+
+> **Jangan refresh atau menutup halaman sebelum langkah 8.** Foto dan hasil analisis baru masuk database setelah tombol terakhir diklik.
+
+Nomor kontainer harus 4 huruf dan 7 angka. Tulisan **Check digit matches** berarti angka terakhirnya cocok dengan rumus standar ISO 6346. Kalau tidak cocok, bandingkan lagi dengan foto.
+
+## 3. Lihat hasil
+
+| Menu | Kegunaan |
+|---|---|
+| **Gate inspection** | Detail satu scan: foto, kotak kerusakan, luas, dan perkiraan biaya |
+| **History** | Mencari scan menurut nomor, plat, gate, risiko, atau status. Menampilkan 200 scan terbaru |
+| **Entry vs exit** | Membandingkan foto saat masuk dan saat keluar |
+| **Survey reports** | Laporan lengkap. Klik **Print or save PDF** untuk mencetak |
+| **Repair rates** | Harga yang dipakai untuk perkiraan biaya |
+| **Cameras** | Disiapkan untuk CCTV gate, belum aktif |
+| Ikon lonceng | Scan yang punya kerusakan dan belum direview |
+
+Agar **Entry vs exit** bisa membandingkan, scan kontainer yang sama dua kali: sekali dengan stage **At entry**, sekali dengan **At exit**.
+
+## 4. Yang belum tersimpan
+
+Perubahan berikut baru tampil di layar dan **hilang saat halaman di-refresh**:
+
+- Approve dan Flag
+- Koreksi nomor, tipe, dan plat **setelah** scan disimpan
+- Menambah, mengubah, atau menghapus kotak kerusakan
+- Keputusan di Entry vs exit
+- Hasil cek tiang pintu, yang hanya tampil saat scan sisi REAR
+- Perubahan harga di Repair rates
+
+Aplikasi menampilkan peringatan saat ada perubahan seperti ini. Kalau perubahan itu perlu masuk laporan, cetak laporannya sebelum refresh.
+
+Koreksi nomor, tipe, dan plat yang dibuat **sebelum** Finish inspection tetap tersimpan.
+
+## 5. Cara membaca hasil
+
+- **Kerusakan** adalah temuan AI, jadi tetap perlu diperiksa orang. Temuan dengan keyakinan di bawah 50% tidak ditampilkan.
+- **Tiang pintu** hanya info tambahan. Model masih sering menilai tiang bengkok sebagai lurus, jadi selalu periksa langsung.
+- **Luas dan panjang** diperkirakan dari ukuran kotak di foto, bukan hasil pengukuran.
+- **Biaya** memakai harga contoh, bukan tarif depo yang resmi.
+- **Label "New"** belum tentu berarti kerusakan baru. Umur kerusakan dari AI sebenarnya belum diketahui.
+- **Not checked** pada segel dan plakat bahan berbahaya berarti belum ada data pemeriksaannya.
+
+## 6. Kalau ada masalah
+
+| Yang muncul | Yang dilakukan |
+|---|---|
+| Halaman tidak bisa dibuka | Pastikan perangkat terhubung ke jaringan atau VPN yang sama dengan server |
+| "That username and password do not match" | Periksa username dan password, atau minta bantuan admin |
+| "OCR gagal" | Isi nomor, tipe, dan plat secara manual, atau ulangi dengan foto yang lebih jelas |
+| "Deteksi kerusakan gagal" | Kalau ada tombol **Re-analyse photo**, klik lalu pilih fotonya lagi. Kalau tidak ada, klik **Analyse photo** sekali lagi |
+| "Data scan ditolak" | Periksa nomor kontainer: 4 huruf dan 7 angka |
+| "Scan gagal disimpan" | Jangan refresh. Klik **Finish inspection & submit** lagi. Kalau tetap gagal, hubungi admin |
+| "Scans could not be loaded from the database" | Refresh halaman. Kalau tetap muncul, hubungi admin |

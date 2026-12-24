@@ -36,13 +36,16 @@ const OCR_API_URL = "/api/ai";
 const DAMAGE_API_URL = "/api/ai";
 const REQUEST_TIMEOUT_MS = 120_000;
 
-const SIDE_ANALYSIS: Record<ContainerSide, { ocr: boolean; damage: boolean }> =
-	{
-		REAR: { ocr: true, damage: true },
-		LEFT: { ocr: false, damage: true },
-		RIGHT: { ocr: false, damage: true },
-		TOP: { ocr: false, damage: true },
-	};
+// Tiang pintu (locking bar) hanya ada di sisi belakang.
+const SIDE_ANALYSIS: Record<
+	ContainerSide,
+	{ ocr: boolean; damage: boolean; lockingBar: boolean }
+> = {
+	REAR: { ocr: true, damage: true, lockingBar: true },
+	LEFT: { ocr: false, damage: true, lockingBar: false },
+	RIGHT: { ocr: false, damage: true, lockingBar: false },
+	TOP: { ocr: false, damage: true, lockingBar: false },
+};
 
 const SIDES: ContainerSide[] = ["LEFT", "RIGHT", "TOP", "REAR"];
 
@@ -115,6 +118,23 @@ type DamageResult = {
 	image_height: number;
 	total_detections: number;
 	detections: DamageDetection[];
+	annotated_image: string;
+};
+
+type LockingBarStatus = "LURUS" | "BENGKOK" | "CEK MANUAL";
+
+type LockingBarResult = {
+	ok: boolean;
+	status: LockingBarStatus;
+	bars: {
+		no: number;
+		status: LockingBarStatus;
+		alasan: string;
+		lengkungan_persen: number | null;
+		confidence: number;
+	}[];
+	image_width: number;
+	image_height: number;
 	annotated_image: string;
 };
 
@@ -352,6 +372,68 @@ function DamageResultCard({
 	);
 }
 
+const LOCKING_BAR_STYLE: Record<
+	LockingBarStatus,
+	{ label: string; className: string }
+> = {
+	LURUS: { label: "Straight", className: "text-ok" },
+	BENGKOK: { label: "Bent", className: "text-signal-700" },
+	"CEK MANUAL": { label: "Check manually", className: "text-ink" },
+};
+
+function LockingBarCard({ result }: { result: LockingBarResult }) {
+	const imageUrl = toImageUrl(result.annotated_image);
+
+	return (
+		<div className='rounded-lg border border-line-strong bg-yard p-3 text-sm text-ink space-y-2'>
+			<b className='block'>Door locking bars</b>
+
+			{result.bars.length === 0 ? (
+				<p>No locking bar found in this photo. Check it manually.</p>
+			) : (
+				<ul className='space-y-1'>
+					{result.bars.map((bar) => (
+						<li key={bar.no}>
+							Bar {bar.no}:{" "}
+							<b className={LOCKING_BAR_STYLE[bar.status].className}>
+								{LOCKING_BAR_STYLE[bar.status].label}
+							</b>
+							{bar.lengkungan_persen !== null && (
+								<span className='text-ink-3'>
+									{" "}
+									· curve {bar.lengkungan_persen.toFixed(1)}%
+								</span>
+							)}
+						</li>
+					))}
+				</ul>
+			)}
+
+			{imageUrl && result.bars.length > 0 && (
+				<details>
+					<summary className='cursor-pointer text-harbor'>
+						Show marked photo
+					</summary>
+					<div className='mt-2'>
+						<ImageFrame
+							src={imageUrl}
+							alt='Door locking bars marked on the photo'
+							width={result.image_width}
+							height={result.image_height}
+							rounded='rounded-lg'
+						/>
+					</div>
+				</details>
+			)}
+
+			<p className='text-xs text-ink-3'>
+				For information only, not saved. The model can miss bent bars, so
+				always check them yourself.
+			</p>
+		</div>
+	);
+}
+
 /* ================================================================== */
 /* 6. Halaman                                                          */
 /* ================================================================== */
@@ -377,6 +459,8 @@ export default function UploadPhotosPage() {
 	const [saving, setSaving] = useState(false);
 	const [ocr, setOcr] = useState<ScanResult | null>(null);
 	const [damage, setDamage] = useState<DamageResult | null>(null);
+	const [lockingBar, setLockingBar] = useState<LockingBarResult | null>(null);
+	const [lockingBarError, setLockingBarError] = useState<string | null>(null);
 	const [ocrError, setOcrError] = useState<string | null>(null);
 	const [damageError, setDamageError] = useState<string | null>(null);
 
@@ -418,6 +502,8 @@ export default function UploadPhotosPage() {
 	const clearResults = () => {
 		setOcr(null);
 		setDamage(null);
+		setLockingBar(null);
+		setLockingBarError(null);
 		setOcrError(null);
 		setDamageError(null);
 	};
@@ -517,7 +603,7 @@ export default function UploadPhotosPage() {
 		try {
 			let ocrResult: ScanResult | null = null;
 
-			const [ocrOutcome, damageOutcome] = await Promise.all([
+			const [ocrOutcome, damageOutcome, lockingBarOutcome] = await Promise.all([
 				runService(plan.ocr, () =>
 					postImage<ScanResult>(OCR_API_URL, "/scan", photo.file, "OCR API"),
 				),
@@ -527,6 +613,14 @@ export default function UploadPhotosPage() {
 						"/detect",
 						photo.file,
 						"Damage API",
+					),
+				),
+				runService(plan.lockingBar, () =>
+					postImage<LockingBarResult>(
+						OCR_API_URL,
+						"/locking-bar",
+						photo.file,
+						"Locking bar API",
 					),
 				),
 			]);
@@ -566,6 +660,15 @@ export default function UploadPhotosPage() {
 				}
 			} else if (damageOutcome.status === "failed") {
 				setDamageError(`Deteksi kerusakan gagal: ${damageOutcome.error}`);
+			}
+
+			// Tiang pintu hanya info tambahan, jadi kegagalannya tidak menghentikan scan
+			if (lockingBarOutcome.status === "done") {
+				setLockingBar(lockingBarOutcome.data);
+			} else if (lockingBarOutcome.status === "failed") {
+				setLockingBarError(
+					`Cek tiang pintu gagal: ${lockingBarOutcome.error}`,
+				);
 			}
 
 			const attempted = [ocrOutcome, damageOutcome].filter(
@@ -832,8 +935,10 @@ export default function UploadPhotosPage() {
 					{damage && (
 						<DamageResultCard result={damage} mappedCount={mappedCount} />
 					)}
+					{lockingBar && <LockingBarCard result={lockingBar} />}
 					{ocrError && <ErrorNotice message={ocrError} />}
 					{damageError && <ErrorNotice message={damageError} />}
+					{lockingBarError && <ErrorNotice message={lockingBarError} />}
 				</div>
 
 				{/* Kolom kanan: detail inspeksi */}
