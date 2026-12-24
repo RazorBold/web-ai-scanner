@@ -78,8 +78,10 @@ export function ContainerViewport({
   }, [capture.defects, rateCard]);
 
   if (viewMode === 'quad') {
+    // Foto samping kontainer sangat lebar, jadi ditumpuk supaya tetap besar. Di layar penuh cukup dua kolom.
+    const wide = Boolean(capture.width && capture.height && capture.width / capture.height > 2.5);
     return (
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      <div className={`grid grid-cols-1 gap-3 ${wide && !expanded ? '' : 'md:grid-cols-2'}`}>
         {QUAD.map((q) => (
           <SinglePanel
             key={q.mode}

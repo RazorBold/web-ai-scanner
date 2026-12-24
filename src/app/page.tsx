@@ -268,6 +268,12 @@ export default function GateInspectionPage() {
 	// Setelah Approve, scan jadi bukti dan database menolak perubahan
 	const locked = activeInspection?.status === "Approved";
 	const editing = hitlMode && !locked;
+	// All four memakai panel yang lebih lebar supaya keempat gambarnya besar
+	const quad = activeViewMode === "quad";
+	const wideCapture =
+		activeCapture?.width && activeCapture?.height
+			? activeCapture.width / activeCapture.height > 2.5
+			: false;
 	const drawing = editing && drawWhere === here;
 	const activeDraft = editing && draft?.where === here ? draft : null;
 
@@ -438,7 +444,8 @@ export default function GateInspectionPage() {
 
 			<div className='grid grid-cols-1 stagger xl:grid-cols-12 gap-5 [&>*]:min-w-0'>
 				{/* LEFT — identity, condition, decision */}
-				<div className='xl:col-span-3 flex flex-col gap-5'>
+				<div
+					className={`flex flex-col gap-5 ${quad ? "order-last xl:col-span-12 xl:flex-row xl:items-start xl:[&>*]:flex-1" : "xl:col-span-3"}`}>
 					<Box
 						title='What the camera read'
 						action={
@@ -594,7 +601,7 @@ export default function GateInspectionPage() {
 					className={
 						cameraFull
 							? "panel-full fixed inset-0 z-50 !rounded-none flex flex-col"
-							: "xl:col-span-6 flex flex-col"
+							: `flex flex-col ${quad ? "xl:col-span-9" : "xl:col-span-6"}`
 					}
 					bodyClassName={`p-4 flex-1 flex flex-col ${cameraFull ? "overflow-y-auto" : ""}`}
 					title={`${SIDE_LABEL[activeSide]} camera`}
@@ -642,8 +649,10 @@ export default function GateInspectionPage() {
 							cameraFull
 								? {
 										maxWidth:
-											activeViewMode === "quad"
-												? "calc((100vh - 13rem) * 1.78)"
+											quad
+												? wideCapture
+													? undefined
+													: "calc((100vh - 13rem) * 1.78)"
 												: `calc((100vh - 15rem) * ${Math.max(
 														activeCapture?.width && activeCapture?.height
 															? activeCapture.width / activeCapture.height
