@@ -63,15 +63,24 @@ Nomor kontainer harus 4 huruf dan 7 angka. Tulisan **Check digit matches** berar
 | **Gate inspection** | Detail satu scan: foto, kotak kerusakan, luas, dan perkiraan biaya |
 | **History** | Mencari scan menurut nomor, plat, gate, risiko, atau status. Menampilkan 200 scan terbaru |
 | **Entry vs exit** | Membandingkan foto saat masuk dan saat keluar |
-| **Survey reports** | Laporan lengkap. Kalau kontainernya punya scan masuk dan keluar, fotonya tampil berdampingan sebagai before dan after. Klik **Print or save PDF** untuk mencetak |
+| **Survey reports** | Laporan lengkap. Data dan foto saat masuk dan keluar ditampilkan bersama. Yang belum di-scan ditulis **Not scanned yet**. Klik **Print or save PDF** untuk mencetak |
 | **Repair rates** | Harga yang dipakai untuk perkiraan biaya |
-| **CCTV** | Scan dari CCTV gate, yang terbaru di atas. Masih kosong sampai CCTV disambungkan |
+| **CCTV** | Menonton gate, mengambil gambar untuk diperiksa, dan memutar ulang rekaman |
 | **Messages** | Pesan antara petugas dan supervisor |
 | Ikon lonceng | Scan yang punya kerusakan dan belum direview |
 
 Agar **Entry vs exit** bisa membandingkan, scan kontainer yang sama dua kali: sekali dengan stage **At entry**, sekali dengan **At exit**. Urutannya bebas: scan yang lebih lama menjadi **Before**, yang lebih baru menjadi **After**.
 
 Pasangannya dicari dari nomor kontainer yang sama persis. Kalau muncul peringatan nomor mirip atau tipe berbeda, periksa fotonya dulu, karena bisa jadi salah satunya salah baca atau kontainernya berbeda.
+
+### CCTV
+
+- **Live** menampilkan keempat kamera. Kamera yang mati ditandai, dan menyambung sendiri setelah hidup lagi.
+- **Take pictures** mengambil gambar semua kamera sekaligus, lalu membuka halaman **Upload photos**. Setiap sisi langsung diperiksa. Pilih **Stage**, cocokkan hasilnya, lalu simpan seperti biasa.
+- **Replay** memutar ulang rekaman. Pilih waktunya di **Go to**, atau klik bagian berwarna pada garis waktu. **Take pictures** juga bisa dipakai di sini kalau kontainernya sudah lewat.
+- Tombol **Replay** di sebuah scan CCTV membuka rekaman beberapa detik sebelum gambarnya diambil.
+
+Rekaman lama dihapus sendiri. Scan yang sudah disimpan dan fotonya tidak ikut terhapus.
 
 ### Data memperbarui sendiri
 

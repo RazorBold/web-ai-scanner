@@ -6,6 +6,7 @@ import httpx
 import psycopg
 
 from app.api.auth import router as auth_router
+from app.api.cameras import client as video_client, router as cameras_router
 from app.api.files import router as files_router
 from app.api.inspections import router as inspections_router
 from app.api.messages import router as messages_router
@@ -24,6 +25,7 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         await pool.close()
+        await video_client.aclose()
 
 
 app = FastAPI(
@@ -38,6 +40,7 @@ app.include_router(files_router)
 app.include_router(inspections_router)
 app.include_router(reviews_router)
 app.include_router(messages_router)
+app.include_router(cameras_router)
 
 OCR_API_URL = "http://kontainer-ocr-api:4444"
 DAMAGE_API_URL = "http://damage-ocr:4445"

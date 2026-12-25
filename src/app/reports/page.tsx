@@ -6,7 +6,13 @@ import { TelkomLogo } from "@/components/Theme";
 import { useSearchParams } from "next/navigation";
 import { AlertTriangle, Check, GitCompare, Printer } from "lucide-react";
 import { useScanner } from "@/context/ScannerContext";
-import { CameraCapture, ContainerSide, DefectItem } from "@/types/cdd";
+import {
+	CameraCapture,
+	ContainerSide,
+	DefectItem,
+	InspectionRecord,
+	InspectionStage,
+} from "@/types/cdd";
 import {
 	calculateDefectCost,
 	describeIso,
@@ -33,6 +39,17 @@ const SIDE_LABEL: Record<ContainerSide, string> = {
 	RIGHT: "Right side",
 	REAR: "Rear end",
 };
+
+/** Data yang disandingkan antara scan masuk dan keluar. */
+const PAIR_ROWS: [string, (scan: InspectionRecord) => React.ReactNode][] = [
+	["Scanned", (s) => s.surveyDate],
+	["Gate", (s) => s.gateName],
+	["ISO code", (s) => describeIso(s)],
+	["Trailer plate", (s) => s.trailerPlate || "Not recorded"],
+	["Captured by", (s) => s.capturedBy],
+	["Status", (s) => s.status],
+	["Findings", (s) => SIDES.reduce((n, side) => n + s.captures[side].defects.length, 0)],
+];
 
 /** Foto satu sisi beserta tanda kerusakannya. */
 function MarkedPhoto({ capture, label }: { capture: CameraCapture; label: string }) {
@@ -96,18 +113,22 @@ function ReportContent() {
 		[inspections, selectedId, activeInspectionId],
 	);
 
-	// Scan sebelumnya dari kontainer yang sama, dan scan sesudahnya kalau laporan ini justru yang before
-	const { before, later } = useMemo(
-		() => ({
-			before: report ? findPreviousScan(report, inspections) : null,
-			later: report
-				? inspections.find(
-						(i) => findPreviousScan(i, inspections)?.id === report.id,
-					)
-				: undefined,
-		}),
-		[report, inspections],
-	);
+	// Scan masuk dan keluar dari kontainer yang sama, urut waktu. Yang belum ada tetap diberi tempat.
+	const pair = useMemo<{ stage: InspectionStage; scan?: InspectionRecord }[]>(() => {
+		if (!report) return [];
+		const of = (scan: InspectionRecord) => ({ stage: scan.stage, scan });
+		const before = findPreviousScan(report, inspections);
+		if (before) return [of(before), of(report)];
+		const later = inspections.find(
+			(i) => findPreviousScan(i, inspections)?.id === report.id,
+		);
+		if (later) return [of(report), of(later)];
+		if (report.stage === "At Entry") return [of(report), { stage: "At Exit" }];
+		if (report.stage === "At Exit") return [{ stage: "At Entry" }, of(report)];
+		return [of(report)];
+	}, [report, inspections]);
+	const other = pair.find((p) => p.scan && p.scan.id !== report?.id)?.scan;
+	const missing = pair.find((p) => !p.scan)?.stage;
 
 	const totals = getInspectionTotals(report);
 	const review = reviewTotals(report, rateCard);
@@ -123,14 +144,13 @@ function ReportContent() {
 
 	const sidesWithPhotos = useMemo(() => {
 		if (!report) return [];
-		return SIDES.filter((s) => report.captures[s]?.imageUrl);
-	}, [report]);
+		return SIDES.filter((s) => pair.some((p) => p.scan?.captures[s]?.imageUrl));
+	}, [report, pair]);
 
 	const meta: [string, React.ReactNode][] = report
 		? [
 				["Report number", report.reportNumber],
 				["Survey date", report.surveyDate],
-				["Entry date", report.entryDate],
 				["Stage", report.stage],
 				["Source", report.source],
 				["Gate", report.gateName],
@@ -233,6 +253,75 @@ function ReportContent() {
 						</div>
 					))}
 				</dl>
+
+				{pair.length === 2 && (
+					<section>
+						<h2 className='font-display text-xl font-semibold mb-2'>
+							Entry and exit
+						</h2>
+						<table className='w-full table-fixed text-left text-sm'>
+							<thead>
+								<tr className='border-y-2 border-ink text-ink'>
+									<th className='py-2 pr-3 font-semibold w-1/4'>
+										<span className='sr-only'>Detail</span>
+									</th>
+									{pair.map(({ stage, scan }) => (
+										<th key={stage} className='py-2 pr-3 font-semibold'>
+											{stage}
+											{scan?.id === report.id && (
+												<span className='ml-1.5 font-normal text-ink-3'>
+													this report
+												</span>
+											)}
+										</th>
+									))}
+								</tr>
+							</thead>
+							<tbody className='divide-y divide-line'>
+								{PAIR_ROWS.map(([label, value]) => (
+									<tr key={label}>
+										<th className='py-2 pr-3 font-normal text-ink-3'>{label}</th>
+										{pair.map(({ stage, scan }) => (
+											<td key={stage} className='py-2 pr-3 font-medium break-words'>
+												{scan ? value(scan) : <span className='text-ink-3 font-normal'>Not scanned yet</span>}
+											</td>
+										))}
+									</tr>
+								))}
+								<tr>
+									<th className='py-2 pr-3 font-normal text-ink-3'>Repair estimate</th>
+									{pair.map(({ stage, scan }) => (
+										<td key={stage} className='py-2 pr-3 font-medium'>
+											{scan ? (
+												formatCurrency(getInspectionTotals(scan).totalCost, rateCard.currency)
+											) : (
+												<span className='text-ink-3 font-normal'>Not scanned yet</span>
+											)}
+										</td>
+									))}
+								</tr>
+							</tbody>
+						</table>
+						{missing && (
+							<p className='mt-2 text-sm text-ink-3'>
+								There is no {missing.toLowerCase()} scan of {report.containerId} yet.
+								<Link
+									href='/scan'
+									className='no-print ml-1 text-harbor font-medium hover:underline'>
+									Upload photos with stage {missing.toLowerCase()}
+								</Link>
+							</p>
+						)}
+						{other && (
+							<button
+								type='button'
+								onClick={() => setSelectedId(other.id)}
+								className='no-print mt-2 text-sm text-harbor font-medium hover:underline'>
+								Open the {other.stage.toLowerCase()} report
+							</button>
+						)}
+					</section>
+				)}
 
 				<section className='grid grid-cols-2 md:grid-cols-4 border border-line rounded-lg divide-x divide-line'>
 					<div className='p-4'>
@@ -405,62 +494,43 @@ function ReportContent() {
 				<section className='space-y-6'>
 					<div>
 						<h2 className='font-display text-xl font-semibold'>
-							{before ? "Photographs, before and after" : "Photographs"}
+							{pair.length === 2 ? "Photographs, entry and exit" : "Photographs"}
 						</h2>
-						{before ? (
+						{other && (
 							<p className='mt-1 text-sm text-ink-3'>
-								Before: {before.stage.toLowerCase()}, {before.surveyDate}.
-								After: {report.stage.toLowerCase()}, {report.surveyDate}. Marker
-								numbers in the damage log belong to the after photos.
-							</p>
-						) : (
-							<p className='mt-1 text-sm text-ink-3'>
-								There is no earlier entry or exit scan of {report.containerId} to
-								show as before.
-								{later && (
-									<button
-										type='button'
-										onClick={() => setSelectedId(later.id)}
-										className='no-print ml-1 text-harbor font-medium hover:underline'>
-										Open the {later.stage.toLowerCase()} report to see both
-									</button>
-								)}
+								The damage log above belongs to the {report.stage.toLowerCase()} photos.
 							</p>
 						)}
 					</div>
 					{sidesWithPhotos.map((side) => {
 						const cap = report.captures[side];
-						if (!cap) return null;
-						const old = before?.captures[side];
-						const wide =
-							cap.width && cap.height && cap.width / cap.height > 2.5;
+						// Foto samping sangat lebar, jadi ditumpuk supaya kerusakannya tetap terbaca
+						const wide = pair.some(({ scan }) => {
+							const c = scan?.captures[side];
+							return c?.width && c.height && c.width / c.height > 2.5;
+						});
 						return (
 							<figure key={side} className='break-inside-avoid space-y-2'>
-								<figcaption className='flex items-baseline justify-between'>
-									<span className='font-semibold'>{SIDE_LABEL[side]}</span>
-									<span className='text-sm text-ink-3'>
-										{cap.timestamp}
-									</span>
-								</figcaption>
+								<figcaption className='font-semibold'>{SIDE_LABEL[side]}</figcaption>
 								<div
-									className={`grid grid-cols-1 gap-3 ${before && !wide ? "md:grid-cols-2" : ""}`}>
-									{before &&
-										(old?.imageUrl ? (
+									className={`grid grid-cols-1 gap-3 ${pair.length === 2 && !wide ? "md:grid-cols-2 print:grid-cols-2" : ""}`}>
+									{pair.map(({ stage, scan }) =>
+										scan?.captures[side].imageUrl ? (
 											<MarkedPhoto
-												capture={old}
-												label={`Before, ${before.stage.toLowerCase()}`}
+												key={stage}
+												capture={scan.captures[side]}
+												label={`${stage}, ${scan.surveyDate}`}
 											/>
 										) : (
-											<p className='min-h-24 rounded-md border border-dashed border-line-strong p-4 flex items-center justify-center text-center text-sm text-ink-3'>
-												No photo of this side in the {before.stage.toLowerCase()} scan.
+											<p
+												key={stage}
+												className='min-h-24 rounded-md border border-dashed border-line-strong p-4 flex items-center justify-center text-center text-sm text-ink-3'>
+												{scan
+													? `No photo of this side in the ${stage.toLowerCase()} scan.`
+													: `Not scanned ${stage.toLowerCase()} yet.`}
 											</p>
-										))}
-									<MarkedPhoto
-										capture={cap}
-										label={
-											before ? `After, ${report.stage.toLowerCase()}` : report.stage
-										}
-									/>
+										),
+									)}
 								</div>
 								{cap.defects.length > 0 && (
 									<ul className='flex flex-wrap gap-x-5 gap-y-1 text-sm text-ink-2'>

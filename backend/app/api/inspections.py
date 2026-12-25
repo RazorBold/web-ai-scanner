@@ -3,7 +3,7 @@ from typing import Literal
 
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, Field, field_validator
 
 from app.api.auth import get_current_user
 from app.api.files import scan_site
@@ -55,6 +55,8 @@ class InspectionIn(BaseModel):
     stage: Literal["At Entry", "At Exit", "In Yard"]
     source: Literal["Mobile Camera", "Batch Upload", "Gate CCTV", "Gantry Portal"]
     captures: list[CaptureIn] = Field(min_length=1, max_length=4)
+    # Jam gambar diambil dari CCTV. Bisa lebih lama dari sekarang kalau diambil dari rekaman.
+    taken_at: AwareDatetime | None = None
 
     @field_validator("container_number")
     @classmethod
@@ -74,6 +76,8 @@ def fit(start: float, size: float) -> tuple[float, float]:
 async def create(body: InspectionIn, request: Request, user: dict = Depends(get_current_user)):
     if len({c.side for c in body.captures}) != len(body.captures):
         raise HTTPException(status_code=400, detail="Sisi foto tidak boleh dobel")
+    if body.taken_at and body.source != "Gate CCTV":
+        raise HTTPException(status_code=400, detail="Waktu pengambilan hanya untuk gambar CCTV")
     site_id = scan_site(user)
     inspection_id, lineage_id = uuid.uuid4(), uuid.uuid4()
     marker = 0
@@ -102,10 +106,11 @@ async def create(body: InspectionIn, request: Request, user: dict = Depends(get_
                 """INSERT INTO inspections (id, lineage_id, site_id, revision_no, gate_id, stage,
                     source, container_number, iso_code, trailer_plate, rate_version_id,
                     captured_by_user_id, next_marker_no, surveyed_at)
-                VALUES (%s, %s, %s, 1, %s, %s, %s, %s, %s, %s, %s, %s, %s, statement_timestamp())""",
+                VALUES (%s, %s, %s, 1, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                    LEAST(COALESCE(%s::timestamptz, statement_timestamp()), statement_timestamp()))""",
                 (inspection_id, lineage_id, site_id, ref["gate_id"], body.stage, body.source,
                  body.container_number, body.iso_code, body.trailer_plate or None, ref["rate_id"],
-                 user["id"], sum(len(c.defects) for c in body.captures) + 1),
+                 user["id"], sum(len(c.defects) for c in body.captures) + 1, body.taken_at),
             )
 
             # 3. Simpan foto tiap sisi
@@ -113,10 +118,10 @@ async def create(body: InspectionIn, request: Request, user: dict = Depends(get_
                 capture_id = uuid.uuid4()
                 await conn.execute(
                     """INSERT INTO captures (id, inspection_id, site_id, side, original_asset_id,
-                        canonical_asset_id, canonical_profile, uploaded_by)
-                    VALUES (%s, %s, %s, %s, %s, %s, 'original-v1', %s)""",
+                        canonical_asset_id, canonical_profile, uploaded_by, captured_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, 'original-v1', %s, %s)""",
                     (capture_id, inspection_id, site_id, capture.side, capture.asset_id,
-                     capture.asset_id, user["id"]),
+                     capture.asset_id, user["id"], body.taken_at),
                 )
 
                 # 4. Simpan kerusakan yang ditemukan AI di foto itu

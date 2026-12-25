@@ -185,6 +185,7 @@ export async function saveInspection(insp: InspectionRecord): Promise<string> {
       trailer_plate: insp.trailerPlate.trim().slice(0, 24) || null,
       stage: insp.stage,
       source: insp.source,
+      taken_at: insp.source === "Gate CCTV" && insp.surveyedAt ? insp.surveyedAt : null,
       captures,
     }),
   });

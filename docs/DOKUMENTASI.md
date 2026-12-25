@@ -24,6 +24,8 @@ flowchart LR
     F --> S[Penyimpanan foto]
     F --> O[OCR dan tiang pintu<br/>port 4444]
     F --> D[Deteksi kerusakan<br/>port 4445]
+    F --> V[Server video CCTV]
+    C[Kamera CCTV] --> V
 ```
 
 Browser hanya berbicara dengan Next.js. Alamat dan password database hanya diketahui backend.
@@ -156,6 +158,7 @@ Semua tabel ada di skema `scanner`.
 | `DB_PASSWORD_FILE` | `/run/secrets/scanner_runtime_password` | File berisi password database |
 | `COOKIE_SECURE` | `true` | Isi `false` hanya kalau aplikasi dibuka lewat `http` |
 | `FILE_DIR` | `/data/files` | Tempat menyimpan foto, harus berupa volume |
+| `VIDEO_HOST` | `cctv-video` | Nama container server video CCTV |
 
 **Jangan pernah menyimpan password, token, atau file backup di repository ini.**
 
@@ -191,17 +194,34 @@ Container lama tetap tersimpan sebagai cadangan. Hapus setelah versi baru terbuk
 | Umur kerusakan | Disarankan di browser dengan membandingkan scan sebelumnya. Baru tercatat di database setelah diputuskan atau disetujui |
 | Pengelolaan akun | Belum ada halamannya, masih lewat skrip `create_user` |
 | HTTPS | Perlu dipasang sebelum dipakai umum |
-| CCTV | Direncanakan Januari 2027 |
+| Kamera CCTV asli | Baru diuji dengan video contoh. Kamera direncanakan hidup Januari 2027 |
+| Ambil gambar otomatis | Sekarang petugas menekan **Take pictures**. Belum ada yang mendeteksi kontainer lewat |
 
-### Rencana CCTV
+## CCTV
 
 ```mermaid
 flowchart LR
-    A[Kontainer lewat gate] --> B[CCTV merekam]
-    B --> C[Program mengambil foto terbaik]
-    C --> D[OCR dan deteksi kerusakan]
-    D --> E[(PostgreSQL)]
-    E --> F[Petugas memeriksa hasil]
+    A[Kamera, RTSP] --> B[Server video<br/>MediaMTX]
+    B --> C[(Rekaman)]
+    B --> D[FastAPI<br/>/api/cameras]
+    C --> D
+    D --> E[Halaman CCTV]
+    E --> F[Take pictures]
+    F --> G[OCR dan deteksi kerusakan]
 ```
 
-CCTV akan menggantikan unggah foto manual untuk mendeteksi kerusakan, nomor, tipe, plat, dan tiang pintu. Bagian yang mengambil foto dari CCTV belum dibuat.
+Server video memakai [MediaMTX](https://github.com/bluenviron/mediamtx) dengan pengaturan di `cctv/mediamtx.yml`. Port-nya tidak dibuka ke luar: browser menonton lewat backend, jadi tetap wajib login sebagai petugas atau supervisor.
+
+| Alamat backend | Kegunaan |
+|---|---|
+| `GET /api/cameras` | Kamera mana yang sedang hidup |
+| `GET /api/cameras/{kamera}/live/index.m3u8` | Video live |
+| `GET /api/cameras/{kamera}/recordings` | Rentang waktu yang ada rekamannya |
+| `GET /api/cameras/{kamera}/clip` | Potongan rekaman, paling lama 120 detik |
+
+`{kamera}` adalah `rear`, `left`, `right`, atau `top`.
+
+- **Alamat kamera** diisi lewat environment container server video, misalnya `MTX_PATHS_REAR_SOURCE`. Alamat itu berisi password, jadi jangan ditulis di repository.
+- **Format video** harus H.264. Banyak browser tidak bisa memutar H.265.
+- **Waktu scan CCTV** diambil dari jam gambarnya (`taken_at`), bukan jam disimpan, supaya urutan masuk dan keluar benar meski gambarnya dari rekaman.
+- **Rekaman** disimpan 24 jam. Ubah `recordDeleteAfter` sesuai sisa disk server.

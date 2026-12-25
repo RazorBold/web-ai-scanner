@@ -1,0 +1,63 @@
+# Server video CCTV (MediaMTX): menerima gambar kamera, merekam, dan menyediakan putar ulang.
+# Jangan buka port-nya ke luar. Hanya backend yang boleh mengakses, lewat jaringan Docker.
+#
+# Alamat kamera berisi password, jadi JANGAN ditulis di file ini. Isi lewat environment, contohnya:
+#   MTX_PATHS_REAR_SOURCE=rtsp://...
+
+logLevel: info
+
+# Bagian yang dipakai
+api: true
+apiAddress: :9997
+playback: true
+playbackAddress: :9996
+hls: true
+hlsAddress: :8888
+hlsVariant: fmp4
+hlsSegmentDuration: 1s
+hlsSegmentCount: 7
+rtsp: true
+rtspAddress: :8554
+rtspTransports: [tcp]
+
+# Bagian yang tidak dipakai
+rtmp: false
+webrtc: false
+srt: false
+moq: false
+
+authMethod: internal
+authInternalUsers:
+  # Kiriman video hanya boleh dari dalam server video ini sendiri
+  - user: any
+    ips: ["127.0.0.1", "::1"]
+    permissions:
+      - action: publish
+  # Menonton dan memeriksa status: hanya dari jaringan internal
+  - user: any
+    ips: ["127.0.0.1", "::1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
+    permissions:
+      - action: read
+      - action: playback
+      - action: api
+
+pathDefaults:
+  record: true
+  recordPath: ./recordings/%path/%Y-%m-%d_%H-%M-%S-%f_%z
+  recordFormat: fmp4
+  recordPartDuration: 1s
+  recordSegmentDuration: 10m
+  # Rekaman yang lebih lama dari ini dihapus sendiri supaya disk tidak penuh.
+  # Perkiraan: 4 kamera 2 Mbps memakai sekitar 90 GB per 24 jam. Periksa sisa disk sebelum menambah.
+  recordDeleteAfter: 24h
+
+# Satu nama per sisi kontainer. Nama ini juga dipakai backend.
+paths:
+  rear:
+    source: publisher
+  left:
+    source: publisher
+  right:
+    source: publisher
+  top:
+    source: publisher

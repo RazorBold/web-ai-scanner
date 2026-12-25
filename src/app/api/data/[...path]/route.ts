@@ -2,8 +2,9 @@ const BACKEND_URL = "http://web-ai-scanner-backend:8001/api";
 
 // Hanya alamat ini yang boleh diteruskan ke backend
 const ID = "[0-9a-f-]{36}";
+const CAMERA = "cameras(/(rear|left|right|top)/(recordings|clip|live/[A-Za-z0-9_]+\\.(m3u8|mp4)))?";
 const ALLOWED = {
-  GET: new RegExp(`^(inspections|updates|messages(/${ID})?|files/${ID})$`),
+  GET: new RegExp(`^(${CAMERA}|inspections|updates|messages(/${ID})?|files/${ID})$`),
   POST: new RegExp(`^(inspections|files|inspections/${ID}/(status|defects)|messages/${ID}(/read)?)$`),
   PATCH: new RegExp(`^inspections/${ID}(/defects/${ID})?$`),
   DELETE: new RegExp(`^inspections/${ID}/defects/${ID}$`),
@@ -17,6 +18,9 @@ async function forward(request: Request, { params }: Context, method: keyof type
     return Response.json({ detail: "Not found" }, { status: 404 });
   }
 
+  // Hanya CCTV yang memakai pilihan di alamat, misalnya waktu rekaman
+  const search = path.startsWith("cameras/") ? new URL(request.url).search : "";
+
   // Teruskan cookie login dan jenis isi kiriman
   const headers = new Headers();
   for (const name of ["cookie", "content-type", "x-background"]) {
@@ -25,11 +29,12 @@ async function forward(request: Request, { params }: Context, method: keyof type
   }
 
   try {
-    const response = await fetch(`${BACKEND_URL}/${path}`, {
+    const response = await fetch(`${BACKEND_URL}/${path}${search}`, {
       method,
       headers,
       body: method === "POST" || method === "PATCH" ? await request.arrayBuffer() : undefined,
       cache: "no-store",
+      signal: request.signal, // video berhenti dikirim kalau penontonnya pergi
     });
     return new Response(response.body, {
       status: response.status,

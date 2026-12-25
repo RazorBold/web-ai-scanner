@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import {
 	Loader2,
@@ -24,6 +24,7 @@ import type {
 } from "@/types/cdd";
 
 import { ImageFrame } from "@/components/ImageFrame";
+import { getShots, setShots, subscribeShots, type Shots } from "@/lib/cameras";
 import { estimateAreaCm2 } from "@/lib/damage-review";
 import { mapIsoCodeMeta, validateIso6346 } from "@/lib/iso6346";
 import { severityFromArea } from "@/lib/pairing";
@@ -464,6 +465,12 @@ function LockingBarCard({ result }: { result: LockingBarResult }) {
 /* ================================================================== */
 
 export default function UploadPhotosPage() {
+	// Gambar yang baru diambil dari halaman CCTV memulai pemeriksaan baru
+	const shots = useSyncExternalStore(subscribeShots, getShots, () => null);
+	return <UploadForm key={shots?.key ?? 0} shots={shots} />;
+}
+
+function UploadForm({ shots }: { shots: Shots | null }) {
 	const router = useRouter();
 	const { addInspection, setActiveSide } = useScanner();
 	const accountName = useSession()?.name ?? "";
@@ -472,8 +479,12 @@ export default function UploadPhotosPage() {
 	const [containerId, setContainerId] = useState("");
 	const [isoCode, setIsoCode] = useState("");
 	const [stage, setStage] = useState<InspectionStage>("At Entry");
-	const [source, setSource] = useState<CaptureSource>("Mobile Camera");
-	const [side, setSide] = useState<ContainerSide>("REAR");
+	const [source, setSource] = useState<CaptureSource>(shots ? "Gate CCTV" : "Mobile Camera");
+	const [side, setSide] = useState<ContainerSide>(
+		SIDES.find((s) => s === "REAR" && shots?.photos[s]) ??
+			SIDES.find((s) => shots?.photos[s]) ??
+			"REAR",
+	);
 	const [trailerPlate, setTrailerPlate] = useState("");
 
 	// Foto unggahan
@@ -575,7 +586,7 @@ export default function UploadPhotosPage() {
 
 	/* ---------------- Langkah 1: Analisis foto ---------------- */
 
-	const handleRunScan = async (e: React.FormEvent) => {
+	const handleRunScan = (e: React.FormEvent) => {
 		e.preventDefault();
 
 		if (analyzed) {
@@ -589,6 +600,10 @@ export default function UploadPhotosPage() {
 			return;
 		}
 
+		void analyse(photo, side);
+	};
+
+	const analyse = async (photo: UploadedPhoto, side: ContainerSide) => {
 		// Validasi sesuai sisi.
 		// REAR (punya OCR): nomor/ISO/plat BOLEH kosong, OCR yang mengisi.
 		// LEFT/RIGHT/TOP (tanpa OCR): WAJIB ada nilai di field.
@@ -614,7 +629,7 @@ export default function UploadPhotosPage() {
 		const id = inspectionId ?? `insp-${now.getTime()}`;
 		if (!inspectionId) {
 			setInspectionId(id);
-			setInspectionStartedAt(now);
+			setInspectionStartedAt(shots?.takenAt ?? now);
 		}
 
 		const timestamp = now.toISOString().replace("T", " ").slice(0, 19);
@@ -748,8 +763,32 @@ export default function UploadPhotosPage() {
 		const nextSide = SIDES.find((s) => !completedSides.has(s) && s !== side);
 		if (nextSide) {
 			setSide(nextSide);
+			void openShot(nextSide);
 		}
 	};
+
+	/* ---------------- Gambar dari CCTV ---------------- */
+
+	/** Pasang gambar CCTV untuk satu sisi, lalu langsung diperiksa. */
+	const openShot = async (target: ContainerSide) => {
+		const file = shots?.photos[target];
+		if (!file) return;
+		const { width, height } = await createImageBitmap(file);
+		const next = { file, url: URL.createObjectURL(file), width, height };
+		setPhoto(next);
+		await analyse(next, target);
+	};
+
+	const opened = useRef(false);
+	useEffect(() => {
+		if (!shots || opened.current) return;
+		opened.current = true;
+		void openShot(side);
+		// Hanya sekali, saat gambarnya datang
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, []);
+
+	const missingSides = shots ? SIDES.filter((s) => !shots.photos[s]) : [];
 
 	/* ---------------- Langkah 3: Finalisasi inspeksi ---------------- */
 
@@ -822,6 +861,7 @@ export default function UploadPhotosPage() {
 		try {
 			// Tunggu sampai benar-benar tersimpan, baru pindah halaman
 			await addInspection(inspection);
+			setShots(null);
 			router.push("/");
 		} catch (error) {
 			window.alert(error instanceof Error ? error.message : "Scan gagal disimpan");
@@ -838,6 +878,23 @@ export default function UploadPhotosPage() {
 				title='Upload photos'
 				description='Scan all 4 sides of the container. Start with REAR for OCR auto-fill, then continue with LEFT, RIGHT, and TOP.'
 			/>
+
+			{shots && (
+				<div className={`${panel} p-4 flex flex-wrap items-center justify-between gap-3`}>
+					<p className='text-sm text-ink'>
+						<b>Pictures from the gate CCTV</b>, taken {formatDateTime(shots.takenAt)}. Each side is analysed by itself.
+						Check the result, then save it.
+						{missingSides.length > 0 && (
+							<span className='block text-signal-700'>
+								No picture from: {missingSides.join(", ")}. Upload those by hand.
+							</span>
+						)}
+					</p>
+					<button type='button' onClick={() => setShots(null)} className={btn.secondary}>
+						Discard pictures
+					</button>
+				</div>
+			)}
 
 			{/* Progress checklist */}
 			<div className={`${panel} p-4`}>
@@ -1102,7 +1159,10 @@ export default function UploadPhotosPage() {
 							</button>
 							<button
 								type='button'
-								onClick={resetPhotoAndAnalysis}
+								onClick={() => {
+									resetPhotoAndAnalysis();
+									void openShot(side);
+								}}
 								className='w-full h-10 text-sm rounded-md border border-line-strong text-ink-2 hover:bg-yard'>
 								Re-analyse photo
 							</button>

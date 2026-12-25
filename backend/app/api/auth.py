@@ -77,7 +77,8 @@ async def login(body: LoginRequest, request: Request, response: Response):
 async def get_current_user(request: Request) -> dict:
     token = request.cookies.get(COOKIE_NAME, "")
     # Pembaruan otomatis bukan aktivitas pengguna, jadi tidak memperpanjang masa login
-    background = request.headers.get("x-background") == "1"
+    # Begitu juga potongan video live yang terus diminta pemutar video
+    background = request.headers.get("x-background") == "1" or "/live/" in request.url.path
     async with request.app.state.db_pool.connection() as conn:
         cursor = await conn.execute(
             """UPDATE sessions s

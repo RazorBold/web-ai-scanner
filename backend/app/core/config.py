@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     db_password_file: Path = Path("/run/secrets/scanner_runtime_password")
     cookie_secure: bool = True
     file_dir: Path = Path("/data/files")
+    video_host: str = "cctv-video"
 
     def read_db_password(self) -> str:
         return self.db_password_file.read_text(encoding="utf-8").strip()
