@@ -25,7 +25,7 @@ export function RustOverlay({ scan, side }: { scan: RustScan; side: ContainerSid
         <span
           key={q.index}
           style={{ left: `${(q.quad[2][0] + q.quad[3][0]) / 2}%`, top: `${Math.min(q.quad[2][1], q.quad[3][1])}%` }}
-          className={`absolute -translate-x-1/2 -translate-y-[130%] px-1.5 py-0.5 rounded text-xs font-semibold whitespace-nowrap ${q.over ? 'bg-stop text-white' : 'bg-ink/80 text-white'}`}
+          className={`absolute -translate-x-1/2 -translate-y-[130%] px-1.5 py-0.5 rounded text-xs font-semibold whitespace-nowrap ${q.over ? 'bg-brand text-white' : 'bg-stage/80 text-white'}`}
         >
           {panelCode(side, q.index)} {q.pct.toFixed(1)}%
         </span>

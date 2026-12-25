@@ -7,6 +7,7 @@ import {
 	ClipboardCheck,
 	FileText,
 	GitCompare,
+	MessageSquare,
 	ImageOff,
 	Maximize2,
 	Minimize2,
@@ -14,12 +15,16 @@ import {
 	ShieldAlert,
 } from "lucide-react";
 import { useScanner } from "@/context/ScannerContext";
+import { ConditionSummary } from "@/components/Condition";
+import { findPreviousScan } from "@/lib/pairing";
 import { ContainerViewport } from "@/components/ContainerViewport";
 import { DamageBreakdown } from "@/components/DamageBreakdown";
-import { classColor, groupByClass, inspectionGroups } from "@/lib/damage-class";
+import { classColor, inspectionGroups } from "@/lib/damage-class";
+import { CountUp } from "@/components/CountUp";
 import {
 	Box,
 	ContainerMark,
+	NoScans,
 	RiskChip,
 	StatusTag,
 	btn,
@@ -36,9 +41,11 @@ import {
 } from "@/types/cdd";
 import { checkIsComplete, sideProgress } from "@/lib/final-check";
 import {
+	describeIso,
 	formatCurrency,
 	validateIso6346,
 } from "@/lib/iso6346";
+
 const VIEW_MODES: { id: ViewMode; label: string }[] = [
 	{ id: "markers", label: "Damage" },
 	{ id: "raw", label: "Photo" },
@@ -98,7 +105,7 @@ function Crop({
 	const vertical = r ? r.h > r.w : false;
 	return (
 		<div
-			className={`${vertical ? "h-40" : "h-14"} rounded-md overflow-hidden bg-ink border border-line flex items-center justify-center`}>
+			className={`${vertical ? "h-40" : "h-14"} rounded-md overflow-hidden bg-stage border border-line flex items-center justify-center`}>
 			{r ? (
 				<svg
 					role='img'
@@ -148,18 +155,20 @@ function Row({
 export default function GateInspectionPage() {
 	const {
 		inspections,
+		loadState,
 		activeInspection,
 		setActiveInspectionId,
 		activeSide,
 		setActiveSide,
 		activeViewMode,
 		setActiveViewMode,
-		rateCard,
 		checkOf,
+		rateCardOf,
 		updateInspectionOcr,
 		getInspectionTotals,
 		getSideTotals,
 	} = useScanner();
+	const rateCard = rateCardOf(activeInspection);
 
 	/* ================================================================ */
 	/* 1. SEMUA HOOKS DI ATAS — urutan sama setiap render               */
@@ -252,22 +261,21 @@ export default function GateInspectionPage() {
 
 	const ocrWasRead = (activeInspection?.ocrConfidence ?? 0) > 0;
 
+	// Setelah Approve, scan jadi bukti dan database menolak perubahan
+	const locked = activeInspection?.status === "Approved";
+	const previousScan = findPreviousScan(activeInspection, inspections);
+	// All four memakai panel yang lebih lebar supaya keempat gambarnya besar
+	const quad = activeViewMode === "quad";
+	const wideCapture =
+		activeCapture?.width && activeCapture?.height
+			? activeCapture.width / activeCapture.height > 2.5
+			: false;
+
 	/* ================================================================ */
 	/* 3. EARLY RETURN SETELAH SEMUA HOOKS                              */
 	/* ================================================================ */
 
-	if (!activeInspection || !activeInspection.captures) {
-		return (
-			<div className='p-6 text-ink-3'>
-				<p className='text-lg font-medium'>No inspection data available.</p>
-				<p className='text-sm mt-1'>
-					{inspections.length === 0
-						? "Loading from database…"
-						: "Select an inspection from the list."}
-				</p>
-			</div>
-		);
-	}
+	if (inspections.length === 0) return <NoScans state={loadState} />;
 
 	/* ================================================================ */
 	/* 4. HANDLERS (setelah early return, aman pakai activeInspection)  */
@@ -300,7 +308,6 @@ export default function GateInspectionPage() {
 			?.scrollIntoView({ behavior: "smooth", block: "start" });
 	};
 
-	const approved = activeInspection.status === "Approved";
 	const check = checkOf(activeInspection.id);
 	const toCheck = SIDES.reduce(
 		(n, s) =>
@@ -320,6 +327,10 @@ export default function GateInspectionPage() {
 
 	return (
 		<div className='space-y-5'>
+			<h1 className='font-display text-2xl font-semibold'>
+				Gate inspection
+			</h1>
+
 			{/* The container at the gate */}
 			<section
 				className={`${panel} px-5 py-4 flex flex-wrap items-center justify-between gap-x-8 gap-y-4`}>
@@ -327,13 +338,7 @@ export default function GateInspectionPage() {
 					<div>
 						<ContainerMark id={activeInspection.containerId} size='lg' />
 						<div className='mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-2'>
-							<span>
-								<strong className='font-semibold text-ink'>
-									{activeInspection.isoCode}
-								</strong>{" "}
-								{activeInspection.capacity}{" "}
-								{activeInspection.containerType.toLowerCase()}
-							</span>
+							<span>{describeIso(activeInspection)}</span>
 							<span>{activeInspection.stage}</span>
 							<span>{activeInspection.gateName}</span>
 						</div>
@@ -363,15 +368,21 @@ export default function GateInspectionPage() {
 						href={`/compare?id=${activeInspection.id}`}
 						className={btn.secondary}>
 						<GitCompare className='w-4 h-4' />
-						Compare with entry
+						Compare scans
+					</Link>
+					<Link
+						href={`/messages?to=${activeInspection.capturedById}&scan=${activeInspection.id}`}
+						className={btn.secondary}>
+						<MessageSquare className='w-4 h-4' />
+						Message about this scan
 					</Link>
 					<Link
 						href={`/reports?id=${activeInspection.id}`}
-						className={approved ? btn.primary : btn.secondary}>
+						className={locked ? btn.primary : btn.secondary}>
 						<FileText className='w-4 h-4' />
 						Survey report
 					</Link>
-					{!approved && (
+					{!locked && (
 						<Link href='/review' className={btn.primary}>
 							<ClipboardCheck className='w-4 h-4' />
 							{checkLabel}
@@ -380,13 +391,16 @@ export default function GateInspectionPage() {
 				</div>
 			</section>
 
-			<div className='grid grid-cols-1 xl:grid-cols-12 gap-5 [&>*]:min-w-0'>
+			{previousScan && <ConditionSummary before={previousScan} after={activeInspection} />}
+
+			<div className='grid grid-cols-1 stagger xl:grid-cols-12 gap-5 [&>*]:min-w-0'>
 				{/* LEFT — identity, condition, decision */}
-				<div className='xl:col-span-3 flex flex-col gap-5'>
+				<div
+					className={`flex flex-col gap-5 ${quad ? "order-last xl:col-span-12 xl:flex-row xl:items-start xl:[&>*]:flex-1" : "xl:col-span-3"}`}>
 					<Box
 						title='What the camera read'
 						action={
-							!editingOcr ? (
+							locked ? null : !editingOcr ? (
 								<button
 									type='button'
 									onClick={startEditOcr}
@@ -404,7 +418,7 @@ export default function GateInspectionPage() {
 								</button>
 							)
 						}>
-						{editingOcr ? (
+						{editingOcr && !locked ? (
 							<div className='space-y-2'>
 								<label className='block text-sm text-ink-2'>
 									Container number
@@ -452,25 +466,27 @@ export default function GateInspectionPage() {
 									{isoValidation.isCheckDigitValid
 										? ocrWasRead
 											? `Check digit matches. Read with ${Math.round(activeInspection.ocrConfidence * 100)}% confidence.`
-											: "Check digit matches. Typed in by hand, not read by the camera."
-										: `Check digit should be ${isoValidation.expectedCheckDigit ?? "?"}. Compare with the crop before approving.`}
+											: "Check digit matches."
+										: `Check digit should be ${isoValidation.expectedCheckDigit ?? "?"}. Compare with the photo before approving.`}
 								</p>
 								<dl className='mt-2'>
 									<Row label='Trailer'>
 										<span className='font-display text-base font-bold'>
-											{activeInspection.trailerPlate}
+											{activeInspection.trailerPlate || "Not recorded"}
 										</span>
 									</Row>
 									<Row label='Seal'>
 										<span
 											className={`inline-flex items-center gap-1.5 font-semibold ${sealProblem ? "text-stop" : ""}`}>
 											{sealProblem && <ShieldAlert className='w-4 h-4' />}
-											{activeInspection.sealStatus}
+											{activeInspection.sealStatus === "N/A"
+												? "Not checked"
+												: activeInspection.sealStatus}
 										</span>
 									</Row>
 									<Row label='Hazmat placard' strong>
 										{activeInspection.hazmatStatus === "N/A"
-											? "None"
+											? "Not checked"
 											: activeInspection.hazmatStatus}
 									</Row>
 								</dl>
@@ -530,10 +546,10 @@ export default function GateInspectionPage() {
 								{filter ? `${filter.label}, to charge` : "Total to charge"}
 							</div>
 							<div className='font-display text-[1.75rem] leading-tight font-semibold text-harbor'>
-								{formatCurrency(
-									(filter ? [filter] : groups).reduce((sum, g) => sum + g.charged, 0),
-									rateCard.currency,
-								)}
+								<CountUp
+									value={(filter ? [filter] : groups).reduce((sum, g) => sum + g.charged, 0)}
+									format={(n) => formatCurrency(n, rateCard.currency)}
+								/>
 							</div>
 							<div className='text-xs text-ink-2'>
 								New damage that needs repair.
@@ -547,8 +563,8 @@ export default function GateInspectionPage() {
 					id='camera'
 					className={
 						cameraFull
-							? "fixed inset-0 z-50 !rounded-none flex flex-col"
-							: "xl:col-span-6 flex flex-col"
+							? "panel-full fixed inset-0 z-50 !rounded-none flex flex-col"
+							: `flex flex-col ${quad ? "xl:col-span-9" : "xl:col-span-6"}`
 					}
 					bodyClassName={`p-4 flex-1 flex flex-col ${cameraFull ? "overflow-y-auto" : ""}`}
 					title={`${SIDE_LABEL[activeSide]} camera`}
@@ -574,8 +590,10 @@ export default function GateInspectionPage() {
 							cameraFull
 								? {
 										maxWidth:
-											activeViewMode === "quad"
-												? "calc((100vh - 13rem) * 1.78)"
+											quad
+												? wideCapture
+													? undefined
+													: "calc((100vh - 13rem) * 1.78)"
 												: `calc((100vh - 15rem) * ${Math.max(
 														activeCapture?.width && activeCapture?.height
 															? activeCapture.width / activeCapture.height
@@ -598,7 +616,7 @@ export default function GateInspectionPage() {
 										role='tab'
 										aria-selected={active}
 										onClick={() => setActiveViewMode(m.id)}
-										className={`flex-1 px-3 h-8 rounded text-sm transition-colors ${active ? "bg-paper text-harbor font-semibold shadow-[0_1px_2px_rgba(14,34,64,0.12)]" : "text-ink-2 hover:text-ink"}`}>
+										className={`flex-1 px-3 h-8 rounded text-sm transition ${active ? "btn-primary font-semibold" : "text-ink-2 hover:text-ink"}`}>
 										{m.label}
 									</button>
 								);
@@ -617,7 +635,7 @@ export default function GateInspectionPage() {
 								focusId={focusId}
 							/>
 						) : (
-							<div className='rounded-md bg-ink aspect-[4/3] flex items-center justify-center'>
+							<div className='rounded-md bg-stage aspect-[4/3] flex items-center justify-center'>
 								<div className='text-center px-6'>
 									<ImageOff
 										className='w-8 h-8 mx-auto text-white/50'
@@ -633,6 +651,33 @@ export default function GateInspectionPage() {
 							</div>
 						)}
 
+						<div className='mt-auto'>
+							{activeSide === "REAR" &&
+								activeHasPhoto &&
+								activeViewMode !== "quad" && (
+									<div className='mt-2 rounded-md bg-yard px-3 py-2.5 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm text-ink-2'>
+										<span className='font-medium text-ink'>
+											Door locking bars
+										</span>
+										<span className='inline-flex items-center gap-1.5'>
+											<span className='w-1 h-4 rounded-sm bg-[#00c800]' />
+											Straight (LURUS)
+										</span>
+										<span className='inline-flex items-center gap-1.5'>
+											<span className='w-1 h-4 rounded-sm bg-[#ffc800]' />
+											Check manually (CEK MANUAL)
+										</span>
+										<span className='inline-flex items-center gap-1.5'>
+											<span className='w-1 h-4 rounded-sm bg-[#ff0000]' />
+											Bent (BENGKOK)
+										</span>
+										<span className='basis-full text-xs text-ink-3'>
+											Bars are lines on the photo and are not counted as
+											findings. A bar without a line was not checked.
+										</span>
+									</div>
+								)}
+						</div>
 					</div>
 				</Box>
 
@@ -654,17 +699,17 @@ export default function GateInspectionPage() {
 										type='button'
 										onClick={() => setActiveSide(side)}
 										aria-pressed={isSelected}
-										className={`w-full text-left rounded-md overflow-hidden bg-paper border-2 transition-colors ${
+										className={`group w-full text-left rounded-md overflow-hidden bg-paper border-2 btn-press transition ${
 											isSelected
 												? "border-harbor"
 												: "border-line hover:border-line-strong"
 										}`}>
-										<div className='relative aspect-[4/3] bg-ink'>
+										<div className='relative aspect-[4/3] overflow-hidden bg-stage'>
 											{photoReady ? (
 												<img
 													src={cap.imageUrl}
 													alt={`${SIDE_LABEL[side]} camera`}
-													className={`absolute inset-0 w-full h-full ${cap.width && cap.height && cap.width / cap.height > 2 ? "object-contain" : "object-cover"}`}
+													className={`absolute inset-0 w-full h-full transition-transform duration-500 ease-gate group-hover:scale-110 ${cap.width && cap.height && cap.width / cap.height > 2 ? "object-contain" : "object-cover"}`}
 												/>
 											) : (
 												<NoPhoto className='absolute inset-0' />
@@ -673,7 +718,7 @@ export default function GateInspectionPage() {
 												<span
 													className={`absolute top-1.5 right-1.5 h-5 min-w-5 px-1 rounded text-xs font-bold flex items-center justify-center ${
 														hasNew
-															? "bg-signal text-white"
+															? "bg-brand text-white"
 															: "bg-paper text-ink"
 													}`}
 													title={
@@ -716,7 +761,11 @@ export default function GateInspectionPage() {
 							<Row label='Survey'>{activeInspection.surveyDate}</Row>
 							<Row label='Source'>{activeInspection.source}</Row>
 							<Row label='Captured by'>{activeInspection.capturedBy}</Row>
-							<Row label='Manager'>{activeInspection.manager}</Row>
+							{activeInspection.reviewedBy && (
+								<Row label={locked ? "Approved by" : "Flagged by"}>
+									{activeInspection.reviewedBy}, {activeInspection.reviewedAt}
+								</Row>
+							)}
 						</dl>
 					</Box>
 				</div>
@@ -759,7 +808,7 @@ export default function GateInspectionPage() {
 									type='button'
 									onClick={() => setActiveInspectionId(item.id)}
 									aria-current={isSelected}
-									className={`w-full flex items-center gap-3 p-2 rounded-md border-2 text-left transition-colors ${
+									className={`w-full flex items-center gap-3 p-2 rounded-md border-2 text-left btn-press transition ${
 										isSelected
 											? "border-harbor bg-harbor-50"
 											: "border-line hover:border-line-strong"
@@ -771,7 +820,7 @@ export default function GateInspectionPage() {
 											className='w-14 h-10 rounded object-cover shrink-0'
 										/>
 									) : (
-										<span className='w-14 h-10 rounded bg-ink flex items-center justify-center shrink-0'>
+										<span className='w-14 h-10 rounded bg-stage flex items-center justify-center shrink-0'>
 											<ImageOff
 												className='w-4 h-4 text-white/50'
 												aria-hidden='true'

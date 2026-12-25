@@ -1,0 +1,8 @@
+fastapi
+uvicorn[standard]
+httpx
+psycopg[binary,pool]
+pydantic-settings
+python-multipart
+argon2-cffi
+pillow

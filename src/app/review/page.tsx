@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, Check, ChevronRight, Circle, Plus, Undo2, X } from 'lucide-react';
 import { useScanner } from '@/context/ScannerContext';
-import type { CameraCapture, ContainerSide, DefectItem, DefectType, InspectionRecord, MeasureRules, SeverityLevel } from '@/types/cdd';
+import type { CameraCapture, ContainerSide, DefectItem, DefectType, InspectionRecord, RateCard, SeverityLevel } from '@/types/cdd';
 import { useSession } from '@/lib/auth';
 import { calculateDefectCost, formatCurrency, getDefectColor } from '@/lib/iso6346';
 import { HEAT_INTENSITY, MARKABLE_TYPES, SEVERITY_ORDER, SEVERITY_WORD, SIDES, defectLabel, measurementPatch, reviewOf, typeWord } from '@/lib/damage-review';
@@ -13,10 +13,11 @@ import { DAMAGE_CLASSES, classColor, classOf, explainCharge, explainCost, inspec
 import { type FinalCheck, UNSURE, isManual, overlapsOf, sideProgress, spotAt } from '@/lib/final-check';
 import { dentSeverity, gradeDent } from '@/lib/dent';
 import { showsLength, takesDepth } from '@/lib/measure';
-import { AUTO_RUST_ID, PANEL_NAME, boxSizeCm, hasPanels, panelCode, panelOf, rustSpots } from '@/lib/rust';
+import { findPreviousScan } from '@/lib/pairing';
+import { PANEL_NAME, boxSizeCm, hasPanels, panelCode, panelOf, rustSpots } from '@/lib/rust';
 import { depthText } from '@/components/DamageBreakdown';
 import { CloseUp, ReviewPhoto } from '@/components/ReviewPhoto';
-import { ContainerMark, StatusTag, btn, fieldInline, panel } from '@/components/ui';
+import { ContainerMark, NoScans, StatusTag, btn, fieldInline, panel } from '@/components/ui';
 
 const SIDE_LABEL: Record<ContainerSide, string> = { LEFT: 'Left side', TOP: 'Roof', RIGHT: 'Right side', REAR: 'Rear end' };
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
@@ -24,7 +25,7 @@ const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? on
 const big = 'h-11 text-[15px]';
 
 /** Size, severity and name of a finding after its box or type changed. */
-function regrade(d: DefectItem, capture: CameraCapture, iso: string, rules: MeasureRules): DefectItem {
+function regrade(d: DefectItem, capture: CameraCapture, iso: string, card: RateCard): DefectItem {
   const size = boxSizeCm(d.bbox, capture, iso);
   const next: DefectItem = {
     ...d,
@@ -33,34 +34,37 @@ function regrade(d: DefectItem, capture: CameraCapture, iso: string, rules: Meas
     panelSection: panelOf(d.bbox, capture.rustScan),
     hotspot: { ...d.hotspot, cx: d.bbox.x + d.bbox.w / 2, cy: d.bbox.y + d.bbox.h / 2 },
   };
-  if (d.type === 'DENT' && d.depthRelief !== undefined) return gradeDent({ ...next, areaCm2: d.areaCm2 }, size);
-  if (showsLength(d.type)) return { ...next, ...measurementPatch(next, { lengthCm: size.lengthCm }, rules) };
+  if (d.type === 'DENT' && d.depthRelief !== undefined) return gradeDent({ ...next, areaCm2: d.areaCm2 }, size, card.areaLimits);
+  if (showsLength(d.type)) return { ...next, ...measurementPatch(next, { lengthCm: size.lengthCm }, card) };
   return next;
 }
 
-function retype(d: DefectItem, type: DefectType, capture: CameraCapture, iso: string, rules: MeasureRules): DefectItem {
-  const severity: SeverityLevel = type === 'HOLE' ? 'MAJOR' : type === 'DENT' ? dentSeverity(boxSizeCm(d.bbox, capture, iso).areaCm2) : 'MINOR';
+function retype(d: DefectItem, type: DefectType, capture: CameraCapture, iso: string, card: RateCard): DefectItem {
+  const severity: SeverityLevel = type === 'HOLE' ? 'MAJOR' : type === 'DENT' ? dentSeverity(d.areaCm2 || boxSizeCm(d.bbox, capture, iso).areaCm2, card.areaLimits) : 'MINOR';
   return regrade(
     { ...d, type, severity, label: defectLabel(type, severity), review: undefined, depthMm: undefined, depthEstMm: undefined, depthRelief: undefined, toMetal: undefined },
-    capture, iso, rules,
+    capture, iso, card,
   );
 }
 
-type Mode = { kind: 'judge' } | { kind: 'change' } | { kind: 'draw'; type: DefectType } | { kind: 'rust' };
+/** The part of a finding that a new type changes. */
+const typePatch = ({ type, severity, label, depthMm, depthEstMm, depthRelief, toMetal }: DefectItem): Partial<DefectItem> =>
+  ({ type, severity, label, depthMm, depthEstMm, depthRelief, toMetal });
+
+type Mode = { kind: 'judge' } | { kind: 'saving' } | { kind: 'change' } | { kind: 'draw'; type: DefectType } | { kind: 'rust' };
 const JUDGE: Mode = { kind: 'judge' };
 
 export default function FinalCheckPage() {
-  const { activeInspection, inspections } = useScanner();
-  if (!activeInspection?.captures || !inspections.some((i) => i.id === activeInspection.id)) {
-    return <p className="p-6 text-ink-2">{inspections.length ? 'Choose a container on Gate inspection first.' : 'Loading the inspection…'}</p>;
-  }
-  return <Review key={activeInspection.id} insp={activeInspection} />;
+  const { activeInspection, inspections, loadState } = useScanner();
+  if (inspections.length === 0) return <NoScans state={loadState} />;
+  return <Review key={activeInspection.id} insp={activeInspection} hasEarlier={findPreviousScan(activeInspection, inspections) !== null} />;
 }
 
-function Review({ insp }: { insp: InspectionRecord }) {
+function Review({ insp, hasEarlier }: { insp: InspectionRecord; hasEarlier: boolean }) {
   const router = useRouter();
   const session = useSession();
-  const { rateCard, checkOf, updateCheck, checkSaveFailed, updateDefect, addDefect, deleteDefect, correctRust, restoreInspection, updateInspectionStatus } = useScanner();
+  const { rateCardOf, checkOf, updateCheck, checkSaveFailed, updateDefect, addDefect, deleteDefect, correctRust, restoreInspection, flushRemoved, updateInspectionStatus } = useScanner();
+  const rateCard = rateCardOf(insp);
   const rules = rateCard.measure;
   const check = checkOf(insp.id);
   const progress = Object.fromEntries(SIDES.map((s) => [s, sideProgress(insp, s, check, rules)])) as Record<ContainerSide, ReturnType<typeof sideProgress>>;
@@ -69,11 +73,17 @@ function Review({ insp }: { insp: InspectionRecord }) {
   const [step, setStep] = useState<ContainerSide | 'finish'>(() => SIDES.find((s) => !progress[s].done) ?? 'finish');
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>(JUDGE);
+  // A box being fitted; it is saved as one change when the operator says it is right.
+  const [fitted, setFitted] = useState<{ id: string; bbox: DefectItem['bbox'] } | null>(null);
   const [past, setPast] = useState<{ what: string; insp: InspectionRecord; check: FinalCheck; step: ContainerSide | 'finish' }[]>([]);
 
   const locked = insp.status === 'Approved';
   const side = step === 'finish' ? 'LEFT' : step;
-  const capture = insp.captures[side];
+  const stored = insp.captures[side];
+  const capture: CameraCapture = !fitted ? stored : {
+    ...stored,
+    defects: stored.defects.map((d) => (d.id === fitted.id ? regrade({ ...d, bbox: fitted.bbox }, stored, insp.isoCode, rateCard) : d)),
+  };
   const here = progress[side];
   const isOpen = (d: DefectItem) => !check.checked.includes(d.id);
   const selected = capture.defects.find((d) => d.id === pickedId) ?? here.main.find(isOpen);
@@ -87,6 +97,7 @@ function Review({ insp }: { insp: InspectionRecord }) {
     restoreInspection(last.insp, last.check);
     setStep(last.step);
     setPickedId(null);
+    setFitted(null);
     setMode(JUDGE);
     setPast(past.slice(0, -1));
   };
@@ -94,14 +105,24 @@ function Review({ insp }: { insp: InspectionRecord }) {
   const go = (to: ContainerSide | 'finish') => {
     setStep(to);
     setPickedId(null);
+    setFitted(null);
     setMode(JUDGE);
   };
   const markChecked = (ids: string[]) => updateCheck(insp.id, (c) => ({ ...c, checked: [...new Set([...c.checked, ...ids])] }));
 
-  const confirm = (d: DefectItem) => {
+  const confirm = async (d: DefectItem) => {
     remember(`${typeWord(d.type)} ${d.markerNumber} confirmed`);
-    markChecked([d.id]);
     setPickedId(null);
+    if (fitted?.id === d.id) {
+      // The database never moves a box, so the fitted one takes the place of the old one.
+      setMode({ kind: 'saving' });
+      const id = await addDefect(insp.id, side, { ...d, areaMeasured: false, age: d.ageUnknown ? undefined : d.isNewDamage ? 'NEW' : 'EXISTING' });
+      setFitted(null);
+      if (id) {
+        deleteDefect(insp.id, side, d.id);
+        markChecked([id]);
+      }
+    } else markChecked([d.id]);
     setMode(JUDGE);
   };
   const reject = (d: DefectItem) => {
@@ -109,6 +130,7 @@ function Review({ insp }: { insp: InspectionRecord }) {
     updateCheck(insp.id, (c) => ({ ...c, checked: c.checked.filter((id) => id !== d.id), removed: isManual(d) ? c.removed : [...c.removed, d.id] }));
     deleteDefect(insp.id, side, d.id);
     setPickedId(null);
+    setFitted(null);
     setMode(JUDGE);
   };
   const change = (d: DefectItem, next: Partial<DefectItem>, what = 'changed') => {
@@ -117,14 +139,13 @@ function Review({ insp }: { insp: InspectionRecord }) {
     setPickedId(d.id);
   };
 
-  const add = (type: DefectType, shape: [number, number][]) => {
+  const add = async (type: DefectType, shape: [number, number][]) => {
     const xs = shape.map((p) => p[0]);
     const ys = shape.map((p) => p[1]);
     const bbox = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
-    const number = Math.max(0, ...SIDES.flatMap((s) => insp.captures[s].defects.map((d) => d.markerNumber))) + 1;
     const blank: DefectItem = {
-      id: `manual-${insp.id}-${number}`,
-      markerNumber: number,
+      id: 'new', // number and id come from the database
+      markerNumber: 0,
       type,
       label: '',
       severity: 'MINOR',
@@ -132,15 +153,16 @@ function Review({ insp }: { insp: InspectionRecord }) {
       panelSection: 1,
       areaCm2: 0,
       confidence: 1,
-      isNewDamage: insp.stage !== 'At Entry',
+      isNewDamage: hasEarlier,
       bbox,
       hotspot: { cx: 0, cy: 0, r: Math.min(12, Math.max(2.5, Math.max(bbox.w, bbox.h) * 0.9)), intensity: HEAT_INTENSITY.MODERATE },
     };
-    const d = retype(blank, type, capture, insp.isoCode, rules);
-    remember(`${typeWord(type)} ${number} added`);
-    addDefect(insp.id, side, d);
-    setPickedId(d.id);
-    setMode({ kind: 'change' });
+    const d = retype(blank, type, capture, insp.isoCode, rateCard);
+    remember(`${typeWord(type)} added`);
+    setMode({ kind: 'saving' });
+    const id = await addDefect(insp.id, side, { ...d, age: hasEarlier ? 'NEW' : 'EXISTING' });
+    setPickedId(id);
+    setMode(id ? { kind: 'change' } : JUDGE);
   };
 
   const edits = capture.rustScan?.edits ?? { removed: [], added: [] };
@@ -168,8 +190,8 @@ function Review({ insp }: { insp: InspectionRecord }) {
       const el = e.target as HTMLElement;
       if (/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) || locked) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
-      if (e.key === 'Escape') { setMode(JUDGE); return; }
-      if (step === 'finish' || !selected || mode.kind === 'draw' || mode.kind === 'rust') return;
+      if (e.key === 'Escape') { setMode(JUDGE); setFitted(null); return; }
+      if (step === 'finish' || !selected || mode.kind === 'draw' || mode.kind === 'rust' || mode.kind === 'saving') return;
       if (e.key === 'Enter' && !/^(BUTTON|A|SUMMARY)$/.test(el.tagName)) confirm(selected);
       if (e.key === 'Delete') reject(selected);
     };
@@ -181,7 +203,15 @@ function Review({ insp }: { insp: InspectionRecord }) {
   }, []);
 
   // Leaving the page ends undo: the findings may be changed elsewhere in the meantime.
-  useEffect(() => () => setPast([]), []);
+  // Findings that were taken off can then really go from the database.
+  const flush = useRef(flushRemoved);
+  useEffect(() => {
+    flush.current = flushRemoved;
+  });
+  useEffect(() => () => {
+    setPast([]);
+    flush.current(insp.id);
+  }, [insp.id]);
 
   const last = past[past.length - 1];
   const nextStep = SIDES.slice(SIDES.indexOf(side) + 1).find((s) => !progress[s].done) ?? SIDES.find((s) => s !== side && !progress[s].done) ?? 'finish';
@@ -197,6 +227,7 @@ function Review({ insp }: { insp: InspectionRecord }) {
         </Task>
       );
     }
+    if (mode.kind === 'saving') return <p role="status" className="text-sm text-ink-2">Saving…</p>;
     if (mode.kind === 'draw') {
       return (
         <Task title={`Mark the ${typeWord(mode.type).toLowerCase()}`} text={`Drag a box around it on the photo, as tight as you can. Size and price follow from the box.`}>
@@ -259,7 +290,7 @@ function Review({ insp }: { insp: InspectionRecord }) {
 
   function findingCard(d: DefectItem) {
     const cls = classOf(d.type);
-    const isPanel = AUTO_RUST_ID.test(d.id);
+    const isPanel = Boolean(d.rustPanel);
     const scan = capture.rustScan;
     const { billable } = reviewOf(d, rules);
     const o = overlapsOf(d, capture);
@@ -288,7 +319,7 @@ function Review({ insp }: { insp: InspectionRecord }) {
           </h2>
           <span className="text-sm text-ink-3">{isOpen(d) ? (here.main.includes(d) ? `${left} to check` : 'Small mark') : isManual(d) ? 'Added by hand' : 'Checked'}</span>
         </div>
-        {!isPanel && <CloseUp capture={capture} box={d.bbox} color={getDefectColor(d.type).stroke} onResize={mode.kind === 'change' ? (bbox) => change(d, regrade({ ...d, bbox }, capture, insp.isoCode, rules), 'resized') : undefined} />}
+        {!isPanel && <CloseUp capture={capture} box={d.bbox} color={getDefectColor(d.type).stroke} onResize={mode.kind === 'change' ? (bbox) => setFitted({ id: d.id, bbox }) : undefined} />}
 
         {mode.kind === 'change' && !isPanel ? changeForm(d) : (
           <>
@@ -317,16 +348,16 @@ function Review({ insp }: { insp: InspectionRecord }) {
   }
 
   function changeForm(d: DefectItem) {
-    const measured = (patch: Pick<Partial<DefectItem>, 'lengthCm' | 'depthMm' | 'toMetal'>) => change(d, measurementPatch(d, patch, rules));
+    const measured = (patch: Pick<Partial<DefectItem>, 'lengthCm' | 'depthMm' | 'toMetal'>) => change(d, measurementPatch(d, patch, rateCard));
     const number = (v: string) => (v.trim() === '' || !(Number(v) >= 0) ? undefined : Number(v));
     const byRule = showsLength(d.type) ? d.lengthCm != null : takesDepth(d.type) && d.depthMm != null;
     const label = 'block text-sm text-ink-2';
     return (
       <div className="space-y-3">
-        <p className="text-sm text-ink-2">Drag the round handles to fit the box around the damage.</p>
+        <p className="text-sm text-ink-2">Drag the round handles to fit the box around the damage, then press Correct now.</p>
         <div role="group" aria-label="Type of damage" className="grid grid-cols-4 gap-1.5">
           {MARKABLE_TYPES.map((t) => (
-            <button key={t} type="button" aria-pressed={classOf(d.type) === classOf(t)} onClick={() => classOf(d.type) !== classOf(t) && change(d, retype(d, t, capture, insp.isoCode, rules), `changed to ${typeWord(t).toLowerCase()}`)} className={`h-9 rounded-md border text-sm ${classOf(d.type) === classOf(t) ? 'border-harbor bg-harbor-50 font-semibold text-harbor' : 'border-line-strong text-ink-2 hover:border-harbor'}`}>
+            <button key={t} type="button" aria-pressed={classOf(d.type) === classOf(t)} onClick={() => classOf(d.type) !== classOf(t) && change(d, typePatch(retype(d, t, capture, insp.isoCode, rateCard)), `changed to ${typeWord(t).toLowerCase()}`)} className={`h-9 rounded-md border text-sm ${classOf(d.type) === classOf(t) ? 'border-harbor bg-harbor-50 font-semibold text-harbor' : 'border-line-strong text-ink-2 hover:border-harbor'}`}>
               {typeWord(t)}
             </button>
           ))}
@@ -351,8 +382,8 @@ function Review({ insp }: { insp: InspectionRecord }) {
         {d.type === 'SCRATCH' && (
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(d.toMetal)} onChange={(e) => measured({ toMetal: e.target.checked })} className="w-4 h-4 accent-harbor" />Down to bare metal</label>
         )}
-        {insp.stage !== 'At Entry' && (
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={d.isNewDamage} onChange={(e) => change(d, { isNewDamage: e.target.checked, review: undefined })} className="w-4 h-4 accent-harbor" />New since entry</label>
+        {hasEarlier && (
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={d.isNewDamage} onChange={(e) => change(d, { age: e.target.checked ? 'NEW' : 'EXISTING' })} className="w-4 h-4 accent-harbor" />New since the earlier scan</label>
         )}
         <p className="text-sm text-ink-2">
           {Math.round(d.areaCm2).toLocaleString('id-ID')} cm², <strong className="text-ink">{money(calculateDefectCost(d, rateCard))}</strong>, {reviewOf(d, rules).billable ? 'charged' : 'not charged'}
@@ -400,10 +431,9 @@ function Review({ insp }: { insp: InspectionRecord }) {
       <p className="sr-only" role="status">{last?.what}</p>
       {checkSaveFailed && <p role="alert" className="rounded-md bg-stop-50 px-4 py-2.5 text-sm text-stop">This browser is out of storage, so your check is not being kept. Finish it before closing the page.</p>}
       {locked && (
-        <div className="rounded-md bg-ok-50 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-sm text-ok">
-          <span>Approved{check.by ? ` by ${check.by}` : ''}{check.at ? `, ${check.at}` : ''}. Nothing can be changed.</span>
-          <button type="button" onClick={() => updateInspectionStatus(insp.id, 'To Be Reviewed')} className={btn.secondary}>Open again</button>
-        </div>
+        <p className="rounded-md bg-ok-50 px-4 py-2.5 text-sm text-ok">
+          Approved{insp.reviewedBy ? ` by ${insp.reviewedBy}, ${insp.reviewedAt}` : ''}. Nothing can be changed.
+        </p>
       )}
 
       {step === 'finish' ? signOff() : (
@@ -413,7 +443,7 @@ function Review({ insp }: { insp: InspectionRecord }) {
               capture={capture}
               checked={check.checked}
               selected={mode.kind === 'draw' || mode.kind === 'rust' ? undefined : selected}
-              onSelect={(id) => { setPickedId(id); setMode(JUDGE); }}
+              onSelect={(id) => { setPickedId(id); setFitted(null); setMode(JUDGE); }}
               drawing={mode.kind === 'draw'}
               rustMode={mode.kind === 'rust'}
               onDrawn={(shape) => {
@@ -448,7 +478,7 @@ function Review({ insp }: { insp: InspectionRecord }) {
                 <ul className="max-h-72 overflow-y-auto border-t border-line">
                   {[...here.main, ...here.small].map((d) => (
                     <li key={d.id}>
-                      <button type="button" onClick={() => { setPickedId(d.id); setMode(JUDGE); }} aria-current={selected?.id === d.id} className={`w-full px-4 py-2 flex items-center gap-2.5 text-left text-sm hover:bg-yard ${selected?.id === d.id ? 'bg-harbor-50' : ''}`}>
+                      <button type="button" onClick={() => { setPickedId(d.id); setFitted(null); setMode(JUDGE); }} aria-current={selected?.id === d.id} className={`w-full px-4 py-2 flex items-center gap-2.5 text-left text-sm hover:bg-yard ${selected?.id === d.id ? 'bg-harbor-50' : ''}`}>
                         <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ backgroundColor: getDefectColor(d.type).stroke }} />
                         <span className="flex-1">{classOf(d.type).label} {d.markerNumber}<span className="text-ink-3">, {SEVERITY_WORD[d.severity]}</span></span>
                         {isOpen(d) ? <span className="text-xs text-ink-3">To check</span> : <Check className="w-4 h-4 text-ok" aria-label="Checked" />}
@@ -469,10 +499,9 @@ function Review({ insp }: { insp: InspectionRecord }) {
     const all = SIDES.flatMap((s) => insp.captures[s].defects);
     const open = SIDES.filter((s) => !progress[s].done);
     const noPhoto = SIDES.filter((s) => !progress[s].hasPhoto);
-    const name = check.by ?? session?.name ?? '';
+    const name = session?.name ?? '';
     const decide = (status: 'Approved' | 'Flagged') => {
-      updateCheck(insp.id, (c) => ({ ...c, by: session?.name ?? c.by, at: new Date().toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) }));
-      updateInspectionStatus(insp.id, status);
+      if (!updateInspectionStatus(insp.id, status)) return;
       if (status === 'Approved') router.push(`/reports?id=${insp.id}`);
       else router.push('/');
     };
@@ -512,7 +541,7 @@ function Review({ insp }: { insp: InspectionRecord }) {
         {!locked && (
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" disabled={open.length > 0} onClick={() => decide('Approved')} className={`${btn.primary} ${big} px-6`}><Check className="w-4 h-4" />Approve{name ? ` as ${name}` : ''}</button>
-            <button type="button" onClick={() => decide('Flagged')} className={`${btn.secondary} ${big} hover:border-stop hover:text-stop`}><AlertTriangle className="w-4 h-4" />Flag for a second look</button>
+            <button type="button" disabled={insp.status === 'Flagged'} onClick={() => decide('Flagged')} className={`${btn.secondary} ${big} hover:border-stop hover:text-stop`}><AlertTriangle className="w-4 h-4" />Flag for a second look</button>
           </div>
         )}
         {locked && <Link href={`/reports?id=${insp.id}`} className={`${btn.primary} ${big}`}>Open survey report</Link>}

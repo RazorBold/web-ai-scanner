@@ -48,8 +48,10 @@ export function ContainerViewport({
   const totalCost = groups.reduce((sum, g) => sum + g.costTotal, 0);
 
   if (viewMode === 'quad') {
+    // Foto samping kontainer sangat lebar, jadi ditumpuk supaya tetap besar. Di layar penuh cukup dua kolom.
+    const wide = Boolean(capture.width && capture.height && capture.width / capture.height > 2.5);
     return (
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      <div className={`grid grid-cols-1 gap-3 ${wide && !expanded ? '' : 'md:grid-cols-2'}`}>
         {QUAD.map((q) => (
           <SinglePanel
             key={q.mode}
@@ -112,7 +114,7 @@ export function ContainerViewport({
                         className={`flex items-center ${expanded ? 'gap-2 py-1' : 'gap-3 py-2'} border-b border-line transition-colors ${active ? 'bg-harbor-50 -mx-2 px-2 rounded' : ''}`}
                       >
                         <span
-                          className={`${expanded ? 'w-5 h-5 text-[10px]' : 'w-6 h-6 text-xs'} rounded font-bold flex items-center justify-center shrink-0 text-ink`}
+                          className={`${expanded ? 'w-5 h-5 text-[10px]' : 'w-6 h-6 text-xs'} rounded font-bold flex items-center justify-center shrink-0 text-black`}
                           style={{ backgroundColor: colors.stroke }}
                         >
                           {defect.markerNumber}
@@ -126,8 +128,8 @@ export function ContainerViewport({
                             New
                           </span>
                         )}
-                        <span className="text-ink-3 shrink-0" title="Model confidence">
-                          {Math.round(defect.confidence * 100)}%
+                        <span className="text-ink-3 shrink-0" title={defect.manual ? 'Marked by a person' : 'Model confidence'}>
+                          {defect.manual ? 'Manual' : `${Math.round(defect.confidence * 100)}%`}
                         </span>
                       </li>
                     );
@@ -236,8 +238,8 @@ function SinglePanel({
 			hud={
 				<>
 					{/* Camera stamp — kept dark: it sits on the photo, not on the page */}
-					<div className='pointer-events-none absolute top-2.5 left-2.5 px-2 py-0.5 rounded bg-ink/80 text-xs text-white z-20'>
-						{capture.cameraId}, {capture.timestamp}
+					<div className='pointer-events-none absolute top-2.5 left-2.5 px-2 py-0.5 rounded bg-stage/80 text-xs text-white z-20'>
+						{[capture.cameraId, capture.timestamp].filter(Boolean).join(", ")}
 					</div>
 					{title && (
 						<div className='pointer-events-none absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded bg-paper text-sm font-semibold text-ink z-20'>
@@ -263,7 +265,7 @@ function SinglePanel({
 				<svg
 					viewBox='0 0 100 100'
 					preserveAspectRatio='none'
-					className='absolute inset-0 w-full h-full pointer-events-none z-10'>
+					className='absolute inset-0 w-full h-full pointer-events-none z-10 fade-in'>
 					<defs>
 						{capture.defects.map((d) => (
 							<radialGradient
@@ -313,7 +315,7 @@ function SinglePanel({
 				<svg
 					viewBox='0 0 100 100'
 					preserveAspectRatio='none'
-					className='absolute inset-0 w-full h-full pointer-events-none z-10'>
+					className='absolute inset-0 w-full h-full pointer-events-none z-10 fade-in'>
 					{capture.defects.map((d) => {
 						const colors = getDefectColor(d.type);
 						return (
@@ -335,7 +337,8 @@ function SinglePanel({
 			)}
 
 			{mode === "markers" && (
-				<div className='absolute inset-0 z-10'>
+				<div key={capture.imageUrl} className='absolute inset-0 z-10 overflow-hidden'>
+					<div className='scan-beam no-print' />
 					{capture.defects.map((d: DefectItem) => {
 						const colors = getDefectColor(d.type);
 						const isHovered = hoveredDefectId === d.id;
@@ -351,11 +354,12 @@ function SinglePanel({
 									height: `${d.bbox.h}%`,
 									borderColor: colors.stroke,
 									backgroundColor: isHovered ? colors.bg : "transparent",
+									animationDelay: `${Math.round(d.bbox.x * 9)}ms`,
 								}}
-								className={`absolute border-2 rounded-[2px] transition-colors ${isHovered ? "z-20 outline-2 outline-white" : ""}`}>
+								className={`absolute mark-in border-2 rounded-[2px] transition-colors ${isHovered ? "z-20 outline-2 outline-white" : ""}`}>
 								<span
 									style={{ backgroundColor: colors.stroke }}
-									className='absolute -top-[22px] -left-[2px] min-w-[22px] h-5 px-1 rounded-t-[3px] text-xs font-bold text-ink flex items-center justify-center whitespace-nowrap'>
+									className='absolute -top-[22px] -left-[2px] min-w-[22px] h-5 px-1 rounded-t-[3px] text-xs font-bold text-black flex items-center justify-center whitespace-nowrap'>
 									{d.markerNumber}
 									{(isHovered || showLabels) && (
 										<span className='ml-1 font-semibold'>
@@ -370,7 +374,7 @@ function SinglePanel({
 			)}
 
 			{(mode === "ocr" || mode === "raw") && (
-				<div className='absolute inset-0 pointer-events-none z-10'>
+				<div className='absolute inset-0 pointer-events-none z-10 fade-in'>
 					{capture.ocrBbox && (
 						<OcrBox box={capture.ocrBbox} color='#1e5aa8' label={containerId} />
 					)}

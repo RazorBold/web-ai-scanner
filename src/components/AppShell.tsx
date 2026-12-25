@@ -6,88 +6,155 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   Activity,
   Bell,
-  Camera,
+  Cctv,
+  ChevronDown,
   ClipboardCheck,
-  CloudCog,
   FileText,
   GitCompare,
   History,
   LogOut,
   Menu,
-  Server,
+  MessageSquare,
+  Tag,
   Upload,
+  User,
+  VideoOff,
   X,
 } from 'lucide-react';
-import { useScanner } from '@/context/ScannerContext';
+import { useScanner, type Notice } from '@/context/ScannerContext';
 import { ContainerMark, RiskChip } from '@/components/ui';
-import { DATASET_CREDIT } from '@/lib/dataset-captures';
-import { signOut, useSession } from '@/lib/auth';
+import { TelkomLogo, ThemeToggle } from '@/components/Theme';
+import { signOut, useSession, type Session } from '@/lib/auth';
 
 const NAV_ITEMS = [
   { href: '/', label: 'Gate inspection', icon: Activity },
   { href: '/review', label: 'Final check', icon: ClipboardCheck },
-  { href: '/streams', label: 'Cameras', icon: Camera },
+  { href: '/streams', label: 'CCTV', icon: Cctv },
   { href: '/compare', label: 'Entry vs exit', icon: GitCompare },
   { href: '/history', label: 'History', icon: History },
   { href: '/reports', label: 'Survey reports', icon: FileText },
   { href: '/scan', label: 'Upload photos', icon: Upload },
-  { href: '/sync', label: 'Sync & rates', icon: CloudCog },
+  { href: '/sync', label: 'Repair rates', icon: Tag },
+  { href: '/messages', label: 'Messages', icon: MessageSquare },
 ];
 
 function isActive(pathname: string, href: string) {
   return href === '/' ? pathname === '/' : pathname.startsWith(href);
 }
 
-/** Telkom Indonesia symbol. */
-function Mark() {
+/** What the shell really knows about the data source; the gate cameras are not connected yet. */
+const DATA_STATUS = {
+  loading: { label: 'Loading scans', dot: 'bg-signal text-signal' },
+  ready: { label: 'Database connected', dot: 'bg-ok text-ok' },
+  saving: { label: 'Saving changes', dot: 'bg-signal text-signal' },
+  error: { label: 'Reconnecting', dot: 'bg-stop text-stop' },
+  ended: { label: 'Signed out', dot: 'bg-stop text-stop' },
+};
+
+function UserMenu({ session, onSignOut }: { session: Session; onSignOut: () => void }) {
+  const [open, setOpen] = useState(false);
   return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src="/brand/telkom-mark.png" alt="Telkom Indonesia" width={36} height={35} className="w-9 h-auto shrink-0" />
+    <div
+      className="relative"
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}
+      onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}
+    >
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-label={`Account, ${session.name}`}
+        className="flex items-center gap-3 rounded-md p-1 text-left btn-press transition"
+      >
+        <span className="w-10 h-10 rounded-full border-2 border-harbor bg-paper flex items-center justify-center">
+          <User className="w-5 h-5" />
+        </span>
+        <span className="hidden md:block leading-tight">
+          <span className="block text-sm font-semibold max-w-40 truncate">{session.name}</span>
+          <span className="block text-xs text-ink-2">{session.role}</span>
+        </span>
+        <ChevronDown className={`hidden md:block w-4 h-4 transition-transform duration-300 ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <div className="drop-in absolute right-0 top-full mt-2 w-44 rounded-lg border border-line-strong bg-paper p-1 shadow-2xl">
+          <button
+            type="button"
+            onClick={onSignOut}
+            className="w-full h-10 px-3 rounded-md inline-flex items-center gap-2 text-sm text-ink-2 hover:bg-harbor-50 hover:text-harbor transition-colors"
+          >
+            <LogOut className="w-4 h-4" />
+            Sign out
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A short notice that leaves by itself. Clicking it opens what it is about. */
+function Toast({ notice, onOpen, onClose }: { notice: Notice; onOpen: () => void; onClose: (id: string) => void }) {
+  const { id } = notice;
+  useEffect(() => {
+    const timer = setTimeout(() => onClose(id), 10_000);
+    return () => clearTimeout(timer);
+  }, [id, onClose]);
+  return (
+    <div className="drop-in flex items-start gap-2 rounded-lg border border-line-strong border-l-4 border-l-harbor bg-paper p-3 shadow-2xl">
+      <button type="button" onClick={onOpen} className="flex-1 min-w-0 text-left">
+        <span className="block font-semibold">{notice.title}</span>
+        <span className="block text-sm text-ink-2 line-clamp-2 break-words">{notice.detail}</span>
+      </button>
+      <button type="button" onClick={() => onClose(id)} className="p-1 rounded text-ink-3 hover:text-ink" aria-label="Dismiss">
+        <X className="w-4 h-4" />
+      </button>
+    </div>
   );
 }
 
 function Footer() {
   return (
-    <footer className="no-print border-t border-line bg-paper">
+    <footer className="no-print border-t border-line">
       <div className="max-w-[1680px] mx-auto px-4 md:px-6 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <span className="text-xs text-ink-3">© 2026 Telkom Indonesia</span>
-        <div className="text-xs text-ink-3">
-          <a href={DATASET_CREDIT.url} target="_blank" rel="noreferrer" className="hover:text-harbor">
-            Demo photos: {DATASET_CREDIT.name}, Roboflow Universe, {DATASET_CREDIT.license}
-          </a>
-        </div>
       </div>
     </footer>
   );
 }
 
 function NavLinks({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {
+  const activeIndex = NAV_ITEMS.findIndex((n) => isActive(pathname, n.href));
   return (
-    <>
-      {NAV_ITEMS.map((item) => {
+    <div className="relative">
+      {/* One highlight that slides to the page you open. Rows are 3rem apart. */}
+      {activeIndex >= 0 && (
+        <span
+          aria-hidden="true"
+          className="btn-primary !absolute inset-x-0 top-0 h-11 rounded-md !transition-transform duration-500 ease-gate"
+          style={{ transform: `translateY(${activeIndex * 3}rem)` }}
+        />
+      )}
+      {NAV_ITEMS.map((item, i) => {
         const Icon = item.icon;
-        const active = isActive(pathname, item.href);
+        const active = i === activeIndex;
         return (
           <Link
             key={item.href}
             href={item.href}
             onClick={onNavigate}
             aria-current={active ? 'page' : undefined}
-            className={`relative flex items-center gap-3 h-10 px-3 rounded-md text-[15px] transition-colors ${
-              active
-                ? 'bg-harbor-50 text-harbor font-semibold'
-                : 'text-ink-2 font-medium hover:bg-yard hover:text-ink'
+            className={`group relative flex items-center gap-3 h-11 mb-1 px-4 rounded-md text-[15px] transition-colors duration-300 ${
+              active ? 'text-white font-semibold' : 'text-ink-2 font-medium hover:bg-harbor-50 hover:text-harbor'
             }`}
           >
-            {active && (
-              <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r bg-harbor" />
-            )}
-            <Icon className="w-[18px] h-[18px] shrink-0" strokeWidth={active ? 2.25 : 1.75} />
-            <span>{item.label}</span>
+            <Icon
+              className="w-5 h-5 shrink-0 transition-transform duration-300 ease-gate group-hover:scale-115"
+              strokeWidth={active ? 2.25 : 1.75}
+            />
+            <span className="transition-transform duration-300 ease-gate group-hover:translate-x-1">{item.label}</span>
           </Link>
         );
       })}
-    </>
+    </div>
   );
 }
 
@@ -96,15 +163,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const {
     alerts,
+    cameraAlerts,
     unreadAlertsCount,
     markAlertRead,
     markAllAlertsRead,
     setActiveInspectionId,
-    deploymentMode,
+    loadState,
+    saving,
+    saveError,
+    clearSaveError,
+    notices,
+    dismissNotice,
+    unreadMessages,
   } = useScanner();
 
   const session = useSession();
   const isLogin = pathname === '/login';
+  const dataState = saving ? 'saving' : loadState;
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -115,14 +190,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [alertsOpen]);
 
+  // The tab title shows what is waiting, for people who have another tab open.
+  const waiting = session ? unreadAlertsCount + unreadMessages : 0;
+  useEffect(() => {
+    const title = document.title.replace(/^\(\d+\) /, '');
+    document.title = waiting > 0 ? `(${waiting}) ${title}` : title;
+  }, [waiting, pathname]);
+
+  const openNotice = (notice: Notice) => {
+    dismissNotice(notice.id);
+    if (notice.scanId) setActiveInspectionId(notice.scanId);
+    router.push(notice.href);
+  };
+
   const handleAlertClick = (alertId: string, inspectionId: string) => {
     markAlertRead(alertId);
     setActiveInspectionId(inspectionId);
     setAlertsOpen(false);
     router.push('/');
   };
-
-  const current = NAV_ITEMS.find((n) => isActive(pathname, n.href));
 
   // Everything except the sign-in page needs a signed-in user.
   useEffect(() => {
@@ -148,48 +234,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="min-h-screen flex bg-yard text-ink">
-      {/* Sidebar */}
-      <aside className="no-print hidden lg:flex lg:w-60 lg:flex-col lg:fixed lg:inset-y-0 bg-paper border-r border-line z-30">
-        <div className="h-16 px-5 flex items-center gap-3">
-          <Mark />
-          <div className="leading-tight">
-            <div className="font-display text-lg font-bold text-ink">Web AI Scanner</div>
-            <div className="text-xs text-ink-3">Container damage detection</div>
-          </div>
+    <div className="min-h-screen text-ink">
+      <header className="no-print sticky top-0 z-30 h-16 lg:h-22 bg-paper">
+        <div className="absolute inset-0 overflow-hidden" aria-hidden="true">
+          <div className="header-slashes hidden md:block" />
+          <div className="header-rail" />
         </div>
 
-        <nav className="flex-1 px-3 pt-4 space-y-1" aria-label="Main">
-          <NavLinks pathname={pathname} />
-        </nav>
-
-        <div className="m-3 p-3 rounded-lg bg-yard">
-          <div className="flex items-center gap-2 text-xs text-ink-3">
-            <Server className="w-3.5 h-3.5" />
-            Running on
-          </div>
-          <div className="mt-0.5 text-sm font-semibold text-ink">{deploymentMode}</div>
-          <div className="mt-3 pt-3 border-t border-line flex items-center justify-between text-xs text-ink-3">
-            <span className="truncate">
-              <span className="block text-ink font-medium truncate">{session.name}</span>
-              {session.role}
-            </span>
-            <button
-              type="button"
-              onClick={handleSignOut}
-              className="shrink-0 inline-flex items-center gap-1 h-7 px-2 rounded-md text-ink-2 hover:bg-paper hover:text-stop transition-colors"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              Sign out
-            </button>
-          </div>
-        </div>
-      </aside>
-
-      {/* Main column */}
-      <div className="flex-1 lg:pl-60 flex flex-col min-w-0">
-        <header className="no-print h-16 bg-paper/90 backdrop-blur border-b border-line px-4 md:px-6 flex items-center justify-between sticky top-0 z-20">
-          <div className="flex items-center gap-3">
+        <div className="relative h-full px-4 md:px-6 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 lg:gap-7 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
@@ -199,49 +252,117 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
-            <span className="lg:hidden"><Mark /></span>
-            <span className="hidden sm:inline font-display text-xl font-semibold text-ink">
-              {current?.label}
-            </span>
-            <span className="hidden md:inline-flex items-center gap-1.5 ml-2 text-sm text-ink-3">
-              <span className="w-2 h-2 rounded-full bg-ok" />
-              Gate 01 cameras live
-            </span>
+            <TelkomLogo className="h-9 lg:h-15 shrink-0" />
+            <div className="hidden sm:block border-l-2 border-harbor pl-4 lg:pl-7 leading-tight min-w-0">
+              <div className="font-display text-xl lg:text-3xl font-bold whitespace-nowrap">
+                Web <span className="text-harbor">AI</span> Scanner
+              </div>
+              <div className="hidden lg:block text-sm text-ink-2">Container damage detection</div>
+            </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 md:gap-3">
+            <span
+              role="status"
+              className="hidden xl:inline-flex items-center gap-2.5 h-10 px-4 rounded-md border border-line-strong bg-paper text-sm font-medium"
+            >
+              <span className={`w-2.5 h-2.5 rounded-full live-dot ${DATA_STATUS[dataState].dot}`} />
+              {DATA_STATUS[dataState].label}
+            </span>
+            <ThemeToggle />
             <button
               type="button"
               onClick={() => setAlertsOpen(true)}
-              className="relative h-9 px-3 inline-flex items-center gap-2 rounded-md border border-line text-ink-2 hover:border-harbor hover:text-harbor transition-colors"
+              className="icon-btn"
               aria-label={`Alerts, ${unreadAlertsCount} unread`}
             >
               <Bell className="w-[18px] h-[18px]" />
               {unreadAlertsCount > 0 && (
-                <span className="min-w-5 h-5 px-1.5 rounded-full bg-signal text-white text-xs font-bold flex items-center justify-center">
+                <span
+                  key={unreadAlertsCount}
+                  className="mark-in min-w-5 h-5 px-1.5 rounded-full bg-brand text-white text-xs font-bold flex items-center justify-center"
+                >
                   {unreadAlertsCount}
                 </span>
               )}
             </button>
+            <Link href="/messages" className="icon-btn" aria-label={`Messages, ${unreadMessages} unread`}>
+              <MessageSquare className="w-[18px] h-[18px]" />
+              {unreadMessages > 0 && (
+                <span
+                  key={unreadMessages}
+                  className="mark-in min-w-5 h-5 px-1.5 rounded-full bg-brand text-white text-xs font-bold flex items-center justify-center"
+                >
+                  {unreadMessages}
+                </span>
+              )}
+            </Link>
+            <UserMenu session={session} onSignOut={handleSignOut} />
           </div>
-        </header>
+        </div>
 
         {mobileMenuOpen && (
-          <nav className="no-print lg:hidden bg-paper border-b border-line px-3 py-3 space-y-1" aria-label="Main">
+          <nav
+            className="drop-in lg:hidden absolute inset-x-0 top-full bg-paper border-b border-line-strong px-3 py-3 shadow-2xl"
+            aria-label="Main"
+          >
             <NavLinks pathname={pathname} onNavigate={() => setMobileMenuOpen(false)} />
           </nav>
         )}
+      </header>
 
+      <div className="flex">
+        <aside className="no-print hidden lg:block w-60 shrink-0 sticky top-22 h-[calc(100vh-5.5rem)] p-3 pr-0">
+          <div className="panel relative h-full overflow-hidden">
+            <div className="side-slashes absolute inset-x-0 bottom-0 h-56" aria-hidden="true" />
+            <nav className="relative p-2" aria-label="Main">
+              <NavLinks pathname={pathname} />
+            </nav>
+          </div>
+        </aside>
+
+        <div className="flex-1 min-w-0 min-h-[calc(100vh-5.5rem)] flex flex-col">
         <main className="flex-1 px-4 py-5 md:px-6 md:py-6 max-w-[1680px] w-full mx-auto">
+          {loadState === 'error' && (
+            <p role="alert" className="no-print mb-5 rounded-md border border-stop/30 bg-stop-50 px-4 py-2.5 text-sm text-stop">
+              The server could not be reached. What you see may be out of date; the page keeps trying by itself.
+            </p>
+          )}
+          {loadState === 'ended' && (
+            <p role="alert" className="no-print mb-5 rounded-md border border-stop/30 bg-stop-50 px-4 py-2.5 text-sm text-stop">
+              Your session has ended, so this page no longer updates.{' '}
+              <button type="button" onClick={handleSignOut} className="font-semibold underline underline-offset-2">Sign in again</button>
+            </p>
+          )}
+          {saveError && (
+            <div role="alert" className="no-print fade-in sticky top-20 lg:top-26 z-20 mb-5 flex items-center justify-between gap-3 rounded-md border border-stop/40 bg-stop-50 px-4 py-2.5 text-sm text-stop">
+              <span>
+                <strong className="font-semibold">Not saved.</strong> {saveError} The page shows what is in the database.
+              </span>
+              <button type="button" onClick={clearSaveError} className="shrink-0 p-1 rounded hover:bg-stop/10" aria-label="Dismiss">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
           {children}
         </main>
         <Footer />
+        </div>
+      </div>
+
+      {/* On the messages page a new message is already visible, so it needs no notice. */}
+      <div className="no-print fixed bottom-4 right-4 z-40 w-[min(22rem,calc(100vw-2rem))] space-y-2" role="status">
+        {notices
+          .filter((n) => !(pathname === '/messages' && n.href.startsWith('/messages')))
+          .map((n) => (
+            <Toast key={n.id} notice={n} onOpen={() => openNotice(n)} onClose={dismissNotice} />
+          ))}
       </div>
 
       {/* Alerts drawer */}
       {alertsOpen && (
         <div
-          className="no-print fixed inset-0 z-50 flex justify-end bg-ink/30"
+          className="no-print fade-in fixed inset-0 z-50 flex justify-end bg-black/60"
           onClick={() => setAlertsOpen(false)}
         >
           <div
@@ -249,14 +370,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             aria-modal="true"
             aria-labelledby="alerts-title"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md bg-paper h-full flex flex-col shadow-[-12px_0_40px_rgba(14,34,64,0.12)]"
+            className="drawer-in w-full max-w-md bg-paper h-full flex flex-col border-l-2 border-harbor shadow-2xl"
           >
             <div className="h-16 px-5 border-b border-line flex items-center justify-between">
               <h2 id="alerts-title" className="font-display text-xl font-semibold">
                 Alerts
               </h2>
               <div className="flex items-center gap-1">
-                {unreadAlertsCount > 0 && (
+                {alerts.some((a) => !a.read) && (
                   <button type="button" onClick={markAllAlertsRead} className="px-2.5 h-8 rounded-md text-sm font-medium text-harbor hover:bg-harbor-50">
                     Mark all as read
                   </button>
@@ -273,6 +394,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
 
             <ul className="flex-1 overflow-y-auto divide-y divide-line">
+              {cameraAlerts.map((p) => (
+                <li key={p.id}>
+                  <button
+                    type="button"
+                    onClick={() => { setAlertsOpen(false); router.push('/streams'); }}
+                    className="flex w-full items-start gap-3 bg-stop-50 px-5 py-4 text-left"
+                  >
+                    <VideoOff className="mt-0.5 h-5 w-5 shrink-0 text-stop" />
+                    <span>
+                      <span className="block text-[15px] font-semibold text-ink">{p.title}</span>
+                      <span className="block text-sm text-ink-2">{p.detail} This stays here until it is fixed.</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+              {alerts.length + cameraAlerts.length === 0 && (
+                <li className="px-5 py-10 text-center text-sm text-ink-2">Nothing needs your attention.</li>
+              )}
               {alerts.map((alert) => (
                 <li key={alert.id}>
                   <button
@@ -285,14 +424,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     )}
                     <div className="flex items-center justify-between gap-3">
                       <ContainerMark id={alert.containerId} size="sm" />
-                      <RiskChip risk={alert.riskLevel} short />
+                      {alert.kind === 'REVIEW' && <RiskChip risk={alert.riskLevel} short />}
                     </div>
                     <div className={`mt-1.5 text-[15px] ${alert.read ? 'text-ink-2' : 'font-semibold text-ink'}`}>
                       {alert.title}
                     </div>
                     <p className="mt-0.5 text-sm text-ink-2 leading-relaxed">{alert.description}</p>
                     <div className="mt-2 flex items-center justify-between text-xs text-ink-3">
-                      <span>{alert.gateName}</span>
+                      <span>Photos by {alert.by}</span>
                       <span>{alert.timestamp}</span>
                     </div>
                   </button>

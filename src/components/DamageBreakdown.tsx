@@ -3,7 +3,7 @@ import type { ContainerSide, DefectItem, InspectionRecord, RateCard } from '@/ty
 import { calculateDefectCost, formatCurrency } from '@/lib/iso6346';
 import { type ClassGroup, classColor, classRule, explainCharge, explainCost, inspectionGroups } from '@/lib/damage-class';
 import { SEVERITY_WORD, reviewOf } from '@/lib/damage-review';
-import { PANEL_NAME, rustPanelCode } from '@/lib/rust';
+import { PANEL_NAME, rustLimitOf, rustPanelCode } from '@/lib/rust';
 import { showsLength } from '@/lib/measure';
 import { PanelLog } from '@/components/PanelLog';
 
@@ -58,7 +58,7 @@ export function DamageBreakdown({
             const { billable } = reviewOf(d, rateCard.measure);
             const code = rustPanelCode(d);
             const place = code ? `panel ${code}` : PANEL_NAME[d.panelSection];
-            const marker = 'inline-flex min-w-6 h-6 px-1 rounded text-xs font-bold items-center justify-center text-ink';
+            const marker = 'inline-flex min-w-6 h-6 px-1 rounded text-xs font-bold items-center justify-center text-black';
             const depth = depthText(d);
             return (
               <tr key={d.id} className={`align-top ${selectedId === d.id ? 'bg-harbor-50' : ''}`}>
@@ -125,7 +125,7 @@ export function DamageBreakdown({
             )}
           </div>
           <p className="mt-1 text-sm text-ink-3 max-w-4xl">
-            {classRule(g, rateCard)}
+            {classRule(g, rateCard, rustLimitOf(inspection))}
             {!g.detected && g.id !== 'other' && ' The AI does not look for this yet, so mark it by hand.'}
           </p>
 
@@ -141,7 +141,7 @@ export function DamageBreakdown({
               {rest.length > 0 && (
                 <details open={full} className="mt-3">
                   <summary className="cursor-pointer py-1 text-sm font-medium text-ink">
-                    {rest.length} not charged <span className="font-normal text-ink-3">(normal wear, or already there at entry)</span>
+                    {rest.length} not charged <span className="font-normal text-ink-3">(normal wear, or already there before)</span>
                   </summary>
                   {table(g, rest)}
                 </details>

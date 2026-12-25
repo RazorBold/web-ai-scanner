@@ -59,7 +59,7 @@ export function ImageFrame({
 	);
 
   return (
-    <div className={`relative bg-ink overflow-hidden select-none ${rounded}`} style={{ aspectRatio: stage }}>
+    <div className={`relative bg-stage overflow-hidden select-none ${rounded}`} style={{ aspectRatio: stage }}>
       {scrolls ? (
         <div className="absolute inset-0 overflow-x-auto overflow-y-hidden">
           <div className="relative h-full" style={{ aspectRatio: ratio }}>
@@ -73,7 +73,7 @@ export function ImageFrame({
       )}
       {hud}
       {scrolls && (
-        <div className="pointer-events-none absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded bg-ink/80 text-xs text-white z-20">
+        <div className="pointer-events-none absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded bg-stage/80 text-xs text-white z-20">
           Scroll to see the whole container
         </div>
       )}

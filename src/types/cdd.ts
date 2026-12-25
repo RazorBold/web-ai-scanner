@@ -24,8 +24,6 @@ export type ReviewStatus = 'To Be Reviewed' | 'Approved' | 'Flagged';
 
 export type CurrencyCode = 'IDR' | 'USD' | 'INR';
 
-export type DeploymentMode = 'Hybrid Edge-Cloud' | 'On-Premises' | 'Cloud';
-
 /** A person's decision on one finding, made in Entry vs exit. */
 export interface DefectReview {
   /** Within the wear the lease or EIR allows, so no repair is required. */
@@ -45,6 +43,10 @@ export interface DefectItem {
   side: ContainerSide;
   panelSection: number; // 1 top left, 2 top right, 3 bottom left, 4 bottom right
   areaCm2: number;
+  /** Worked out from the box; comes back when a measured area is cleared. */
+  estimatedAreaCm2?: number;
+  /** Measured by the surveyor instead of worked out from the box. */
+  areaMeasured?: boolean;
   /** Longest side of the box in cm: the length of a scratch or crack, the width of a dent. */
   lengthCm?: number;
   /** Dent depth measured by the surveyor, in mm. It stays empty until measured; see depthEstMm for the guess. */
@@ -56,7 +58,18 @@ export interface DefectItem {
   /** Scratch goes through the paint to bare metal. */
   toMetal?: boolean;
   confidence: number; // 0..1
+  /** Drawn by a person, so there is no model confidence. */
+  manual?: boolean;
+  /** Rust that covers a whole panel over the limit, billed as one finding. */
+  rustPanel?: boolean;
+  /** Suggested by comparing with the earlier scan; false while there is nothing to compare with. */
   isNewDamage: boolean;
+  /** No earlier scan to compare with, so nobody can say yet whether this is new. */
+  ageUnknown?: boolean;
+  /** Why the comparison calls it old, when that is not obvious. */
+  ageNote?: string;
+  /** New or already there, once a person has decided. */
+  age?: 'NEW' | 'EXISTING';
   /** Normalized bounding box in percentage [0..100] of image dimensions */
   bbox: {
     x: number;
@@ -87,6 +100,17 @@ export interface RustScan {
   edits?: { removed: number[]; added: [number, number][][] };
 }
 
+export type LockingBarStatus = 'LURUS' | 'BENGKOK' | 'CEK MANUAL';
+
+export interface LockingBar {
+  /** Number drawn on the photo by the model; not a position. */
+  photoNo: number;
+  status: LockingBarStatus;
+  /** What the model said, kept when a person corrects the status. */
+  aiStatus: LockingBarStatus;
+  curvePercent: number | null;
+}
+
 export interface CameraCapture {
   side: ContainerSide;
   cameraId: string;
@@ -98,12 +122,16 @@ export interface CameraCapture {
   defects: DefectItem[];
   /** Missing when the rust model did not check this photo. */
   rustScan?: RustScan;
+  /** Rear end only, left to right. Missing when the bars were not checked. */
+  lockingBars?: LockingBar[];
   ocrBbox?: { x: number; y: number; w: number; h: number };
   isoBbox?: { x: number; y: number; w: number; h: number };
   plateBbox?: { x: number; y: number; w: number; h: number };
 }
 
 export interface InspectionRecord {
+  /** The rates that applied when the scan was saved. */
+  rateVersionId?: string;
   id: string;
   reportNumber: string;
   containerId: string;
@@ -119,52 +147,57 @@ export interface InspectionRecord {
   riskLevel: RiskLevel;
   status: ReviewStatus;
   capturedBy: string;
-  contact: string;
-  manager: string;
-  carrierType: string;
+  capturedById: string;
+  /** Who approved or flagged this scan, and when; empty until then. */
+  reviewedBy: string;
+  reviewedAt: string;
+  /** Same moment as reviewedAt, in ISO form so it can be sorted. */
+  reviewedOn: string;
   entryDate: string;
   surveyDate: string;
+  /** Survey time as sent by the backend, used to order scans. */
+  surveyedAt: string;
   ocrConfidence: number;
   captures: Record<ContainerSide, CameraCapture>;
-  previousInspectionId?: string;
-  syncStatus: 'Synced' | 'Pending' | 'Failed';
-  pmsSynced: boolean;
-  wmsSynced: boolean;
 }
+
+/** REVIEW waits for someone; the other two tell the person who took the photos what was decided. */
+export type AlertKind = 'REVIEW' | 'APPROVED' | 'FLAGGED';
 
 export interface AlertEvent {
   id: string;
+  kind: AlertKind;
+  /** When it happened, in ISO form. */
+  at: string;
   inspectionId: string;
   containerId: string;
   title: string;
   description: string;
   riskLevel: RiskLevel;
   timestamp: string;
-  gateName: string;
+  /** Who took the photos. */
+  by: string;
   read: boolean;
 }
 
-export interface CameraStream {
-  id: string;
-  name: string;
-  gate: string;
-  angle: ContainerSide;
-  rtspUrl: string;
-  status: 'ONLINE' | 'DEGRADED' | 'OFFLINE';
-  fps: number;
-  resolution: string;
-  calibrated: boolean;
-  envFilter: 'Standard' | 'Low-Light IR' | 'Rain Filter' | 'Anti-Glare';
-  previewImage: string;
+/** Area limits in cm² that decide how bad a dent or rust patch is. Up to and including the major limit is moderate. */
+export interface AreaLimits {
+  dentModerateCm2: number;
+  dentMajorCm2: number;
+  rustModerateCm2: number;
+  rustMajorCm2: number;
 }
 
 export interface RateCard {
   currency: CurrencyCode;
   /** Base cost per cm2 in IDR (converted dynamically for display) */
   ratesPerCm2Idr: Record<DefectType, number>;
-  /** A panel with more rust than this % is billed for its whole area. */
-  rustLimitPct: number;
   severityMultiplier: Record<SeverityLevel, number>;
+  areaLimits: AreaLimits;
+  /** Lowest price for one finding priced by area; 0 means no minimum. */
+  minimumIdr: number;
+  /** The depot's own tariff, not example prices. */
+  official: boolean;
   /** Length and depth price lists; these replace the per-cm² price once a size is known. */
   measure: MeasureRules;
 }
@@ -194,15 +227,4 @@ export interface MeasureRules {
   dentTiers: DentTier[];
   /** Dents wider than this are at least the second tier, however shallow. */
   dentWideCm: number;
-}
-
-export interface IntegrationEndpoint {
-  id: string;
-  name: string;
-  systemType: 'PMS' | 'WMS' | 'TMS' | 'Webhook';
-  url: string;
-  enabled: boolean;
-  lastDelivery: string;
-  lastStatus: number;
-  events: string[];
 }

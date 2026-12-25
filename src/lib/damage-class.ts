@@ -1,7 +1,7 @@
 import type { DefectItem, DefectType, InspectionRecord, RateCard } from '@/types/cdd';
 import { SEVERITY_WORD, allDefects, reviewOf, typeWord } from '@/lib/damage-review';
 import { calculateDefectCost, formatCurrency, getDefectColor } from '@/lib/iso6346';
-import { DENT_DEEP_MM, DENT_MAJOR_CM2, DENT_MODERATE_CM2 } from '@/lib/dent';
+import { DENT_DEEP_MM } from '@/lib/dent';
 import { assessMeasured } from '@/lib/measure';
 
 /** The damage classes every page is split into. */
@@ -69,6 +69,8 @@ export function explainCost(d: DefectItem, rateCard: RateCard): string {
   }
   if (measured) return `Fixed price for ${num(d.depthMm!)} mm measured depth, ${measured.reason}`;
   if (d.type === 'SEAL_ANOMALY') return 'Fixed charge per container';
+  const byArea = d.areaCm2 * rateCard.ratesPerCm2Idr[d.type] * rateCard.severityMultiplier[d.severity];
+  if (byArea > 0 && byArea < rateCard.minimumIdr) return `Minimum price, ${rp(rateCard.minimumIdr)}`;
   const own = d.type === 'DEFORMATION' ? ` (${typeWord(d.type).toLowerCase()} rate)` : '';
   return `${num(d.areaCm2, 2)} cm² × ${rp(rateCard.ratesPerCm2Idr[d.type])}${own} × ${num(rateCard.severityMultiplier[d.severity], 2)} (${SEVERITY_WORD[d.severity]})`;
 }
@@ -79,18 +81,18 @@ export function explainCharge(d: DefectItem, rateCard: RateCard): string {
   if (r.decided) return r.billable ? 'Decided by a person' : r.tolerated ? 'Accepted as normal wear' : 'Not charged, decided by a person';
   if (r.billable) return 'New, needs repair';
   if (r.tolerated) return 'Normal wear';
-  if (d.label.includes('no entry scan')) return 'No entry scan to compare';
-  return d.label.includes('(check:') ? 'Hardly changed since entry' : 'Already there at entry';
+  if (d.ageUnknown) return 'No earlier scan to compare';
+  return d.ageNote ?? 'Already there in the earlier scan';
 }
 
 /** The price rule of a class in one or two sentences. */
-export function classRule(c: DamageClass, rateCard: RateCard): string {
+export function classRule(c: DamageClass, rateCard: RateCard, rustLimitPct: number): string {
   const rate = (t: DefectType) => formatCurrency(rateCard.ratesPerCm2Idr[t], 'IDR');
   switch (c.id) {
     case 'rust':
-      return `A panel with more than ${rateCard.rustLimitPct}% rust is priced for its whole area: panel area × ${rate('RUST')} per cm² × severity.`;
+      return `A panel with more than ${rustLimitPct}% rust is priced for its whole area: panel area × ${rate('RUST')} per cm² × severity.`;
     case 'dent':
-      return `Dent area × ${rate('DENT')} per cm² × severity. Moderate from ${num(DENT_MODERATE_CM2)} cm², major from ${num(DENT_MAJOR_CM2)} cm², and one level worse when the depth, estimated from shading in the photo, is ${DENT_DEEP_MM} mm or more.`;
+      return `Dent area × ${rate('DENT')} per cm² × severity. Moderate from ${num(rateCard.areaLimits.dentModerateCm2)} cm², major above ${num(rateCard.areaLimits.dentMajorCm2)} cm², and one level worse when the depth, estimated from shading in the photo, is ${DENT_DEEP_MM} mm or more.`;
     case 'hole':
       return `Hole area × ${rate('HOLE')} per cm² × severity.`;
     case 'scratch':

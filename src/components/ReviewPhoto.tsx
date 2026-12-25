@@ -6,7 +6,7 @@ import { ImageFrame } from '@/components/ImageFrame';
 import { getDefectColor } from '@/lib/iso6346';
 import { classOf } from '@/lib/damage-class';
 import { spotAt } from '@/lib/final-check';
-import { AUTO_RUST_ID, panelCode, panelQuad, rustSpots } from '@/lib/rust';
+import { panelCode, panelQuad, rustSpots } from '@/lib/rust';
 
 type Point = [number, number];
 type Rect = DefectItem['bbox'];
@@ -32,7 +32,7 @@ export function CloseUp({ capture, box, color, onResize }: { capture: CameraCapt
   const x = clamp(box.x + box.w / 2 - w / 2, 0, 100 - w);
   const y = clamp(box.y + box.h / 2 - h / 2, 0, 100 - h);
   return (
-    <div className="relative w-full overflow-hidden rounded-md bg-ink" style={{ aspectRatio: `${w * W} / ${h * H}` }}>
+    <div className="relative w-full overflow-hidden rounded-md bg-stage" style={{ aspectRatio: `${w * W} / ${h * H}` }}>
       {/* The whole photo, enlarged and shifted; positions inside it are still % of the photo. */}
       <div className="absolute" style={{ width: `${10000 / w}%`, height: `${10000 / h}%`, left: `${(-x / w) * 100}%`, top: `${(-y / h) * 100}%` }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -101,7 +101,7 @@ function BoxHandles({ box, color, onChange }: { box: Rect; color: string; onChan
             type="button"
             aria-label={`${name} corner of the damage box`}
             style={{ left: `${p[0]}%`, top: `${p[1]}%` }}
-            className="pointer-events-auto absolute w-4 h-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-harbor touch-none cursor-move after:absolute after:-inset-2.5 after:content-['']"
+            className="pointer-events-auto absolute w-4 h-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-brand touch-none cursor-move after:absolute after:-inset-2.5 after:content-['']"
             onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setDraft(box); }}
             onPointerMove={(e) => { if (draft) setDraft(resize(draft, i, at(e))); }}
             onPointerUp={() => { if (draft) onChange(draft); setDraft(null); }}
@@ -143,8 +143,8 @@ export function ReviewPhoto({
 }) {
   const scan = capture.rustScan;
   const spots = scan ? rustSpots(scan) : [];
-  const boxes = capture.defects.filter((d) => !AUTO_RUST_ID.test(d.id));
-  const panel = selected && AUTO_RUST_ID.test(selected.id) ? selected.panelSection : null;
+  const boxes = capture.defects.filter((d) => !d.rustPanel);
+  const panel = selected?.rustPanel ? selected.panelSection : null;
   const showRust = rustMode || panel !== null || selected?.type !== 'RUST';
   return (
     <ImageFrame src={capture.imageUrl} alt={`${capture.side.toLowerCase()} side of the container`} width={capture.width} height={capture.height} maxRatio={Infinity}>
@@ -161,7 +161,7 @@ export function ReviewPhoto({
       {scan && rustMode && scan.panels.map((p) => {
         const q = panelQuad(scan.corners, p.box);
         return (
-          <span key={p.index} className={`pointer-events-none absolute z-20 m-1 px-1.5 py-0.5 rounded text-xs font-semibold text-white ${p.pct > scan.thresholdPct ? 'bg-stop' : 'bg-ink/80'}`} style={{ left: `${q[0][0]}%`, top: `${q[0][1]}%` }}>
+          <span key={p.index} className={`pointer-events-none absolute z-20 m-1 px-1.5 py-0.5 rounded text-xs font-semibold text-white ${p.pct > scan.thresholdPct ? 'bg-brand' : 'bg-stage/80'}`} style={{ left: `${q[0][0]}%`, top: `${q[0][1]}%` }}>
             {panelCode(capture.side, p.index)} {p.pct.toFixed(1)}%
           </span>
         );
@@ -183,7 +183,7 @@ export function ReviewPhoto({
             style={{ left: `${d.bbox.x}%`, top: `${d.bbox.y}%`, width: `${d.bbox.w}%`, height: `${d.bbox.h}%`, borderColor: color }}
           >
             {on && (
-              <span className="absolute -top-6 -left-1 h-5 px-1.5 rounded text-xs font-bold text-ink whitespace-nowrap" style={{ backgroundColor: color }}>
+              <span className="absolute -top-6 -left-1 h-5 px-1.5 rounded text-xs font-bold text-black whitespace-nowrap" style={{ backgroundColor: color }}>
                 {classOf(d.type).label} {d.markerNumber}
               </span>
             )}

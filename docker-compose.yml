@@ -5,5 +5,12 @@ services:
     container_name: web-ai-scanner
     restart: unless-stopped
     ports:
-      # Change the left number to pick the port on the VM, e.g. "8080:3000"
       - "3000:3000"
+    networks:
+      - default
+      - scanner-network
+
+networks:
+  scanner-network:
+    external: true
+    name: scanner-network

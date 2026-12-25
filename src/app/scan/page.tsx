@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import {
 	Loader2,
@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 
 import { useScanner } from "@/context/ScannerContext";
+import { useSession } from "@/lib/auth";
 import type {
 	CameraCapture,
 	CaptureSource,
@@ -19,19 +20,18 @@ import type {
 	DefectItem,
 	InspectionRecord,
 	InspectionStage,
+	LockingBar,
+	LockingBarStatus,
 } from "@/types/cdd";
 
-import { DATASET_IMAGES, DatasetKey } from "@/lib/dataset-images.generated";
-import { captureFromDataset } from "@/lib/dataset-captures";
 import { ImageFrame } from "@/components/ImageFrame";
+import { getShots, setShots, subscribeShots, type Shots } from "@/lib/cameras";
 import { getDefectColor, mapIsoCodeMeta, validateIso6346 } from "@/lib/iso6346";
-import { findEntryScan } from "@/lib/damage-review";
+import { BAR_STATUS, toLockingBars, type DetectedBar } from "@/lib/locking-bars";
 import {
-	DAMAGE_API_URL,
-	applyRustLimit,
-	markNewDamage,
+	finishScan,
+	savedRustLimit,
 	sideSizeCm,
-	sizeDamage,
 	toDents,
 	toRustScan,
 	type DetectResult,
@@ -43,22 +43,21 @@ import {
 } from "@/components/DetectionArea";
 import { RustOverlay, RustPanels } from "@/components/RustOverlay";
 import { DAMAGE_CLASSES, classColor } from "@/lib/damage-class";
-import { ContainerMark, PageHeader, btn, field, panel } from "@/components/ui";
+import { EMPTY_INSPECTION } from "@/lib/inspections";
+import { findPreviousScan, lastGateScan } from "@/lib/pairing";
+import { ContainerMark, PageHeader, btn, field, fieldInline, panel } from "@/components/ui";
 
 /* ================================================================== */
 /* 1. Konfigurasi                                                      */
 /* ================================================================== */
 
-// Lewat server web ini (rewrites di next.config.ts), karena layanan OCR menolak panggilan langsung dari browser.
-const OCR_API_URL = "/ocr-api";
-// Tiga model penyok memeriksa foto per potongan, jadi analisis bisa lebih dari 30 detik.
+const OCR_API_URL = "/api/ai";
+const DAMAGE_API_URL = "/api/ai";
 const REQUEST_TIMEOUT_MS = 120_000;
 
+// OCR juga memeriksa tiang pintu, yang hanya ada di sisi belakang.
 // Karat di REAR belum dicek: metode untuk pintu belum ditentukan.
-const SIDE_ANALYSIS: Record<
-	ContainerSide,
-	{ ocr: boolean; rust: boolean }
-> = {
+const SIDE_ANALYSIS: Record<ContainerSide, { ocr: boolean; rust: boolean }> = {
 	REAR: { ocr: true, rust: false },
 	LEFT: { ocr: false, rust: true },
 	RIGHT: { ocr: false, rust: true },
@@ -66,17 +65,6 @@ const SIDE_ANALYSIS: Record<
 };
 
 const SIDES: ContainerSide[] = ["LEFT", "RIGHT", "TOP", "REAR"];
-
-const SAMPLE_PRESETS: {
-	label: string;
-	key: DatasetKey;
-	side: ContainerSide;
-}[] = [
-	{ label: "Maersk, side scan", key: "cam_left", side: "LEFT" },
-	{ label: "Blue 45G1, rear end", key: "sample_close", side: "REAR" },
-	{ label: "White unit, roof scan", key: "cam_top", side: "TOP" },
-	{ label: "TCLU, rear doors", key: "tclu_rear", side: "REAR" },
-];
 
 const CAMERA_ID_BY_SOURCE: Record<CaptureSource, string> = {
 	"Mobile Camera": "Handheld",
@@ -96,6 +84,8 @@ const GATE_NAME_BY_SOURCE: Record<CaptureSource, string> = {
 /* 2. Tipe                                                             */
 /* ================================================================== */
 
+type LockingBarResult = { status: LockingBarStatus; bars: DetectedBar[] };
+
 type ScanResult = {
 	ok: boolean;
 	status: string;
@@ -106,6 +96,7 @@ type ScanResult = {
 	iso_desc: string | null;
 	trailer_plate: string | null;
 	plate_state: "read" | "unclear" | "absent";
+	locking_bar: LockingBarResult | null;
 	confidence: { id: number; tipe: number; plat: number };
 	catatan: string;
 	cahaya: string;
@@ -235,6 +226,28 @@ function ErrorNotice({ message }: { message: string }) {
 
 function OcrResultCard({ result }: { result: ScanResult }) {
 	const { ok, status, confidence, waktu_proses_ms } = result;
+	const plateMissing =
+		result.plate_state === "absent" ? "Not visible" : "Not readable";
+	const rows = [
+		{
+			label: "Container number",
+			value: result.container_id ?? "Not readable",
+			note: result.container_id && !result.id_valid ? "check digit problem" : "",
+		},
+		{
+			label: "Type",
+			value: result.iso_desc || result.iso_code || "Not readable",
+			note: "",
+		},
+		{
+			label: "Trailer plate",
+			value: result.trailer_plate || plateMissing,
+			note:
+				result.trailer_plate && result.plate_state === "unclear"
+					? "not clear, check it"
+					: "",
+		},
+	];
 
 	return (
 		<div
@@ -251,6 +264,25 @@ function OcrResultCard({ result }: { result: ScanResult }) {
 				)}
 				<b>OCR result:</b> {status}
 			</div>
+			<dl className='my-2 space-y-1 text-ink'>
+				{rows.map((row) => (
+					<div key={row.label} className='flex flex-wrap gap-x-2'>
+						<dt className='text-ink-3'>{row.label}:</dt>
+						<dd className='font-semibold'>
+							{row.value}
+							{row.note && (
+								<span className='font-normal text-signal-700'>
+									{" "}
+									({row.note})
+								</span>
+							)}
+						</dd>
+					</div>
+				))}
+			</dl>
+			{result.catatan && (
+				<p className='text-xs text-ink-2 mb-1'>Note: {result.catatan}</p>
+			)}
 			<div className='text-xs opacity-80'>
 				ID {confidence.id.toFixed(2)} · Type {confidence.tipe.toFixed(2)} ·
 				Plate {confidence.plat.toFixed(2)} · {waktu_proses_ms} ms
@@ -289,30 +321,120 @@ function DamageResultCard({ capture }: { capture: CameraCapture }) {
 	);
 }
 
+function LockingBarCard({
+	bars,
+	reasons,
+	onChange,
+}: {
+	bars: LockingBar[];
+	/** Alasan dari model, menurut nomor di foto. */
+	reasons: Map<number, string>;
+	onChange: (bars: LockingBar[]) => void;
+}) {
+	return (
+		<div className='rounded-lg border border-line-strong bg-yard p-3 text-sm text-ink space-y-2'>
+			<b className='block'>Door locking bars, from the left</b>
+
+			{bars.length === 0 ? (
+				<p>No locking bar found in this photo. Check it manually.</p>
+			) : (
+				<ul className='space-y-2'>
+					{bars.map((bar, i) => (
+						<li key={bar.photoNo} className='flex flex-wrap items-center gap-x-2 gap-y-1'>
+							<span>
+								Bar {i + 1}{" "}
+								<span className='text-ink-3'>(no. {bar.photoNo} on the photo)</span>
+							</span>
+							<select
+								aria-label={`Condition of bar ${i + 1}`}
+								value={bar.status}
+								onChange={(e) =>
+									onChange(
+										bars.map((b) =>
+											b === bar
+												? { ...b, status: e.target.value as LockingBarStatus }
+												: b,
+										),
+									)
+								}
+								className={`${fieldInline} h-8 font-semibold ${BAR_STATUS[bar.status].className}`}>
+								{Object.entries(BAR_STATUS).map(([status, { label }]) => (
+									<option key={status} value={status}>
+										{label}
+									</option>
+								))}
+							</select>
+							<span className='text-ink-3'>
+								{[
+									bar.curvePercent !== null &&
+										`curve ${bar.curvePercent.toFixed(1)}%`,
+									reasons.get(bar.photoNo),
+								]
+									.filter(Boolean)
+									.join(", ")}
+							</span>
+						</li>
+					))}
+				</ul>
+			)}
+
+			<p className='text-xs text-ink-3'>
+				The model can miss bent bars. Look at each one and correct it here before
+				saving. The result is stored as proof.
+			</p>
+		</div>
+	);
+}
+
 /* ================================================================== */
 /* 6. Halaman                                                          */
 /* ================================================================== */
 
 export default function UploadPhotosPage() {
-	const router = useRouter();
-	const { addInspection, setActiveSide, inspections, rateCard } = useScanner();
+	// Gambar yang baru diambil dari halaman CCTV memulai pemeriksaan baru
+	const shots = useSyncExternalStore(subscribeShots, getShots, () => null);
+	return <UploadForm key={shots?.key ?? 0} shots={shots} />;
+}
 
-	// Form — TIDAK direset saat ganti sisi, hanya saat "New inspection"
+/** Memberi tahu dengan scan mana kontainer ini akan dibandingkan, sebelum disimpan. */
+function describePair(containerId: string, stage: InspectionStage, all: InspectionRecord[]): string | null {
+	if (stage === "In Yard" || !validateIso6346(containerId).isCheckDigitValid) return null;
+	const last = lastGateScan(containerId, all);
+	if (last?.stage === stage) {
+		return `This container was already scanned ${stage.toLowerCase()} on ${last.surveyDate}. Check that the stage is right.`;
+	}
+	const before = findPreviousScan({ ...EMPTY_INSPECTION, containerId, stage, surveyedAt: "9999-12-31T00:00:00Z" }, all);
+	if (before) return `Will be compared with the scan ${before.stage.toLowerCase()} on ${before.surveyDate}.`;
+	return stage === "At Exit"
+		? "First scan of this container. It becomes the before photo for when it returns."
+		: "This container has no scan at exit, so nobody can tell which damage is new. If it is leaving now, choose At exit.";
+}
+
+function UploadForm({ shots }: { shots: Shots | null }) {
+	const router = useRouter();
+	const { addInspection, setActiveSide, rateCard, inspections } = useScanner();
+	const accountName = useSession()?.name ?? "";
+
+	// Form — TIDAK direset saat ganti sisi, hanya saat pindah halaman
 	const [containerId, setContainerId] = useState("");
 	const [isoCode, setIsoCode] = useState("");
 	const [stage, setStage] = useState<InspectionStage>("At Entry");
-	const [source, setSource] = useState<CaptureSource>("Mobile Camera");
-	const [side, setSide] = useState<ContainerSide>("REAR");
+	const [source, setSource] = useState<CaptureSource>(shots ? "Gate CCTV" : "Mobile Camera");
+	const [side, setSide] = useState<ContainerSide>(
+		SIDES.find((s) => s === "REAR" && shots?.photos[s]) ??
+			SIDES.find((s) => shots?.photos[s]) ??
+			"REAR",
+	);
 	const [trailerPlate, setTrailerPlate] = useState("");
-	const [capturedBy, setCapturedBy] = useState("");
 
-	// Foto: sampel atau unggahan
-	const [sampleKey, setSampleKey] = useState<DatasetKey | null>(null);
+	// Foto unggahan
 	const [photo, setPhoto] = useState<UploadedPhoto | null>(null);
 
 	// Status dan hasil analisis
 	const [scanning, setScanning] = useState(false);
+	const [saving, setSaving] = useState(false);
 	const [ocr, setOcr] = useState<ScanResult | null>(null);
+	const [bars, setBars] = useState<LockingBar[] | null>(null);
 	const [ocrError, setOcrError] = useState<string | null>(null);
 	const [damageError, setDamageError] = useState<string | null>(null);
 	const [photoCheck, setPhotoCheck] = useState<DetectResult["photo"]>();
@@ -335,21 +457,21 @@ export default function UploadPhotosPage() {
 		Partial<Record<ContainerSide, CameraCapture>>
 	>({});
 
-	// ✅ FIX: inisialisasi null, diisi saat scan PERTAMA (di dalam event handler)
+	// Diisi saat scan PERTAMA (di dalam event handler)
 	const [inspectionId, setInspectionId] = useState<string | null>(null);
 	const [inspectionStartedAt, setInspectionStartedAt] = useState<Date | null>(
 		null,
 	);
 
 	const isoCheck = useMemo(() => validateIso6346(containerId), [containerId]);
+	const pairNote = useMemo(() => describePair(containerId, stage, inspections), [containerId, stage, inspections]);
 	const isoMeta = useMemo(() => mapIsoCodeMeta(isoCode), [isoCode]);
-
-	const preview = sampleKey ? DATASET_IMAGES[sampleKey] : photo;
 
 	const allSidesCompleted = SIDES.every((s) => completedSides.has(s));
 
 	const clearResults = () => {
 		setOcr(null);
+		setBars(null);
 		setOcrError(null);
 		setDamageError(null);
 		setRustError(null);
@@ -363,31 +485,11 @@ export default function UploadPhotosPage() {
 	const resetPhotoAndAnalysis = () => {
 		if (photo) URL.revokeObjectURL(photo.url);
 		setPhoto(null);
-		setSampleKey(null);
 		setArea(null);
 		setDrawing(false);
 		clearResults();
 		setAnalyzed(false);
 		setPending(null);
-	};
-
-	/**
-	 * Reset SEMUA termasuk field. Dipakai saat user klik "New inspection"
-	 * setelah semua sisi selesai.
-	 */
-	const resetFullInspection = () => {
-		resetPhotoAndAnalysis();
-		setContainerId("");
-		setIsoCode("");
-		setTrailerPlate("");
-		setCapturedBy("");
-		setStage("At Entry");
-		setSource("Mobile Camera");
-		setSide("REAR");
-		setCompletedSides(new Set());
-		setAllCaptures({});
-		setInspectionId(null);
-		setInspectionStartedAt(null);
 	};
 
 	/* ---------------- Pilih foto ---------------- */
@@ -422,24 +524,9 @@ export default function UploadPhotosPage() {
 		probe.src = url;
 	};
 
-	const handleSelectSample = (preset: (typeof SAMPLE_PRESETS)[number]) => {
-		resetPhotoAndAnalysis();
-		setSampleKey(preset.key);
-		setSide(preset.side);
-	};
-
-	/**
-	 * Ganti sisi TIDAK mereset field containerId/isoCode/trailerPlate.
-	 * Hanya reset foto dan hasil analisis sisi sebelumnya.
-	 */
-	const handleSideChange = (next: ContainerSide) => {
-		setSide(next);
-		resetPhotoAndAnalysis();
-	};
-
 	/* ---------------- Langkah 1: Analisis foto ---------------- */
 
-	const handleRunScan = async (e: React.FormEvent) => {
+	const handleRunScan = (e: React.FormEvent) => {
 		e.preventDefault();
 
 		if (analyzed) {
@@ -448,11 +535,15 @@ export default function UploadPhotosPage() {
 			return;
 		}
 
-		if (!sampleKey && !photo) {
+		if (!photo) {
 			setOcrError("Pilih foto kontainer terlebih dahulu.");
 			return;
 		}
 
+		void analyse(photo, side, area);
+	};
+
+	const analyse = async (photo: UploadedPhoto, side: ContainerSide, area: Area | null) => {
 		// Validasi sesuai sisi.
 		// REAR (punya OCR): nomor/ISO/plat BOLEH kosong, OCR yang mengisi.
 		// LEFT/RIGHT/TOP (tanpa OCR): WAJIB ada nilai di field.
@@ -473,148 +564,114 @@ export default function UploadPhotosPage() {
 		setScanning(true);
 		clearResults();
 
-		// ✅ FIX: inisialisasi inspection ID & start time saat scan PERTAMA
-		// (di dalam event handler, bukan di initializer useState)
 		const now = new Date();
+		// ID dibuat saat scan pertama, lalu dipakai untuk semua sisi
 		const id = inspectionId ?? `insp-${now.getTime()}`;
 		if (!inspectionId) {
 			setInspectionId(id);
-			setInspectionStartedAt(now);
+			setInspectionStartedAt(shots?.takenAt ?? now);
 		}
+
 		const timestamp = now.toISOString().replace("T", " ").slice(0, 19);
 		const cameraId = CAMERA_ID_BY_SOURCE[source];
 		const plan = SIDE_ANALYSIS[side];
 
 		try {
-			let capture: CameraCapture;
 			let ocrResult: ScanResult | null = null;
 
-			if (sampleKey) {
-				const base = captureFromDataset(sampleKey, side, {
-					cameraId,
-					timestamp,
-					firstMarker: 1,
-				});
-
-				capture = {
-					...base,
-					side,
-					cameraId,
-					timestamp,
-					defects: base.defects.map((d, i) => ({
-						...d,
-						id: `${id}-${side.toLowerCase()}-sample-${i + 1}`,
-						isNewDamage: true,
-					})),
-				};
-			} else if (photo) {
-				const [ocrOutcome, damageOutcome] = await Promise.all([
-					runService(plan.ocr, () =>
-						postImage<ScanResult>(
-							OCR_API_URL,
-							"/scan",
-							photo.file,
-							"OCR API",
-						).then((r) => {
-							// Layanan di port ini pernah diganti; jangan diam-diam mengosongkan kolom.
-							if (!("container_number" in r))
-								throw new Error(
-									`format jawaban OCR berubah (isi: ${Object.keys(r).join(", ")})`,
-								);
-							return r;
-						}),
+			const [ocrOutcome, damageOutcome] = await Promise.all([
+				runService(plan.ocr, () =>
+					postImage<ScanResult>(OCR_API_URL, "/scan", photo.file, "OCR API"),
+				),
+				runService(true, () =>
+					postImage<DetectResult>(
+						DAMAGE_API_URL,
+						"/detect",
+						photo.file,
+						"Damage API",
+						{
+							side,
+							models: plan.rust ? "rust,dent" : "dent",
+							include_image: "false",
+							corners: areaToCorners(area, photo.width, photo.height),
+						},
 					),
-					runService(true, () =>
-						postImage<DetectResult>(
-							DAMAGE_API_URL,
-							"/detect",
-							photo.file,
-							"Damage API",
-							{
-								side,
-								models: plan.rust ? "rust,dent" : "dent",
-								include_image: "false",
-								corners: areaToCorners(area, photo.width, photo.height),
-							},
-						),
-					),
-				]);
+				),
+			]);
 
-				// Satu jawaban untuk dua model; jika satu belum siap, yang lain tetap dipakai.
-				const result =
-					damageOutcome.status === "done" ? damageOutcome.data : null;
-				setPhotoCheck(result?.photo);
-				const rustOutcome = await runService(
-					plan.rust && result !== null,
-					async () => toRustScan(result!, rateCard.rustLimitPct),
+			// Satu jawaban untuk dua model; jika satu belum siap, yang lain tetap dipakai.
+			const result =
+				damageOutcome.status === "done" ? damageOutcome.data : null;
+			setPhotoCheck(result?.photo);
+			const rustOutcome = await runService(
+				plan.rust && result !== null,
+				async () => toRustScan(result!, savedRustLimit()),
+			);
+			const rustScan =
+				rustOutcome.status === "done" ? rustOutcome.data : undefined;
+			const dentOutcome = await runService(result !== null, async () =>
+				toDents(result!, side, id, rustScan),
+			);
+
+			let defects: DefectItem[] = [];
+
+			if (ocrOutcome.status === "done") {
+				ocrResult = ocrOutcome.data;
+				setOcr(ocrResult);
+				setBars(ocrResult.locking_bar && toLockingBars(ocrResult.locking_bar.bars));
+
+				// Auto-fill field dari OCR. Hanya update jika ini sisi REAR.
+				if (side === "REAR") {
+					if (ocrResult.container_number)
+						setContainerId(ocrResult.container_number);
+					if (ocrResult.iso_code) setIsoCode(ocrResult.iso_code);
+					if (ocrResult.trailer_plate)
+						setTrailerPlate(ocrResult.trailer_plate);
+				}
+			} else if (ocrOutcome.status === "failed") {
+				setOcrError(`OCR gagal: ${ocrOutcome.error}`);
+			}
+
+			if (damageOutcome.status === "failed") {
+				setDamageError(
+					`Deteksi kerusakan gagal: ${damageOutcome.error}. Sisi ini belum dicek.`,
 				);
-				const rustScan =
-					rustOutcome.status === "done" ? rustOutcome.data : undefined;
-				const dentOutcome = await runService(result !== null, async () =>
-					toDents(result!, side, id, rustScan),
+			}
+			if (dentOutcome.status === "done") defects = dentOutcome.data;
+			if (dentOutcome.status === "failed") {
+				setDamageError(
+					`Deteksi penyok gagal: ${dentOutcome.error}. Sisi ini belum dicek penyoknya.`,
 				);
-
-				let defects: DefectItem[] = [];
-
-				if (ocrOutcome.status === "done") {
-					ocrResult = ocrOutcome.data;
-					setOcr(ocrResult);
-
-					// Auto-fill field dari OCR. Hanya update jika ini sisi REAR.
-					if (side === "REAR") {
-						if (ocrResult.container_number)
-							setContainerId(ocrResult.container_number);
-						if (ocrResult.iso_code) setIsoCode(ocrResult.iso_code);
-						if (ocrResult.trailer_plate)
-							setTrailerPlate(ocrResult.trailer_plate);
-					}
-				} else if (ocrOutcome.status === "failed") {
-					setOcrError(`OCR gagal: ${ocrOutcome.error}`);
-				}
-
-				if (damageOutcome.status === "failed") {
-					setDamageError(
-						`Deteksi kerusakan gagal: ${damageOutcome.error}. Sisi ini belum dicek.`,
-					);
-				}
-				if (dentOutcome.status === "done") defects = dentOutcome.data;
-				if (dentOutcome.status === "failed") {
-					setDamageError(
-						`Deteksi penyok gagal: ${dentOutcome.error}. Sisi ini belum dicek penyoknya.`,
-					);
-				}
-				if (rustOutcome.status === "failed") {
-					setRustError(
-						`Deteksi karat gagal: ${rustOutcome.error}. Sisi ini belum dicek karatnya.`,
-					);
-				}
-
-				const attempted = [ocrOutcome, damageOutcome].filter(
-					(o) => o.status !== "skipped",
+			}
+			if (rustOutcome.status === "failed") {
+				setRustError(
+					`Deteksi karat gagal: ${rustOutcome.error}. Sisi ini belum dicek karatnya.`,
 				);
-				if (
-					attempted.length > 0 &&
-					attempted.every((o) => o.status === "failed")
-				) {
-					return;
-				}
+			}
 
-				capture = {
-					side,
-					cameraId,
-					timestamp,
-					imageUrl: toImageUrl(ocrResult?.annotated_image) ?? photo.url,
-					width: photo.width,
-					height: photo.height,
-					defects,
-					rustScan,
-				};
-			} else {
+			const attempted = [ocrOutcome, damageOutcome].filter(
+				(o) => o.status !== "skipped",
+			);
+			if (
+				attempted.length > 0 &&
+				attempted.every((o) => o.status === "failed")
+			) {
 				return;
 			}
 
+			let capture: CameraCapture = {
+				side,
+				cameraId,
+				timestamp,
+				imageUrl: toImageUrl(ocrResult?.annotated_image) ?? photo.url,
+				width: photo.width,
+				height: photo.height,
+				defects,
+				rustScan,
+			};
+
 			// Blob URLs mati setelah refresh. Simpan foto upload sebagai data URL.
-			if (capture.imageUrl.startsWith("blob:") && photo) {
+			if (capture.imageUrl.startsWith("blob:")) {
 				const dataUrl = await new Promise<string>((resolve, reject) => {
 					const reader = new FileReader();
 					reader.onload = () => resolve(String(reader.result));
@@ -649,7 +706,7 @@ export default function UploadPhotosPage() {
 		// Simpan capture sisi ini ke state allCaptures
 		setAllCaptures((prev) => ({
 			...prev,
-			[side]: capture,
+			[side]: side === "REAR" && bars ? { ...capture, lockingBars: bars } : capture,
 		}));
 
 		// Tandai sisi ini sebagai selesai
@@ -666,13 +723,37 @@ export default function UploadPhotosPage() {
 		const nextSide = SIDES.find((s) => !completedSides.has(s) && s !== side);
 		if (nextSide) {
 			setSide(nextSide);
+			void openShot(nextSide);
 		}
 	};
 
+	/* ---------------- Gambar dari CCTV ---------------- */
+
+	/** Pasang gambar CCTV untuk satu sisi, lalu langsung diperiksa. */
+	const openShot = async (target: ContainerSide) => {
+		const file = shots?.photos[target];
+		if (!file) return;
+		const { width, height } = await createImageBitmap(file);
+		const next = { file, url: URL.createObjectURL(file), width, height };
+		setPhoto(next);
+		await analyse(next, target, null);
+	};
+
+	const opened = useRef(false);
+	useEffect(() => {
+		if (!shots || opened.current) return;
+		opened.current = true;
+		void openShot(side);
+		// Hanya sekali, saat gambarnya datang
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, []);
+
+	const missingSides = shots ? SIDES.filter((s) => !shots.photos[s]) : [];
+
 	/* ---------------- Langkah 3: Finalisasi inspeksi ---------------- */
 
-	const handleFinishInspection = () => {
-		if (!allSidesCompleted || !inspectionId || !inspectionStartedAt) return;
+	const handleFinishInspection = async () => {
+		if (saving || !allSidesCompleted || !inspectionId || !inspectionStartedAt) return;
 
 		const now = inspectionStartedAt;
 		const dateLabel = formatDateTime(now);
@@ -682,12 +763,23 @@ export default function UploadPhotosPage() {
 		const finalIsoCheck = validateIso6346(containerId);
 		const finalIsoMeta = mapIsoCodeMeta(isoCode);
 
+		// Nomor salah bisa membuat scan ini dibandingkan dengan kontainer lain
+		if (!finalIsoCheck.isCheckDigitValid) {
+			setOcrError(
+				finalIsoCheck.isValidFormat
+					? `Nomor kontainer belum benar: angka terakhir seharusnya ${finalIsoCheck.expectedCheckDigit}. Cocokkan dengan foto, lalu betulkan sebelum menyimpan.`
+					: "Nomor kontainer harus 4 huruf dan 7 angka.",
+			);
+			return;
+		}
+
 		// Bangun captures lengkap dari semua sisi
 		const captures = SIDES.reduce(
 			(acc, s) => {
-				acc[s] =
-					allCaptures[s] ??
-					emptyCapture(
+				const capture = allCaptures[s];
+				acc[s] = capture
+					? capture
+					: emptyCapture(
 						s,
 						CAMERA_ID_BY_SOURCE[source],
 						now.toISOString().replace("T", " ").slice(0, 19),
@@ -711,19 +803,17 @@ export default function UploadPhotosPage() {
 			source,
 			gateName,
 			hazmatStatus: "N/A",
-			sealStatus: "Intact",
-			riskLevel: "LOW",
+			sealStatus: "N/A",
+			riskLevel: "LOW", // dihitung ulang dari kerusakan saat ditampilkan
 			status: "To Be Reviewed",
-			capturedBy,
-			contact: "+62 884-0795-323",
-			manager: "Pranav Kusuma",
-			carrierType: "Standard chassis",
+			capturedBy: accountName,
+			capturedById: "",
+			reviewedBy: "",
+			reviewedAt: "", reviewedOn: "",
 			entryDate: dateLabel,
 			surveyDate: dateLabel,
+			surveyedAt: now.toISOString(),
 			ocrConfidence: ocr?.confidence?.id ?? 0,
-			syncStatus: "Pending",
-			pmsSynced: false,
-			wmsSynced: true,
 			captures,
 		};
 
@@ -734,38 +824,21 @@ export default function UploadPhotosPage() {
 			return;
 		}
 		setFinishError(null);
-
-		// Panel karat yang ditagih, dibandingkan dengan scan masuk kontainer yang sama
-		const entry =
-			stage === "At Entry" ? null : findEntryScan(scanned, inspections);
-		const inspection = applyRustLimit(
-			markNewDamage(sizeDamage(scanned), entry),
-			entry,
-			rateCard.rustLimitPct,
-		);
-		const { riskLevel } = inspection;
-		const totalDefects = SIDES.reduce(
-			(sum, s) => sum + inspection.captures[s].defects.length,
-			0,
-		);
+		// Ukuran dihitung dengan kode ISO terakhir, karena kodenya bisa dibetulkan setelah foto dianalisis
+		const inspection = finishScan(scanned, savedRustLimit(), rateCard.areaLimits);
 
 		setActiveSide(side);
-
-		addInspection(inspection, {
-			id: `al-mob-${now.getTime()}`,
-			inspectionId: inspectionId,
-			containerId: inspection.containerId,
-			title: "Inspection completed",
-			description: `All 4 sides scanned. Total defects: ${totalDefects}.`,
-			riskLevel,
-			timestamp: "Just now",
-			gateName,
-			read: false,
-		});
-
-		// Next.js dapat mempertahankan state halaman ini; mulai kosong untuk kontainer berikutnya.
-		resetFullInspection();
-		router.push("/");
+		setSaving(true);
+		try {
+			// Tunggu sampai benar-benar tersimpan, baru pindah halaman
+			await addInspection(inspection);
+			setShots(null);
+			router.push("/");
+		} catch (error) {
+			window.alert(error instanceof Error ? error.message : "Scan gagal disimpan");
+		} finally {
+			setSaving(false);
+		}
 	};
 
 	/* ---------------- Render ---------------- */
@@ -776,6 +849,23 @@ export default function UploadPhotosPage() {
 				title='Upload photos'
 				description='Scan all 4 sides of the container. Start with REAR for OCR auto-fill, then continue with LEFT, RIGHT, and TOP.'
 			/>
+
+			{shots && (
+				<div className={`${panel} p-4 flex flex-wrap items-center justify-between gap-3`}>
+					<p className='text-sm text-ink'>
+						<b>Pictures from the gate CCTV</b>, taken {formatDateTime(shots.takenAt)}. Each side is analysed by itself.
+						Check the result, then save it.
+						{missingSides.length > 0 && (
+							<span className='block text-signal-700'>
+								No picture from: {missingSides.join(", ")}. Upload those by hand.
+							</span>
+						)}
+					</p>
+					<button type='button' onClick={() => setShots(null)} className={btn.secondary}>
+						Discard pictures
+					</button>
+				</div>
+			)}
 
 			{/* Progress checklist */}
 			<div className={`${panel} p-4`}>
@@ -829,12 +919,12 @@ export default function UploadPhotosPage() {
 						<div className='text-sm font-semibold text-ink mb-2'>
 							Photo preview
 						</div>
-						{preview ? (
+						{photo ? (
 							<ImageFrame
-								src={preview.url}
+								src={toImageUrl(ocr?.annotated_image) ?? photo.url}
 								alt={`Photo of container ${side}`}
-								width={preview.width}
-								height={preview.height}
+								width={photo.width}
+								height={photo.height}
 								rounded='rounded-lg'>
 								{pending ? (
 									<>
@@ -878,7 +968,7 @@ export default function UploadPhotosPage() {
 										Belum ada foto untuk sisi {side}
 									</div>
 									<div className='text-sm text-ink-3'>
-										Upload foto atau pilih sample di bawah
+										Upload foto di bawah
 									</div>
 								</div>
 							</div>
@@ -910,6 +1000,7 @@ export default function UploadPhotosPage() {
 							Selected: {photo.file.name} · {photo.width} × {photo.height} px
 						</div>
 					)}
+
 					{photo && (
 						<div className='flex flex-wrap items-center gap-3 text-sm text-ink-2'>
 							<button
@@ -960,6 +1051,16 @@ export default function UploadPhotosPage() {
 							side={pending.capture.side}
 						/>
 					)}
+					{ocr?.locking_bar && bars && (
+						<LockingBarCard
+							bars={bars}
+							reasons={new Map(ocr.locking_bar.bars.map((b) => [b.no, b.alasan]))}
+							onChange={setBars}
+						/>
+					)}
+					{ocr && !ocr.locking_bar && (
+						<ErrorNotice message='Door locking bars could not be checked. Look at them yourself.' />
+					)}
 					{ocrError && <ErrorNotice message={ocrError} />}
 					{damageError && <ErrorNotice message={damageError} />}
 					{photoCheck?.retake.map((reason) => (
@@ -971,43 +1072,6 @@ export default function UploadPhotosPage() {
 						</p>
 					))}
 					{rustError && <ErrorNotice message={rustError} />}
-
-					<div>
-						<div className='text-sm text-ink-2 mb-2'>
-							No photo at hand? Try a sample.
-						</div>
-
-						<div className='grid grid-cols-2 sm:grid-cols-4 gap-2'>
-							{SAMPLE_PRESETS.map((preset) => {
-								const active = sampleKey === preset.key;
-
-								return (
-									<button
-										key={preset.key}
-										type='button'
-										onClick={() => handleSelectSample(preset)}
-										aria-pressed={active}
-										className={`text-left rounded-md overflow-hidden border-2 transition-colors ${
-											active
-												? "border-harbor"
-												: "border-transparent ring-1 ring-line hover:ring-line-strong"
-										}`}>
-										<img
-											src={DATASET_IMAGES[preset.key].url}
-											alt=''
-											className='w-full aspect-[4/3] object-cover'
-										/>
-										<span
-											className={`block px-2 py-1.5 text-xs leading-snug ${
-												active ? "text-harbor font-semibold" : "text-ink-2"
-											}`}>
-											{preset.label}
-										</span>
-									</button>
-								);
-							})}
-						</div>
-					</div>
 				</div>
 
 				{/* Kolom kanan: detail inspeksi */}
@@ -1105,6 +1169,7 @@ export default function UploadPhotosPage() {
 								<option value='At Exit'>At exit</option>
 								<option value='In Yard'>In yard</option>
 							</select>
+							{pairNote && <p role='status' className='mt-1 text-xs text-ink-2'>{pairNote}</p>}
 						</div>
 					</div>
 
@@ -1142,19 +1207,10 @@ export default function UploadPhotosPage() {
 						</div>
 					</div>
 
-					<div>
-						<label
-							htmlFor='by'
-							className='block text-sm font-medium text-ink mb-1'>
-							Your name
-						</label>
-						<input
-							id='by'
-							value={capturedBy}
-							onChange={(e) => setCapturedBy(e.target.value)}
-							className={field}
-						/>
-					</div>
+					<p className='text-sm text-ink-3'>
+						Recorded under the signed-in account:{" "}
+						<b className='text-ink'>{accountName}</b>
+					</p>
 
 					{/* Tombol multi-step */}
 					{analyzed ? (
@@ -1167,7 +1223,10 @@ export default function UploadPhotosPage() {
 							</button>
 							<button
 								type='button'
-								onClick={resetPhotoAndAnalysis}
+								onClick={() => {
+									resetPhotoAndAnalysis();
+									void openShot(side);
+								}}
 								className='w-full h-10 text-sm rounded-md border border-line-strong text-ink-2 hover:bg-yard'>
 								Re-analyse photo
 							</button>
@@ -1196,9 +1255,14 @@ export default function UploadPhotosPage() {
 						<button
 							type='button'
 							onClick={handleFinishInspection}
-							className='w-full h-11 text-[15px] rounded-md bg-ok text-white font-semibold hover:bg-ok/90 transition-colors flex items-center justify-center gap-2'>
-							<CheckCircle2 className='w-4 h-4' />
-							Finish inspection & submit
+							disabled={saving}
+							className='w-full h-11 text-[15px] rounded-md btn-primary font-semibold disabled:opacity-70 flex items-center justify-center gap-2'>
+							{saving ? (
+								<Loader2 className='w-4 h-4 animate-spin' />
+							) : (
+								<CheckCircle2 className='w-4 h-4' />
+							)}
+							{saving ? "Saving…" : "Finish inspection & submit"}
 						</button>
 					)}
 					{finishError && <ErrorNotice message={finishError} />}

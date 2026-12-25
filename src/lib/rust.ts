@@ -1,13 +1,12 @@
-import type { CameraCapture, ContainerSide, DefectItem, InspectionRecord, RustScan } from '@/types/cdd';
-import { estimateAreaCm2, findEntryScan } from '@/lib/damage-review';
+import type { AreaLimits, CameraCapture, ContainerSide, DefectItem, InspectionRecord, RustScan } from '@/types/cdd';
+import { SIDES, defectLabel } from '@/lib/damage-review';
 import { gradeDent } from '@/lib/dent';
-import { estimateLengthCm, lengthOfBox, roughSizeCm } from '@/lib/measure';
+import { lengthOfBox, roughSizeCm } from '@/lib/measure';
 
 /**
  * The Damage API finds rust and dents. Rust is measured as a % of each of 2 x 2 panels. A panel over
- * the limit (the slider on Sync & rates) becomes one finding covering its full area.
+ * the limit (the slider on Repair rates) becomes one finding covering its full area.
  */
-export const DAMAGE_API_URL = process.env.NEXT_PUBLIC_DAMAGE_API_URL ?? 'http://localhost:4446';
 
 type Point = [number, number];
 type PanelBox = RustScan['panels'][number]['box'];
@@ -50,9 +49,15 @@ export interface DetectResult {
 
 const round = (v: number) => Math.round(v * 100) / 100;
 
+/** Another damage service answers in another format; say so instead of failing on a missing field. */
+function checked(r: DetectResult, type: 'RUST' | 'DENT') {
+  if (!r.damage_types_checked) throw new Error('The damage service is not the rust and dent Damage-API');
+  if (!r.damage_types_checked.includes(type)) throw new Error(`${type === 'RUST' ? 'Rust' : 'Dent'} model is not ready on the server`);
+}
+
 /** Keeps what the app shows and compares, with coordinates in % of the photo. */
 export function toRustScan(r: DetectResult, limitPct: number): RustScan {
-  if (!r.damage_types_checked.includes('RUST')) throw new Error('Rust model is not ready on the server');
+  checked(r, 'RUST');
   // An older service cuts 4 columns; its numbers would land on the wrong panels.
   if (r.panels.some((p) => !p.box)) throw new Error('Damage-API on the server is out of date (no 2 x 2 panels)');
   const pct = ([x, y]: Point): Point => [round((x / r.image_width) * 100), round((y / r.image_height) * 100)];
@@ -72,7 +77,7 @@ export function toRustScan(r: DetectResult, limitPct: number): RustScan {
 
 /** The dents in a /detect response. Size and severity follow once the container size is known. */
 export function toDents(r: DetectResult, side: ContainerSide, inspectionId: string, scan?: RustScan): DefectItem[] {
-  if (!r.damage_types_checked.includes('DENT')) throw new Error('Dent model is not ready on the server');
+  checked(r, 'DENT');
   return r.detections.filter((d) => d.defect_type === 'DENT').map((d, i): DefectItem => {
     const [x, y] = [(d.x1 / r.image_width) * 100, (d.y1 / r.image_height) * 100];
     const bbox = { x, y, w: (d.x2 / r.image_width) * 100 - x, h: (d.y2 / r.image_height) * 100 - y };
@@ -87,7 +92,7 @@ export function toDents(r: DetectResult, side: ContainerSide, inspectionId: stri
       areaCm2: 0,
       depthRelief: d.relief ?? 0,
       confidence: d.confidence,
-      isNewDamage: true,
+      isNewDamage: false,
       bbox,
       hotspot: { cx: x + bbox.w / 2, cy: y + bbox.h / 2, r: Math.min(20, Math.max(2, Math.max(bbox.w, bbox.h) / 2)), intensity: d.confidence },
     };
@@ -184,7 +189,10 @@ export function panelOf(box: Rect, scan?: RustScan): number {
  */
 export function boxSizeCm(box: Rect, capture: CameraCapture, isoCode: string): { areaCm2: number; lengthCm: number; shortCm: number } {
   const size = hasPanels(capture.side) ? sideSizeCm(isoCode, capture.side) : null;
-  if (!size) return { areaCm2: estimateAreaCm2(box, capture), lengthCm: estimateLengthCm(box, capture), shortCm: Math.min(...roughSizeCm(box, capture)) };
+  if (!size) {
+    const [w, h] = roughSizeCm(box, capture, isoCode);
+    return { areaCm2: Math.round(w * h * 10) / 10, lengthCm: lengthOfBox(w, h), shortCm: Math.min(w, h) };
+  }
   const inside = (v: number) => Math.min(1, Math.max(0, v));
   const p = flatten(box, capture.rustScan?.corners ?? WHOLE_PHOTO).map(([u, v]) => [inside(u) * size[0], inside(v) * size[1]]);
   const twice = p.reduce((sum, [x, y], i) => sum + x * p[(i + 1) % 4][1] - p[(i + 1) % 4][0] * y, 0);
@@ -194,19 +202,19 @@ export function boxSizeCm(box: Rect, capture: CameraCapture, isoCode: string): {
   return { areaCm2: Math.round(Math.abs(twice) * 5) / 10, lengthCm: lengthOfBox(w, h), shortCm: Math.min(w, h) };
 }
 
-/** Sets area and panel of every finding on the left, right and roof, except whole rust panels, and grades dents on all sides. */
-export function sizeDamage(insp: InspectionRecord): InspectionRecord {
+/** Sets area, length and panel of every finding except whole rust panels, and grades the dents. */
+export function sizeDamage(insp: InspectionRecord, limits: AreaLimits): InspectionRecord {
   const captures = { ...insp.captures };
-  for (const side of [...PANEL_SIDES, 'REAR'] as ContainerSide[]) {
+  for (const side of SIDES) {
     const capture = captures[side];
     if (!capture?.defects.length || !sideSizeCm(insp.isoCode, side)) continue;
     captures[side] = {
       ...capture,
       defects: capture.defects.map((d) => {
-        if (AUTO_RUST_ID.test(d.id) || !(d.bbox.w > 0 && d.bbox.h > 0)) return d;
+        if (d.rustPanel || !(d.bbox.w > 0 && d.bbox.h > 0)) return d;
         const size = boxSizeCm(d.bbox, capture, insp.isoCode);
-        const graded = gradeDent(d, size);
-        return hasPanels(side) ? { ...graded, areaCm2: size.areaCm2, panelSection: panelOf(d.bbox, capture.rustScan) } : graded;
+        const graded = { ...gradeDent(d, size, limits), areaCm2: size.areaCm2, panelSection: panelOf(d.bbox, capture.rustScan) };
+        return { ...graded, label: findingLabel(graded) };
       }),
     };
   }
@@ -217,7 +225,7 @@ export function sizeDamage(insp: InspectionRecord): InspectionRecord {
 export function numberFindings(insp: InspectionRecord): InspectionRecord {
   let next = 0;
   const captures = { ...insp.captures };
-  for (const side of ['LEFT', 'TOP', 'RIGHT', 'REAR'] as ContainerSide[]) {
+  for (const side of SIDES) {
     captures[side] = { ...captures[side], defects: captures[side].defects.map((d) => ({ ...d, markerNumber: ++next })) };
   }
   return { ...insp, captures };
@@ -228,101 +236,96 @@ const SAME_DAMAGE_OVERLAP = 0.3;
 const WHOLE_PHOTO: Point[] = [[0, 0], [100, 0], [100, 100], [0, 100]];
 
 /**
- * Marks each finding as new or already there. Without an entry photo of that
- * side nothing can be proven new, so it is left for a person to decide.
+ * How well two findings line up on the container itself (0..1), or null when one of the photos has
+ * no marked corners. Below the limit they count as different damage.
  */
-export function markNewDamage(insp: InspectionRecord, entry: InspectionRecord | null): InspectionRecord {
-  const captures = { ...insp.captures };
-  for (const capture of Object.values(insp.captures) as CameraCapture[]) {
-    const before = entry?.captures[capture.side];
-    // Corners only help when both photos have them; one-sided they would shift the boxes apart.
-    const marked = [before, capture].every((c) => c?.rustScan && !c.rustScan.wholePhoto);
-    const onSide = (c: CameraCapture, d: DefectItem) => boxOnSide(d.bbox, marked ? c.rustScan!.corners : WHOLE_PHOTO);
-    captures[capture.side] = {
-      ...capture,
-      defects: capture.defects.map((d) => {
-        if (insp.stage === 'At Entry') return { ...d, isNewDamage: false };
-        if (!before?.width) return { ...d, isNewDamage: false, label: `${d.label} (check: no entry scan)` };
-        const known = before.defects.some(
-          (e) => e.type === d.type && overlap(onSide(before, e), onSide(capture, d)) >= SAME_DAMAGE_OVERLAP,
-        );
-        return { ...d, isNewDamage: !known };
-      }),
-    };
-  }
-  return { ...insp, captures };
+export function overlapOnSide(before: CameraCapture, a: DefectItem, now: CameraCapture, b: DefectItem): number | null {
+  if (!before.rustScan || !now.rustScan || before.rustScan.wholePhoto || now.rustScan.wholePhoto) return null;
+  const share = overlap(boxOnSide(a.bbox, before.rustScan.corners), boxOnSide(b.bbox, now.rustScan.corners));
+  return share >= SAME_DAMAGE_OVERLAP ? share : 0;
 }
 
-/** Rise since entry, in points, needed to call rust new; the model is off by about 1 point. */
+/** Rise since the earlier scan, in points, needed to call rust new; the model is off by about 1 point. */
 const MIN_INCREASE = 2;
+
+/** New or old for a whole rust panel, from its rust % then and now. Null when the earlier % is unknown. */
+export function rustPanelAge(d: DefectItem, before: CameraCapture, now: CameraCapture): { isNew: boolean; note?: string } | null {
+  const pct = (c: CameraCapture) => c.rustScan?.panels.find((p) => p.index === d.panelSection)?.pct;
+  const [was, is] = [pct(before), pct(now)];
+  if (!d.rustPanel || was === undefined || is === undefined) return null;
+  if (was > now.rustScan!.thresholdPct) return { isNew: false };
+  return is - was < MIN_INCREASE ? { isNew: false, note: `Hardly changed, ${was}% rust before` } : { isNew: true };
+}
+
 /** Rust % from which a panel counts as major. PLACEHOLDER: decide with the depot. */
 const MAJOR_FROM = 20;
-/** Findings made here end like this; rust marked by hand does not, and is left alone. */
-export const AUTO_RUST_ID = /-rust-\d+$/;
 
-/**
- * Turns every panel over the limit into one finding covering the whole panel.
- * It is new only when the entry scan proves the panel was under the limit then.
- * Runs again when the limit moves, keeping what a person changed on a finding.
- */
-export function applyRustLimit(unsized: InspectionRecord, entry: InspectionRecord | null, limitPct: number): InspectionRecord {
-  const insp = sizeDamage(unsized);
-  const captures = { ...insp.captures };
-  // Numbers run on across the sides, so each number is used once per container.
-  let marker = Math.max(0, ...Object.values(insp.captures).flatMap((c) => c.defects.map((d) => d.markerNumber)));
-  for (const capture of Object.values(insp.captures) as CameraCapture[]) {
-    const scan = capture.rustScan;
-    const size = sideSizeCm(insp.isoCode, capture.side);
-    if (!scan || !size || !hasPanels(capture.side)) continue;
-    const areaCm2 = round((size[0] * size[1]) / scan.panels.length);
-
-    const before = entry?.captures[capture.side]?.rustScan;
-    const made = capture.defects.filter((d) => AUTO_RUST_ID.test(d.id));
-    const kept = capture.defects.filter((d) => !AUTO_RUST_ID.test(d.id));
-    const panels = scan.panels.map((p) => ({ ...p, over: p.pct > limitPct }));
-
-    const found = panels.filter((p) => p.over && !p.dismissed).map((p): DefectItem => {
-      const was = before?.panels.find((b) => b.index === p.index)?.pct;
-      const small = was !== undefined && was <= limitPct && p.pct - was < MIN_INCREASE;
-      const isNewDamage = insp.stage !== 'At Entry' && was !== undefined && was <= limitPct && !small;
-      const old = made.find((d) => d.panelSection === p.index);
-      if (old) return { ...old, isNewDamage, areaCm2 };
-
-      const check =
-        insp.stage === 'At Entry' ? '' : was === undefined ? ' (check: no entry scan)' : small ? ` (check: ${was}% at entry)` : '';
-      const quad = panelQuad(scan.corners, p.box);
-      const xs = quad.map((q) => q[0]);
-      const ys = quad.map((q) => q[1]);
-      const bbox = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
-      return {
-        id: `${insp.id}-${capture.side.toLowerCase()}-rust-${p.index}`,
-        markerNumber: ++marker,
-        type: 'RUST',
-        label: `Rust ${p.pct}% of panel ${panelCode(capture.side, p.index)}${check}`,
-        severity: p.pct >= MAJOR_FROM ? 'MAJOR' : 'MODERATE',
-        side: capture.side,
-        panelSection: p.index,
-        areaCm2,
-        confidence: 1,
-        isNewDamage,
-        bbox,
-        hotspot: { cx: bbox.x + bbox.w / 2, cy: bbox.y + bbox.h / 2, r: Math.min(bbox.w, bbox.h) / 2, intensity: Math.min(0.95, 0.5 + p.pct / 100) },
-      };
-    });
-    captures[capture.side] = { ...capture, rustScan: { ...scan, thresholdPct: limitPct, panels }, defects: [...kept, ...found] };
-  }
-  const all = Object.values(captures).flatMap((c) => c.defects);
-  const riskLevel = all.some((d) => d.severity === 'MAJOR') ? 'HIGH' : all.length > 0 ? 'MEDIUM' : 'LOW';
-  return { ...insp, captures, riskLevel };
+function panelBounds(scan: RustScan, box: PanelBox): Rect {
+  const quad = panelQuad(scan.corners, box);
+  const xs = quad.map((q) => q[0]);
+  const ys = quad.map((q) => q[1]);
+  return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
 }
 
-/** Applies a new limit to every inspection with a rust scan; approved ones stay as approved. */
-export function applyRustLimitToAll(all: InspectionRecord[], limitPct: number): InspectionRecord[] {
-  return all.map((i) =>
-    i.status === 'Approved' || !Object.values(i.captures).some((c) => c.rustScan)
-      ? i
-      : applyRustLimit(i, i.stage === 'At Entry' ? null : findEntryScan(i, all), limitPct),
-  );
+/** Is this finding's box a whole panel? Findings from the database do not say so themselves. */
+export function coversPanel(d: DefectItem, scan: RustScan): boolean {
+  return scan.panels.some((p) => {
+    const b = panelBounds(scan, p.box);
+    // The database keeps a box inside the photo and to 4 decimals.
+    const [x, y] = [Math.max(0, b.x), Math.max(0, b.y)];
+    return Math.abs(x - d.bbox.x) < 0.1 && Math.abs(y - d.bbox.y) < 0.1 && Math.abs(Math.min(b.w, 100 - x) - d.bbox.w) < 0.1 && Math.abs(Math.min(b.h, 100 - y) - d.bbox.h) < 0.1;
+  });
+}
+
+/** "Rust 14.2% of panel L1", "Dent, minor, about 12 mm deep", or just type and severity. */
+export function findingLabel(d: DefectItem, scan?: RustScan): string {
+  const panel = d.rustPanel ? scan?.panels.find((p) => p.index === d.panelSection) : undefined;
+  if (panel) return `Rust ${panel.pct}% of panel ${panelCode(d.side, panel.index)}`;
+  const name = defectLabel(d.type, d.severity);
+  return d.type === 'DENT' && d.depthEstMm !== undefined && d.depthMm === undefined ? `${name}, about ${d.depthEstMm} mm deep` : name;
+}
+
+/** Turns every panel over the limit into one finding covering the whole panel; one a person dismissed stays away. */
+export function rustOnSide(capture: CameraCapture, isoCode: string, limitPct: number): CameraCapture {
+  const scan = capture.rustScan;
+  const size = sideSizeCm(isoCode, capture.side);
+  if (!scan || !size || !hasPanels(capture.side)) return capture;
+  const areaCm2 = round((size[0] * size[1]) / scan.panels.length);
+  const made = capture.defects.filter((d) => d.rustPanel);
+  const rustScan = { ...scan, thresholdPct: limitPct, panels: scan.panels.map((p) => ({ ...p, over: p.pct > limitPct })) };
+  const found = rustScan.panels.filter((p) => p.over && !p.dismissed).map((p): DefectItem => {
+    const old = made.find((d) => d.panelSection === p.index);
+    if (old) return old;
+    const bbox = panelBounds(scan, p.box);
+    const d: DefectItem = {
+      id: `${capture.side.toLowerCase()}-rust-${p.index}`,
+      markerNumber: 0,
+      type: 'RUST',
+      label: '',
+      severity: p.pct >= MAJOR_FROM ? 'MAJOR' : 'MODERATE',
+      side: capture.side,
+      panelSection: p.index,
+      rustPanel: true,
+      areaCm2,
+      confidence: 1,
+      isNewDamage: false,
+      bbox,
+      hotspot: { cx: bbox.x + bbox.w / 2, cy: bbox.y + bbox.h / 2, r: Math.min(bbox.w, bbox.h) / 2, intensity: Math.min(0.95, 0.5 + p.pct / 100) },
+    };
+    return { ...d, label: findingLabel(d, rustScan) };
+  });
+  return { ...capture, rustScan, defects: [...capture.defects.filter((d) => !d.rustPanel), ...found] };
+}
+
+/** Sizes every finding and adds the rust panels over the limit, right before a scan is saved. */
+export function finishScan(unsized: InspectionRecord, limitPct: number, limits: AreaLimits): InspectionRecord {
+  const insp = sizeDamage(unsized, limits);
+  return numberFindings({
+    ...insp,
+    captures: Object.fromEntries(
+      Object.entries(insp.captures).map(([side, c]) => [side, rustOnSide(c, insp.isoCode, limitPct)]),
+    ) as InspectionRecord['captures'],
+  });
 }
 
 export const RUST_LIMIT = { min: 1, max: 50, default: 10 };
@@ -334,12 +337,16 @@ export function savedRustLimit(): number {
   return v >= RUST_LIMIT.min && v <= RUST_LIMIT.max ? v : RUST_LIMIT.default;
 }
 
+/** The limit a scan was judged by, else the one new scans will use. */
+export const rustLimitOf = (insp: InspectionRecord) =>
+  SIDES.map((s) => insp.captures[s].rustScan?.thresholdPct).find((v) => v !== undefined) ?? savedRustLimit();
+
 export const saveRustLimit = (pct: number) => localStorage.setItem(LIMIT_KEY, String(pct));
 
 /** Marks a rust finding a person removed, so moving the limit does not bring it back. */
 export function dismissRust(capture: CameraCapture, defectId: string): RustScan | undefined {
   const finding = capture.defects.find((d) => d.id === defectId);
-  if (!capture.rustScan || !finding || !AUTO_RUST_ID.test(defectId)) return capture.rustScan;
+  if (!capture.rustScan || !finding?.rustPanel) return capture.rustScan;
   return {
     ...capture.rustScan,
     panels: capture.rustScan.panels.map((p) => (p.index === finding.panelSection ? { ...p, dismissed: true } : p)),

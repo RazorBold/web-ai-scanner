@@ -1,7 +1,7 @@
-import { DefectItem, DefectType, MeasureRules, SeverityLevel } from '@/types/cdd';
+import { AreaLimits, DefectItem, DefectType, MeasureRules, SeverityLevel } from '@/types/cdd';
 
 /**
- * Example price lists, to be replaced with the depot's own tariff in Sync & rates.
+ * Example price lists, to be replaced with the depot's own tariff in Repair rates.
  * Scratches are priced by length (and whether bare metal shows), dents by depth.
  */
 export const DEFAULT_MEASURE_RULES: MeasureRules = {
@@ -88,19 +88,48 @@ export function assessMeasured(d: Measurable, rules: MeasureRules): Assessment |
   return null;
 }
 
-/** Length of a box in cm: its longest side, or the diagonal when it is closer to square. */
-export function estimateLengthCm(box: { w: number; h: number }, frame: { width?: number; height?: number }) {
-  return lengthOfBox(...roughSizeCm(box, frame));
+/**
+ * Keparahan dari luas, sesuai dokumen Penjelasan Fitur. Dokumen itu hanya mengatur
+ * penyok dan karat; jenis lain null, jadi petugas yang menentukan.
+ */
+export function severityFromArea(type: DefectType, areaCm2: number, limits: AreaLimits): SeverityLevel | null {
+  if (type === 'RUST') return areaCm2 < limits.rustModerateCm2 ? 'SLIGHTLY' : areaCm2 <= limits.rustMajorCm2 ? 'MODERATE' : 'MAJOR';
+  if (takesDepth(type)) return areaCm2 < limits.dentModerateCm2 ? 'MINOR' : areaCm2 <= limits.dentMajorCm2 ? 'MODERATE' : 'MAJOR';
+  return null;
 }
 
-/** Rough width and height of a box in cm, when the container size cannot be used. */
-export function roughSizeCm(box: { w: number; h: number }, frame: { width?: number; height?: number }): [number, number] {
+/** Panjang luar kontainer dalam cm, dari huruf pertama kode ISO 6346. */
+const CONTAINER_LENGTH_CM: Record<string, number> = { '1': 299, '2': 606, '3': 912, '4': 1219, L: 1372, M: 1463 };
+
+export interface Frame {
+  width?: number;
+  height?: number;
+}
+
+/**
+ * Ukuran nyata yang terlihat di foto, dalam cm. Foto kamera biasa paling lebar 16:9, jadi foto yang
+ * lebih panjang dari 2:1 pasti foto satu sisi penuh, selebar kontainernya. Selain itu dianggap
+ * foto dekat selebar 3 meter. Tanpa kode ISO, dipakai ukuran yang paling umum, 40 kaki.
+ */
+export function sceneSizeCm(frame: Frame, isoCode: string) {
   const aspect = frame.width && frame.height ? frame.width / frame.height : 16 / 9;
-  const sceneW = aspect > 2.5 ? 1600 : 300;
-  return [(box.w / 100) * sceneW, ((box.h / 100) * sceneW) / aspect];
+  const width = aspect > 2 ? (CONTAINER_LENGTH_CM[isoCode.trim().charAt(0).toUpperCase()] ?? 1219) : 300;
+  return { width, height: width / aspect };
 }
 
-/** Same, for a box whose real width and height in cm are known. */
+/** Rough area of a box drawn on a photo, in cm². */
+export function estimateAreaCm2(box: { w: number; h: number }, frame: Frame, isoCode: string) {
+  const scene = sceneSizeCm(frame, isoCode);
+  return Math.round((box.w / 100) * scene.width * (box.h / 100) * scene.height * 10) / 10;
+}
+
+/** Rough width and height of a box in cm, when the real size of the container side cannot be used. */
+export function roughSizeCm(box: { w: number; h: number }, frame: Frame, isoCode: string): [number, number] {
+  const scene = sceneSizeCm(frame, isoCode);
+  return [(box.w / 100) * scene.width, (box.h / 100) * scene.height];
+}
+
+/** Length of a box in cm: its longest side, or the diagonal when it is closer to square. */
 export function lengthOfBox(w: number, h: number) {
   const long = Math.max(w, h);
   const short = Math.min(w, h);

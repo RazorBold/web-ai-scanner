@@ -3,7 +3,8 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff, Loader2, Lock, User } from 'lucide-react';
-import { DEMO_ACCOUNT, signIn, useSession } from '@/lib/auth';
+import { TelkomLogo, ThemeToggle } from '@/components/Theme';
+import { signIn, useSession } from '@/lib/auth';
 
 const input =
   'w-full h-11 pl-10 pr-3 rounded-lg bg-paper border border-line-strong text-[15px] text-ink placeholder:text-ink-3 focus:outline-none focus:border-harbor focus:ring-4 focus:ring-harbor-100 transition-shadow';
@@ -24,7 +25,7 @@ export default function LoginPage() {
     if (session) router.replace('/');
   }, [session, router]);
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     if (!username.trim() || !password) {
@@ -32,33 +33,32 @@ export default function LoginPage() {
       return;
     }
     setBusy(true);
-    // A short beat so the button visibly responds; there is no network call yet.
-    window.setTimeout(() => {
-      const ok = signIn(username, password, remember);
-      setBusy(false);
-      if (!ok) setError('That username and password do not match. Check them and try again.');
-    }, 450);
+    const result = await signIn(username, password, remember);
+    setBusy(false);
+    if (result === 'invalid') setError('That username and password do not match. Check them and try again.');
+    else if (result === 'wait') setError('Too many failed attempts for this account. Wait five minutes, then try again.');
+    if (result === 'error') setError('Sign-in is unavailable right now. Try again in a moment.');
   };
 
   return (
-    <main className="relative min-h-screen overflow-hidden bg-[#e9f1fa]">
+    <main className="relative min-h-screen overflow-hidden bg-yard">
       {/* The gate portal photo; the open sky on its left holds the form. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src="/brand/login-gate.jpg"
         alt=""
-        className="absolute inset-0 w-full h-full object-cover object-[68%_center]"
+        className="absolute inset-0 w-full h-full object-cover object-[68%_center] login-photo"
       />
-      <div className="absolute inset-0 bg-[#e9f1fa]/80 lg:bg-transparent lg:bg-[linear-gradient(90deg,#eaf2fb_0%,rgba(234,242,251,0.92)_30%,rgba(234,242,251,0.35)_48%,rgba(234,242,251,0)_62%)]" />
+      <div className="absolute inset-0 bg-yard/80 lg:bg-transparent lg:bg-linear-to-r lg:from-yard lg:from-25% lg:via-yard/50 lg:via-48% lg:to-transparent lg:to-65%" />
 
       <div className="relative min-h-screen flex flex-col px-6 sm:px-12 lg:px-20 py-8">
-        <header>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/brand/telkom-indonesia.png" alt="Telkom Indonesia" width={136} height={74} className="h-[74px] w-auto" />
+        <header className="flex items-start justify-between">
+          <TelkomLogo className="h-[74px]" />
+          <ThemeToggle />
         </header>
 
         <div className="flex-1 flex items-center py-10">
-          <section className="login-rise w-full max-w-[420px] rounded-2xl bg-paper/95 backdrop-blur border border-white p-8 shadow-[0_30px_70px_-30px_rgba(14,34,64,0.45)]">
+          <section className="panel w-full max-w-[420px] p-8 shadow-2xl shadow-black/30">
             <div className="leading-tight">
               <h1 className="font-display text-[2rem] font-bold text-ink">Web AI Scanner</h1>
               <p className="text-sm text-ink-3">Container damage detection</p>
@@ -131,26 +131,13 @@ export default function LoginPage() {
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full h-11 rounded-lg bg-harbor text-white text-[15px] font-semibold hover:bg-harbor-700 disabled:opacity-70 transition-colors inline-flex items-center justify-center gap-2"
+                className="w-full h-11 rounded-lg btn-primary text-[15px] font-semibold disabled:opacity-70 inline-flex items-center justify-center gap-2"
               >
                 {busy && <Loader2 className="w-4 h-4 animate-spin" />}
                 {busy ? 'Signing in' : 'Sign in'}
               </button>
             </form>
 
-            <div className="mt-6 pt-5 border-t border-line flex items-center justify-between gap-3 text-sm">
-              <div className="text-ink-3">
-                Demo account
-                <div className="text-ink font-medium">{DEMO_ACCOUNT.username} / {DEMO_ACCOUNT.password}</div>
-              </div>
-              <button
-                type="button"
-                onClick={() => { setUsername(DEMO_ACCOUNT.username); setPassword(DEMO_ACCOUNT.password); setError(''); }}
-                className="px-3 h-8 rounded-md border border-line-strong text-ink font-medium hover:border-harbor hover:text-harbor transition-colors"
-              >
-                Fill in
-              </button>
-            </div>
           </section>
         </div>
 

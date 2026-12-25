@@ -2,6 +2,7 @@
 
 import React, {
 	createContext,
+	useCallback,
 	useContext,
 	useEffect,
 	useMemo,
@@ -11,57 +12,80 @@ import React, {
 import {
 	AlertEvent,
 	CameraCapture,
-	CameraStream,
 	ContainerSide,
-	CurrencyCode,
 	DefectItem,
-	DefectType,
-	DeploymentMode,
 	InspectionRecord,
-	InspectionStage,
-	CaptureSource,
-	RiskLevel,
-	IntegrationEndpoint,
-	MeasureRules,
 	RateCard,
 	ReviewStatus,
 	RustScan,
 	ViewMode,
 } from "@/types/cdd";
-import {
-	INITIAL_ALERTS,
-	INITIAL_INSPECTIONS,
-	INITIAL_INTEGRATIONS,
-	INITIAL_STREAMS,
-} from "@/lib/mock-data";
 import { calculateDefectCost, DEFAULT_RATE_CARD, mapIsoCodeMeta } from "@/lib/iso6346";
+import { SIDES, allDefects, reviewOf } from "@/lib/damage-review";
+import { boxSizeCm, coversPanel, dismissRust, panelOf, rustOnSide } from "@/lib/rust";
 import {
-	EMPTY_CHECK,
 	editRust,
-	restoreCheck,
-	saveCheck,
-	savedCheck,
+	localPart,
+	readLocal,
+	withLocal,
+	writeLocal,
 	type FinalCheck,
+	type LocalData,
 } from "@/lib/final-check";
-import { estimateAreaCm2, findEntryScan } from "@/lib/damage-review"; // ✅ FIX: dipakai untuk fallback area
+import { useSession } from "@/lib/auth";
+import { BACKGROUND, SessionEnded, fetchUpdates } from "@/lib/messages";
 import {
-	applyRustLimit,
-	applyRustLimitToAll,
-	dismissRust,
-	savedRustLimit,
-	saveRustLimit,
-	sizeDamage,
-	numberFindings,
-} from "@/lib/rust";
-import { depthFromLabel } from "@/lib/dent";
-import { supabase } from "@/lib/supabase";
+	EMPTY_INSPECTION,
+	SaveError,
+	fetchInspections,
+	removeDefect,
+	saveDefect,
+	saveInspection,
+	saveMarker,
+	saveNumber,
+	saveStatus,
+} from "@/lib/inspections";
+import { fetchRates, type RateVersion, type Rates } from "@/lib/rates";
+import { buildAlerts, fetchReadAlerts, saveReadAlerts } from "@/lib/alerts";
+import { CameraProblem, CameraStatus, NoCctvAccess, cameraProblems, fetchCameras } from "@/lib/cameras";
+import { withComparison } from "@/lib/pairing";
 
 /* ================================================================== */
 /* 1. Interface                                                        */
 /* ================================================================== */
 
+/** Keadaan pemuatan riwayat dari database. */
+export type LoadState = "loading" | "ready" | "error" | "ended";
+
+/** Pemberitahuan singkat yang muncul saat ada sesuatu yang baru. */
+export interface Notice {
+	id: string;
+	title: string;
+	detail: string;
+	href: string;
+	/** Scan yang dibuka saat diklik. */
+	scanId?: string;
+}
+
+/** Jeda antar pengecekan kamera. */
+const CAMERA_MS = 5000;
+
+/** Jeda antar pengecekan data baru. */
+const REFRESH_MS = 3000;
+
 interface ScannerContextValue {
 	inspections: InspectionRecord[];
+	loadState: LoadState;
+	notices: Notice[];
+	dismissNotice: (id: string) => void;
+	unreadMessages: number;
+	/** Berganti setiap ada pesan baru atau pesan dibaca. */
+	messagesVersion: string;
+	/** Masih ada perubahan yang sedang dikirim ke database. */
+	saving: boolean;
+	/** Perubahan terakhir yang gagal disimpan; layar sudah kembali ke isi database. */
+	saveError: string;
+	clearSaveError: () => void;
 	activeInspection: InspectionRecord;
 	activeInspectionId: string;
 	setActiveInspectionId: (id: string) => void;
@@ -69,27 +93,23 @@ interface ScannerContextValue {
 	setActiveSide: (side: ContainerSide) => void;
 	activeViewMode: ViewMode;
 	setActiveViewMode: (mode: ViewMode) => void;
+	/** Null selama belum diketahui, atau kalau akun ini tidak boleh menonton CCTV. */
+	cameras: CameraStatus | null;
+	cameraAlerts: CameraProblem[];
 	alerts: AlertEvent[];
 	unreadAlertsCount: number;
 	markAlertRead: (id: string) => void;
 	markAllAlertsRead: () => void;
-	streams: CameraStream[];
-	updateStreamFilter: (
-		streamId: string,
-		envFilter: CameraStream["envFilter"],
-	) => void;
-	toggleStreamCalibration: (streamId: string) => void;
+	/** Null selama belum dimuat. */
+	rates: Rates | null;
+	setRates: (rates: Rates) => void;
+	/** Tarif yang berlaku sekarang, untuk scan baru. */
 	rateCard: RateCard;
-	setCurrency: (currency: CurrencyCode) => void;
-	updateRatePerCm2: (type: DefectType, rateIdr: number) => void;
-	updateMeasureRules: (rules: MeasureRules) => void;
-	updateRustLimit: (pct: number) => void;
-	deploymentMode: DeploymentMode;
-	setDeploymentMode: (mode: DeploymentMode) => void;
-	integrations: IntegrationEndpoint[];
-	toggleIntegration: (id: string) => void;
-	triggerIntegrationTest: (id: string) => void;
-	updateInspectionStatus: (id: string, status: ReviewStatus) => void;
+	/** Tarif yang berlaku saat scan itu disimpan. */
+	rateVersionOf: (scan: InspectionRecord | undefined) => RateVersion | undefined;
+	rateCardOf: (scan: InspectionRecord | undefined) => RateCard;
+	/** False kalau dibatalkan atau tidak ada yang berubah. */
+	updateInspectionStatus: (id: string, status: ReviewStatus) => boolean;
 	updateInspectionOcr: (
 		id: string,
 		containerId: string,
@@ -105,24 +125,27 @@ interface ScannerContextValue {
 		inspectionId: string,
 		side: ContainerSide,
 		defect: DefectItem,
-	) => void;
+	) => Promise<string | null>;
 	updateDefect: (
 		inspectionId: string,
 		side: ContainerSide,
 		defectId: string,
 		patch: Partial<DefectItem>,
 	) => void;
-	addInspection: (inspection: InspectionRecord, alert?: AlertEvent) => void;
-	retrySyncInspection: (id: string) => void;
+	addInspection: (inspection: InspectionRecord) => Promise<void>;
 	checkOf: (id: string) => FinalCheck;
 	updateCheck: (id: string, change: (c: FinalCheck) => FinalCheck) => void;
+	/** Browser kehabisan tempat, jadi kemajuan final check tidak tersimpan. */
 	checkSaveFailed: boolean;
+	/** Mengembalikan scan dan pemeriksaannya ke keadaan sebelumnya (undo). */
 	restoreInspection: (item: InspectionRecord, check: FinalCheck) => void;
 	correctRust: (
 		id: string,
 		side: ContainerSide,
 		edits: NonNullable<RustScan["edits"]>,
 	) => void;
+	/** Menghapus temuan yang ditolak dari database. Setelah ini undo tidak bisa mengembalikannya. */
+	flushRemoved: (id: string) => void;
 	getInspectionTotals: (inspection: InspectionRecord) => {
 		totalAreaCm2: number;
 		totalCost: number;
@@ -142,481 +165,57 @@ interface ScannerContextValue {
 const ScannerContext = createContext<ScannerContextValue | null>(null);
 
 /* ================================================================== */
-/* 2. Type definitions untuk Supabase rows                             */
+/* 2. Helper                                                           */
 /* ================================================================== */
 
-type DefectRow = {
-	id: string;
-	capture_id: string | null;
-	inspection_id: string;
-	side: string;
-	marker_number: number | null;
-	type: string;
-	label: string | null;
-	severity: string | null;
-	panel_section: number | null;
-	area_cm2: number | null;
-	length_cm: number | null; // ✅ FIX: kolom baru
-	depth_mm: number | null; // ✅ FIX: kolom baru
-	to_metal: boolean | null; // ✅ FIX: kolom baru
-	confidence: number | null;
-	is_new_damage: boolean | null;
-	bbox_x: number | null;
-	bbox_y: number | null;
-	bbox_w: number | null;
-	bbox_h: number | null;
-	hotspot_cx: number | null;
-	hotspot_cy: number | null;
-	hotspot_r: number | null;
-	hotspot_intensity: number | null;
-	created_at: string;
-};
-
-type CaptureRow = {
-	id: string;
-	inspection_id: string;
-	side: string;
-	camera_id: string | null;
-	timestamp: string | null;
-	image_url?: string | null; // dimuat terpisah, lihat loadCaptureImages
-	width: number | null;
-	height: number | null;
-	created_at: string;
-	ocr_bbox?: { x: number; y: number; w: number; h: number } | null;
-	iso_bbox?: { x: number; y: number; w: number; h: number } | null;
-	defects?: DefectRow[];
-};
-
-type InspectionRow = {
-	id: string;
-	report_number: string;
-	container_id: string;
-	iso_code: string | null;
-	capacity: string | null;
-	container_type: string | null;
-	trailer_plate: string | null;
-	stage: string;
-	source: string;
-	gate_name: string | null;
-	hazmat_status: string | null;
-	seal_status: string | null;
-	risk_level: string;
-	status: string;
-	captured_by: string | null;
-	contact: string | null;
-	manager: string | null;
-	carrier_type: string | null;
-	entry_date: string | null;
-	survey_date: string | null;
-	ocr_confidence: number | null;
-	sync_status: string | null;
-	pms_synced: boolean | null;
-	wms_synced: boolean | null;
-	created_at: string;
-	updated_at: string;
-	captures?: CaptureRow[];
-};
-
-/* ================================================================== */
-/* 3. Helper: map DB row ↔ domain model                                */
-/* ================================================================== */
-
-/**
- * ✅ FIX — Sumber kebenaran tunggal untuk area defect.
- * Kalau areaCm2 kosong/0 tapi bbox ada, hitung ulang dari bbox + dimensi
- * capture. Ini menyelamatkan data lama yang tersimpan dengan area_cm2 NULL.
- */
+/** Luas kerusakan. Kalau kosong, dihitung dari kotak dan ukuran foto. */
 function resolveAreaCm2(
 	d: {
 		areaCm2?: number | null;
 		bbox?: { x: number; y: number; w: number; h: number } | null;
 	},
-	capture?: { width?: number; height?: number } | null,
+	capture: CameraCapture,
+	isoCode: string,
 ): number {
 	if (d.areaCm2 && d.areaCm2 > 0) return d.areaCm2;
 	if (d.bbox && d.bbox.w > 0 && d.bbox.h > 0) {
-		const cap = (capture ?? {}) as CameraCapture;
-		if (!cap.width || !cap.height) return 0;
-		return estimateAreaCm2(d.bbox, cap);
+		if (!capture.width || !capture.height) return 0;
+		return boxSizeCm(d.bbox, capture, isoCode).areaCm2;
 	}
 	return 0;
 }
 
-/** Konversi row Supabase (snake_case) ke InspectionRecord (camelCase). */
-function rowToInspection(row: InspectionRow): InspectionRecord {
-	const capturesArray = row.captures ?? [];
-	const captures = capturesArray.reduce(
-		(acc: Record<string, unknown>, cap: CaptureRow) => {
-			acc[cap.side] = {
-				side: cap.side,
-				cameraId: cap.camera_id ?? "",
-				timestamp: cap.timestamp ?? "",
-				imageUrl: cap.image_url ?? "",
-				width: cap.width ?? 0,
-				height: cap.height ?? 0,
-				ocrBbox: cap.ocr_bbox ?? undefined,
-				isoBbox: cap.iso_bbox ?? undefined,
-				defects: (cap.defects ?? []).map((d: DefectRow) => {
-					const bbox = {
-						x: d.bbox_x ?? 0,
-						y: d.bbox_y ?? 0,
-						w: d.bbox_w ?? 0,
-						h: d.bbox_h ?? 0,
-					};
-					return {
-						id: d.id,
-						markerNumber: d.marker_number ?? 0,
-						type: d.type as DefectType,
-						label: d.label ?? "",
-						severity: (d.severity ?? "MINOR") as DefectItem["severity"],
-						side: cap.side as ContainerSide,
-						panelSection: d.panel_section ?? 0,
-						// ✅ FIX: fallback hitung dari bbox kalau area_cm2 NULL/0
-						areaCm2: resolveAreaCm2(
-							{ areaCm2: d.area_cm2, bbox },
-							{ width: cap.width ?? 0, height: cap.height ?? 0 },
-						),
-						// ✅ FIX: jangan buang pengukuran manual
-						lengthCm: d.length_cm ?? undefined,
-						depthMm: d.depth_mm ?? undefined,
-						depthEstMm: depthFromLabel(d.label),
-						toMetal: d.to_metal ?? undefined,
-						confidence: d.confidence ?? 0,
-						isNewDamage: d.is_new_damage ?? true,
-						bbox,
-						hotspot: {
-							cx: d.hotspot_cx ?? 0,
-							cy: d.hotspot_cy ?? 0,
-							r: d.hotspot_r ?? 0,
-							intensity: d.hotspot_intensity ?? 0,
-						},
-					} satisfies DefectItem;
-				}),
-			};
-			return acc;
-		},
-		{} as Record<string, unknown>,
-	);
+/** Bagian temuan yang dikembalikan oleh undo. */
+const UNDO_KEYS = [
+	"type", "severity", "label", "areaCm2", "areaMeasured", "lengthCm",
+	"depthMm", "depthEstMm", "depthRelief", "toMetal", "age", "review",
+] as const;
 
-	for (const s of ["LEFT", "RIGHT", "TOP", "REAR"]) {
-		if (!captures[s]) {
-			captures[s] = {
-				side: s,
-				cameraId: "",
-				timestamp: "",
-				imageUrl: "",
-				width: 0,
-				height: 0,
-				defects: [],
-			};
-		}
-	}
-
-	// Luas dan panel dihitung ulang dari ukuran kontainer; data lama memakai tebakan 16 m.
-	return sizeDamage({
-		id: row.id,
-		reportNumber: row.report_number,
-		containerId: row.container_id,
-		isoCode: row.iso_code ?? "",
-		capacity: row.capacity ?? "",
-		containerType: row.container_type ?? "",
-		trailerPlate: row.trailer_plate ?? "",
-		stage: row.stage as InspectionStage,
-		source: row.source as CaptureSource,
-		gateName: row.gate_name ?? "",
-		hazmatStatus: (row.hazmat_status ??
-			"N/A") as InspectionRecord["hazmatStatus"],
-		sealStatus: (row.seal_status ?? "Intact") as InspectionRecord["sealStatus"],
-		riskLevel: row.risk_level as RiskLevel,
-		status: row.status as ReviewStatus,
-		capturedBy: row.captured_by ?? "",
-		contact: row.contact ?? "",
-		manager: row.manager ?? "",
-		carrierType: row.carrier_type ?? "",
-		entryDate: row.entry_date ?? "",
-		surveyDate: row.survey_date ?? "",
-		ocrConfidence: row.ocr_confidence ?? 0,
-		syncStatus: (row.sync_status ??
-			"Pending") as InspectionRecord["syncStatus"],
-		pmsSynced: row.pms_synced ?? false,
-		wmsSynced: row.wms_synced ?? true,
-		captures: captures as InspectionRecord["captures"],
-	});
-}
-
-/** Konversi InspectionRecord ke row Supabase (snake_case). */
-function inspectionToRow(insp: InspectionRecord) {
-	return {
-		id: insp.id,
-		report_number: insp.reportNumber,
-		container_id: insp.containerId,
-		iso_code: insp.isoCode,
-		capacity: insp.capacity,
-		container_type: insp.containerType,
-		trailer_plate: insp.trailerPlate,
-		stage: insp.stage,
-		source: insp.source,
-		gate_name: insp.gateName,
-		hazmat_status: insp.hazmatStatus,
-		seal_status: insp.sealStatus,
-		risk_level: insp.riskLevel,
-		status: insp.status,
-		captured_by: insp.capturedBy,
-		contact: insp.contact,
-		manager: insp.manager,
-		carrier_type: insp.carrierType,
-		entry_date: insp.entryDate,
-		survey_date: insp.surveyDate,
-		ocr_confidence: insp.ocrConfidence,
-		sync_status: insp.syncStatus,
-		pms_synced: insp.pmsSynced,
-		wms_synced: insp.wmsSynced,
-	};
-}
-
-/**
- * Simpan satu inspection + captures + defects ke Supabase.
- * Menggunakan upsert agar idempotent (aman dipanggil berulang).
- */
-async function persistInspectionToSupabase(insp: InspectionRecord) {
-	try {
-		// 1. Upsert inspection
-		const { error: inspError } = await supabase
-			.from("inspections")
-			.upsert(inspectionToRow(insp), { onConflict: "id" });
-
-		if (inspError) {
-			console.error("[Supabase] Failed to upsert inspection:", inspError);
-			return;
-		}
-
-		// 2. Upsert captures (4 sisi)
-		for (const [side, capture] of Object.entries(insp.captures)) {
-			const captureRow = {
-				inspection_id: insp.id,
-				side,
-				camera_id: capture.cameraId,
-				timestamp: capture.timestamp,
-				width: capture.width,
-				height: capture.height,
-			};
-
-			// imageUrl kosong bisa berarti foto belum selesai dimuat, jadi jangan
-			// timpa image_url yang sudah tersimpan di database.
-			const { data: savedCapture, error: capError } = capture.imageUrl
-				? await supabase
-						.from("captures")
-						.upsert(
-							{ ...captureRow, image_url: capture.imageUrl },
-							{ onConflict: "inspection_id,side" },
-						)
-						.select("id")
-						.maybeSingle()
-				: await supabase
-						.from("captures")
-						.update(captureRow)
-						.eq("inspection_id", insp.id)
-						.eq("side", side)
-						.select("id")
-						.maybeSingle();
-
-			if (capError) {
-				console.error(`[Supabase] Failed to upsert capture ${side}:`, capError);
-				continue;
-			}
-			const captureId = (savedCapture?.id as string | undefined) ?? null;
-
-			// Terpisah, supaya foto dan temuan tetap tersimpan walau kolom rust_scan belum ada.
-			if (captureId && capture.imageUrl) {
-				const { error: rustError } = await supabase
-					.from("captures")
-					.update({ rust_scan: capture.rustScan ?? null })
-					.eq("id", captureId);
-				if (rustError) {
-					console.warn(
-						`[Supabase] Rust result for ${side} not saved (is column captures.rust_scan missing?):`,
-						rustError.message,
-					);
-				}
-			}
-
-			// 3. Upsert defects untuk capture ini
-			if (capture.defects.length > 0) {
-				const defectRows = capture.defects.map((d) => ({
-					id: d.id,
-					capture_id: captureId,
-					inspection_id: insp.id,
-					side,
-					marker_number: d.markerNumber,
-					type: d.type,
-					label: d.label,
-					severity: d.severity,
-					panel_section: d.panelSection,
-					// ✅ FIX: simpan area hasil resolve (bukan 0 mentah)
-					area_cm2: resolveAreaCm2(d, capture) || d.areaCm2 || null,
-					// ✅ FIX: simpan pengukuran manual
-					length_cm: d.lengthCm ?? null,
-					depth_mm: d.depthMm ?? null,
-					to_metal: d.toMetal ?? null,
-					confidence: d.confidence,
-					is_new_damage: d.isNewDamage,
-					bbox_x: d.bbox.x,
-					bbox_y: d.bbox.y,
-					bbox_w: d.bbox.w,
-					bbox_h: d.bbox.h,
-					hotspot_cx: d.hotspot.cx,
-					hotspot_cy: d.hotspot.cy,
-					hotspot_r: d.hotspot.r,
-					hotspot_intensity: d.hotspot.intensity,
-				}));
-
-				const { error: defError } = await supabase
-					.from("defects")
-					.upsert(defectRows, { onConflict: "id" });
-
-				if (defError) {
-					console.error(
-						`[Supabase] Failed to upsert defects for ${side}:`,
-						defError,
-					);
-					continue;
-				}
-			}
-
-			// 4. Lepas temuan scan lama dari capture ini (barisnya tidak dihapus),
-			// supaya scan ulang tidak menampilkan temuan lama dan baru sekaligus.
-			if (captureId) {
-				let stale = supabase
-					.from("defects")
-					.update({ capture_id: null })
-					.eq("capture_id", captureId);
-				if (capture.defects.length > 0) {
-					const ids = capture.defects.map((d) => `"${d.id}"`).join(",");
-					stale = stale.not("id", "in", `(${ids})`);
-				}
-				const { error: staleError } = await stale;
-				if (staleError) {
-					console.error(
-						`[Supabase] Failed to unlink old defects for ${side}:`,
-						staleError,
-					);
-				}
-			}
-		}
-	} catch (err) {
-		console.error("[Supabase] Unexpected error persisting inspection:", err);
-	}
+/** Umur kerusakan yang sedang ditampilkan, kalau memang sudah dibandingkan. */
+function suggestedAge(d: DefectItem): Pick<DefectItem, "age"> {
+	return d.ageUnknown ? {} : { age: d.isNewDamage ? "NEW" : "EXISTING" };
 }
 
 /* ================================================================== */
-/* 4. Provider                                                         */
+/* 3. Provider                                                         */
 /* ================================================================== */
 
 export function ScannerProvider({ children }: { children: React.ReactNode }) {
-	// --- Inspections: load dari Supabase saat mount ---
-	const [inspections, setInspections] = useState<InspectionRecord[]>([]);
+	// --- Inspections: dimuat dari PostgreSQL setelah login ---
+	const session = useSession();
+	const username = session?.username;
+	const name = session?.name;
+	const [scans, setInspections] = useState<InspectionRecord[]>([]);
+	// Dihitung ulang tiap ada perubahan, supaya koreksi nomor juga mengubah pasangannya
+	// localVersion berganti setiap data di komputer ini berubah
+	const [localVersion, setLocalVersion] = useState(0);
+	const inspections = useMemo(
+		() => (localVersion >= 0 ? withComparison(scans.map(withLocal)) : []),
+		[scans, localVersion],
+	);
+	const [loadState, setLoadState] = useState<LoadState>("loading");
 
-	useEffect(() => {
-		let cancelled = false;
-
-		// Foto tersimpan sebagai base64 (sampai ~1,7 MB per baris). Muat satu per
-		// satu agar tidak kena statement timeout Supabase.
-		async function loadCaptureImages(rows: InspectionRow[]) {
-			let columns = "image_url, rust_scan";
-			const fetchCapture = (id: string) =>
-				supabase
-					.from("captures")
-					.select(columns)
-					.eq("id", id)
-					.maybeSingle<{ image_url: string | null; rust_scan?: RustScan | null }>();
-
-			for (const cap of rows.flatMap((row) => row.captures ?? [])) {
-				if (cancelled) return;
-				let { data, error } = await fetchCapture(cap.id);
-				if (error?.code === "42703") {
-					// Kolom rust_scan belum dibuat di database.
-					columns = "image_url";
-					({ data, error } = await fetchCapture(cap.id));
-				}
-
-				if (error) {
-					console.error(
-						`[Supabase] Failed to load photo ${cap.inspection_id}/${cap.side}:`,
-						error,
-					);
-					continue;
-				}
-				const imageUrl = data?.image_url;
-				const rustScan = data?.rust_scan ?? undefined;
-				if (cancelled || !imageUrl) continue;
-
-				const side = cap.side as ContainerSide;
-				setInspections((prev) =>
-					prev.map((item) =>
-						// Jangan timpa foto baru hasil scan ulang.
-						item.id !== cap.inspection_id || item.captures[side].imageUrl
-							? item
-							: {
-									...item,
-									captures: {
-										...item.captures,
-										[side]: {
-											...item.captures[side],
-											imageUrl,
-											rustScan: item.captures[side].rustScan ?? rustScan,
-										},
-									},
-								},
-					),
-				);
-			}
-		}
-
-		async function load() {
-			try {
-				const { data, error } = await supabase
-					.from("inspections")
-					.select(
-						`
-            *,
-            captures!inspection_id (
-              id, inspection_id, side, camera_id, timestamp, width, height, created_at,
-              defects!capture_id (*)
-            )
-          `,
-					)
-					.order("created_at", { ascending: false });
-
-				if (error) {
-					console.error("[Supabase] Failed to load inspections:", error);
-					if (!cancelled) setInspections(INITIAL_INSPECTIONS);
-					return;
-				}
-
-				if (cancelled) return;
-
-				if (data && data.length > 0) {
-					const rows = data as InspectionRow[];
-					// Koreksi dan persetujuan operator disimpan di komputer ini.
-					setInspections(rows.map((row) => restoreCheck(rowToInspection(row))));
-					await loadCaptureImages(rows);
-					// Setelah semua foto dimuat, karena scan keluar dibandingkan dengan scan masuk.
-					if (!cancelled)
-						setInspections((prev) => applyRustLimitToAll(prev, savedRustLimit()));
-				} else {
-					setInspections(INITIAL_INSPECTIONS);
-				}
-			} catch (err) {
-				console.error("[Supabase] Unexpected error loading inspections:", err);
-				if (!cancelled) setInspections(INITIAL_INSPECTIONS);
-			}
-		}
-
-		load();
-		return () => {
-			cancelled = true;
-		};
-	}, []);
+	const [rates, setRates] = useState<Rates | null>(null);
 
 	// --- Active inspection ID: localStorage (kecil, cepat) ---
 	const [activeInspectionId, setActiveInspectionId] = useState<string>(() => {
@@ -624,165 +223,410 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 			const saved = localStorage.getItem("activeInspectionId");
 			if (saved) return saved;
 		}
-		return INITIAL_INSPECTIONS[0].id;
+		return "";
 	});
 
 	useEffect(() => {
 		localStorage.setItem("activeInspectionId", activeInspectionId);
 	}, [activeInspectionId]);
 
-	// --- Alerts: localStorage (kecil, sering berubah) ---
-	const [alerts, setAlerts] = useState<AlertEvent[]>(() => {
-		if (typeof window !== "undefined") {
-			const saved = localStorage.getItem("alerts");
-			if (saved) {
-				try {
-					return JSON.parse(saved);
-				} catch (e) {
-					console.error("Failed to parse alerts from localStorage", e);
+	// --- Pembaruan otomatis ---
+	const [notices, setNotices] = useState<Notice[]>([]);
+	const [unreadMessages, setUnreadMessages] = useState(0);
+	const [messagesVersion, setMessagesVersion] = useState("");
+	/** Null selama belum dimuat, supaya alert lama tidak sempat tampil sebagai baru. */
+	const [readAlerts, setReadAlerts] = useState<Set<string> | null>(null);
+	const dismissNotice = useCallback(
+		(id: string) => setNotices((prev) => prev.filter((n) => n.id !== id)),
+		[],
+	);
+
+	// Dipakai supaya data dari server tidak menimpa perubahan yang sedang dibuat di layar
+	const [pending, setPending] = useState(0);
+	const unsaved = useRef(0);
+	const edits = useRef(0);
+	const track = (change: number) => {
+		unsaved.current += change;
+		setPending(unsaved.current);
+	};
+
+	useEffect(() => {
+		if (!username) return;
+		let stopped = false;
+		let running = false;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		let scansVersion: string | null = null;
+		let readCount: number | null = null;
+		let ratesVersion: string | null | undefined;
+		let latestMessage: string | null | undefined;
+		let known: Map<string, ReviewStatus> | null = null;
+
+		const notify = (notice: Notice) =>
+			setNotices((prev) =>
+				[...prev.filter((n) => n.id !== notice.id), notice].slice(-3),
+			);
+
+		const announceScans = (data: InspectionRecord[]) => {
+			for (const scan of known ? data : []) {
+				const before = known?.get(scan.id);
+				const open = { href: "/", scanId: scan.id };
+				if (before === undefined) {
+					if (scan.capturedBy === name) continue;
+					const count = allDefects(scan).length;
+					notify({
+						id: scan.id,
+						title: `New scan ${scan.containerId}`,
+						detail: `${scan.stage}, ${count} ${count === 1 ? "finding" : "findings"}, by ${scan.capturedBy}`,
+						...open,
+					});
+				} else if (
+					before !== scan.status &&
+					scan.capturedBy === name &&
+					scan.reviewedBy !== name
+				) {
+					notify({
+						id: scan.id,
+						title: `${scan.containerId} was ${scan.status.toLowerCase()}`,
+						detail: `By ${scan.reviewedBy}`,
+						...open,
+					});
 				}
 			}
-		}
-		return INITIAL_ALERTS;
-	});
+			known = new Map(data.map((scan) => [scan.id, scan.status]));
+		};
 
+		const refresh = async () => {
+			if (running || stopped) return;
+			running = true;
+			clearTimeout(timer);
+			try {
+				const now = await fetchUpdates();
+				if (stopped) return;
+				setUnreadMessages(now.unread);
+				setMessagesVersion(now.messages);
+				const latest = now.latest;
+				if (latest && latestMessage !== undefined && latest.id !== latestMessage) {
+					notify({
+						id: `message-${latest.id}`,
+						title: `Message from ${latest.sender_name}`,
+						detail: latest.body,
+						href: `/messages?to=${latest.sender_id}`,
+					});
+				}
+				latestMessage = latest?.id ?? latestMessage ?? null;
+
+				if (now.read_alerts !== readCount) {
+					const read = await fetchReadAlerts();
+					if (stopped) return;
+					readCount = now.read_alerts;
+					setReadAlerts(read);
+				}
+
+				// Tarif lebih dulu, supaya scan tidak sempat tampil dengan harga yang salah
+				if (now.rates !== ratesVersion) {
+					const next = await fetchRates();
+					if (stopped) return;
+					ratesVersion = now.rates;
+					setRates(next);
+				}
+
+				if (now.scans !== scansVersion && unsaved.current === 0) {
+					const editsBefore = edits.current;
+					const data = await fetchInspections(BACKGROUND);
+					if (stopped) return;
+					// Ada yang diubah selagi memuat: buang hasil ini, coba lagi di putaran berikutnya
+					if (unsaved.current === 0 && edits.current === editsBefore) {
+						scansVersion = now.scans;
+						announceScans(data);
+						setInspections(data);
+						// Scan yang sedang dibuka tetap terbuka walaupun ada scan yang lebih baru
+						setActiveInspectionId((id) =>
+							data.some((scan) => scan.id === id) ? id : (data[0]?.id ?? ""),
+						);
+					}
+				}
+				setLoadState("ready");
+			} catch (err) {
+				if (stopped) return;
+				if (err instanceof SessionEnded) {
+					stopped = true;
+					setLoadState("ended");
+					return;
+				}
+				console.error("Gagal memperbarui data:", err);
+				setLoadState("error");
+			} finally {
+				running = false;
+				if (!stopped) timer = setTimeout(refresh, REFRESH_MS);
+			}
+		};
+
+		// Tab yang lama tertutup langsung diperbarui begitu dibuka lagi
+		const onVisible = () => !document.hidden && void refresh();
+		document.addEventListener("visibilitychange", onVisible);
+		void refresh();
+		return () => {
+			stopped = true;
+			clearTimeout(timer);
+			document.removeEventListener("visibilitychange", onVisible);
+			setInspections([]);
+			setNotices([]);
+			setUnreadMessages(0);
+			setMessagesVersion("");
+			setReadAlerts(null);
+			setRates(null);
+			setLoadState("loading");
+		};
+	}, [username, name]);
+
+	// --- Kamera: diperiksa di semua halaman, supaya kamera mati cepat ketahuan ---
+	const [cameras, setCameras] = useState<CameraStatus | null>(null);
 	useEffect(() => {
-		localStorage.setItem("alerts", JSON.stringify(alerts));
-	}, [alerts]);
+		if (!username) return;
+		let stopped = false;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		let known: Map<string, CameraProblem> | null = null;
+
+		const check = async () => {
+			try {
+				const next = await fetchCameras();
+				if (stopped) return;
+				const now = new Map(cameraProblems(next).map((p) => [p.id, p]));
+				const news: Notice[] = [];
+				if (known) {
+					for (const [id, p] of now) {
+						if (!known.has(id)) news.push({ ...p, href: "/streams" });
+					}
+					for (const [id, p] of known) {
+						// Selama server video mati, keadaan setiap kamera tidak diketahui
+						if (now.has(id) || !next.connected) continue;
+						const camera = next.cameras.find((k) => id === `camera-${k.id}`);
+						if (camera && !camera.online) continue;
+						news.push({ id, title: "CCTV is back", detail: `Solved: ${p.title}.`, href: "/streams" });
+					}
+				}
+				known = now;
+				setCameras(next);
+				if (news.length > 0) {
+					const ids = news.map((n) => n.id);
+					setNotices((prev) => [...prev.filter((n) => !ids.includes(n.id)), ...news].slice(-3));
+				}
+			} catch (err) {
+				// Backend yang tidak terjangkau sudah diberitahukan oleh pembaruan data
+				if (err instanceof SessionEnded || err instanceof NoCctvAccess) return;
+			}
+			if (!stopped) timer = setTimeout(check, CAMERA_MS);
+		};
+		void check();
+		return () => {
+			stopped = true;
+			clearTimeout(timer);
+			setCameras(null);
+		};
+	}, [username]);
+	const cameraAlerts = useMemo(() => cameraProblems(cameras), [cameras]);
+
+	// --- Alerts: dihitung dari scan di database; tanda sudah dibaca disimpan per akun ---
+	const alerts = useMemo(
+		() => (readAlerts ? buildAlerts(inspections, name, readAlerts) : []),
+		[inspections, name, readAlerts],
+	);
 
 	// --- State lain ---
-	const [checks, setChecks] = useState<Record<string, FinalCheck>>({});
-	const [checkSaveFailed, setCheckSaveFailed] = useState(false);
-	const written = useRef(new Map<string, [InspectionRecord, FinalCheck]>());
-
-	/** Pemeriksaan akhir yang sedang berjalan, atau yang tersimpan di komputer ini. */
-	const checkOf = (id: string): FinalCheck =>
-		checks[id] ?? savedCheck(id) ?? EMPTY_CHECK;
-
-	const updateCheck = (id: string, change: (c: FinalCheck) => FinalCheck) =>
-		setChecks((prev) => ({
-			...prev,
-			[id]: change(prev[id] ?? savedCheck(id) ?? EMPTY_CHECK),
-		}));
-
-	/** Menandai inspection agar perubahannya ikut disimpan. */
-	const touch = (id: string) => updateCheck(id, (c) => c);
-
-	useEffect(() => {
-		for (const [id, check] of Object.entries(checks)) {
-			const item = inspections.find((i) => i.id === id);
-			const last = written.current.get(id);
-			if (!item || (last?.[0] === item && last[1] === check)) continue;
-			written.current.set(id, [item, check]);
-			setCheckSaveFailed(!saveCheck(item, check));
-		}
-	}, [checks, inspections]);
-
 	const [activeSide, setActiveSide] = useState<ContainerSide>("REAR");
 	const [activeViewMode, setActiveViewMode] = useState<ViewMode>("markers");
-	const [streams, setStreams] = useState<CameraStream[]>(INITIAL_STREAMS);
-	const [rateCard, setRateCard] = useState<RateCard>(() => ({
-		...DEFAULT_RATE_CARD,
-		rustLimitPct: savedRustLimit(),
-	}));
-	const [deploymentMode, setDeploymentMode] =
-		useState<DeploymentMode>("Hybrid Edge-Cloud");
-	const [integrations, setIntegrations] =
-		useState<IntegrationEndpoint[]>(INITIAL_INTEGRATIONS);
+
+	/* ---------------- Tarif ---------------- */
+
+	const rateVersions = useMemo(
+		() => new Map(rates?.versions.map((v) => [v.id, v])),
+		[rates],
+	);
+	const rateCard = rates?.versions.find((v) => v.active)?.card ?? DEFAULT_RATE_CARD;
+	const rateVersionOf = (scan: InspectionRecord | undefined) =>
+		rateVersions.get(scan?.rateVersionId ?? "");
+	const rateCardOf = (scan: InspectionRecord | undefined) =>
+		rateVersionOf(scan)?.card ?? rateCard;
 
 	const activeInspection = useMemo(() => {
 		return (
 			inspections.find((item) => item.id === activeInspectionId) ??
 			inspections[0] ??
-			INITIAL_INSPECTIONS[0]
+			EMPTY_INSPECTION
 		);
 	}, [inspections, activeInspectionId]);
 
 	const unreadAlertsCount = useMemo(
-		() => alerts.filter((a) => !a.read).length,
-		[alerts],
+		() => alerts.filter((a) => !a.read).length + cameraAlerts.length,
+		[alerts, cameraAlerts],
 	);
 
 	/* ---------------- Alerts ---------------- */
 
-	const markAlertRead = (id: string) => {
-		setAlerts((prev) =>
-			prev.map((a) => (a.id === id ? { ...a, read: true } : a)),
-		);
+	const markRead = (items: AlertEvent[]) => {
+		const unread = items.filter((a) => !a.read);
+		if (unread.length === 0) return;
+		const ids = unread.map((a) => a.id);
+		setReadAlerts((prev) => new Set([...(prev ?? []), ...ids]));
+		void saveReadAlerts(unread).then((ok) => {
+			if (ok) return;
+			setReadAlerts((prev) => new Set([...(prev ?? [])].filter((id) => !ids.includes(id))));
+			setSaveError("The alerts could not be marked as read.");
+		});
 	};
-
-	const markAllAlertsRead = () => {
-		setAlerts((prev) => prev.map((a) => ({ ...a, read: true })));
-	};
-
-	/* ---------------- Streams ---------------- */
-
-	const updateStreamFilter = (
-		streamId: string,
-		envFilter: CameraStream["envFilter"],
-	) => {
-		setStreams((prev) =>
-			prev.map((s) => (s.id === streamId ? { ...s, envFilter } : s)),
-		);
-	};
-
-	const toggleStreamCalibration = (streamId: string) => {
-		setStreams((prev) =>
-			prev.map((s) =>
-				s.id === streamId ? { ...s, calibrated: !s.calibrated } : s,
-			),
-		);
-	};
-
-	/* ---------------- Rate card ---------------- */
-
-	const setCurrency = (currency: CurrencyCode) => {
-		setRateCard((prev) => ({ ...prev, currency }));
-	};
-
-	const updateRatePerCm2 = (type: DefectType, rateIdr: number) => {
-		setRateCard((prev) => ({
-			...prev,
-			ratesPerCm2Idr: { ...prev.ratesPerCm2Idr, [type]: Math.max(0, rateIdr) },
-		}));
-	};
-
-	const updateMeasureRules = (measure: MeasureRules) => {
-		setRateCard((prev) => ({ ...prev, measure }));
-	};
-
-	const updateRustLimit = (pct: number) => {
-		saveRustLimit(pct);
-		setRateCard((prev) => ({ ...prev, rustLimitPct: pct }));
-		setInspections((prev) => applyRustLimitToAll(prev, pct));
-	};
-
-	/* ---------------- Integrations ---------------- */
-
-	const toggleIntegration = (id: string) => {
-		setIntegrations((prev) =>
-			prev.map((intg) =>
-				intg.id === id ? { ...intg, enabled: !intg.enabled } : intg,
-			),
-		);
-	};
-
-	const triggerIntegrationTest = (id: string) => {
-		const now = new Date().toISOString().replace("T", " ").slice(0, 19);
-		setIntegrations((prev) =>
-			prev.map((intg) =>
-				intg.id === id ? { ...intg, lastDelivery: now, lastStatus: 200 } : intg,
-			),
-		);
-	};
+	const markAlertRead = (id: string) => markRead(alerts.filter((a) => a.id === id));
+	const markAllAlertsRead = () => markRead(alerts);
 
 	/* ---------------- Inspection mutations ---------------- */
 
-	const updateInspectionStatus = (id: string, status: ReviewStatus) => {
-		touch(id);
+	const [saveError, setSaveError] = useState("");
+	// Perubahan dikirim satu per satu sesuai urutan, supaya yang terakhir selalu menang
+	const queue = useRef<Promise<unknown>>(Promise.resolve());
+	// Ubahan kerusakan ditahan sebentar, supaya mengetik "120" tidak menyimpan 1, 12, lalu 120
+	const waiting = useRef(
+		new Map<string, { inspectionId: string; patch: Partial<DefectItem> }>(),
+	);
+	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+	const [checkSaveFailed, setCheckSaveFailed] = useState(false);
+	/** Data yang hanya ada di komputer ini: kemajuan final check, area karat, perkiraan kedalaman. */
+	const updateLocal = (id: string, change: (l: LocalData) => LocalData) => {
+		setCheckSaveFailed(!writeLocal(id, change(readLocal(id))));
+		setLocalVersion((v) => v + 1);
+	};
+	const removing = useRef(new Set<string>());
+	const addingPanel = useRef(new Set<string>());
+	const scansRef = useRef(scans);
+	useEffect(() => {
+		scansRef.current = scans;
+	}, [scans]);
+
+	/** Kirim ke database. Kalau gagal, layar dikembalikan ke isi database. */
+	const save = (send: () => Promise<unknown>): Promise<boolean> => {
+		track(1);
+		const result = queue.current.then(async () => {
+			try {
+				await send();
+				return true;
+			} catch (err) {
+				console.error("Perubahan gagal disimpan:", err);
+				setSaveError(
+					err instanceof SaveError ? err.message : "Something went wrong while saving.",
+				);
+				await fetchInspections().then(setInspections, () => undefined);
+				return false;
+			} finally {
+				track(-1);
+			}
+		});
+		queue.current = result;
+		return result;
+	};
+
+	const flushDefects = () => {
+		clearTimeout(timer.current);
+		for (const [defectId, { inspectionId, patch }] of waiting.current) {
+			void save(() => saveDefect(inspectionId, defectId, patch));
+		}
+		if (waiting.current.size > 0) track(-1);
+		waiting.current.clear();
+	};
+
+	const saving = pending > 0;
+	useEffect(() => {
+		if (!saving) return;
+		const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+		window.addEventListener("beforeunload", warn);
+		return () => window.removeEventListener("beforeunload", warn);
+	}, [saving]);
+
+	/** Scan yang masih boleh diubah; setelah Approved, database menolak semua perubahan. */
+	const openScan = (id: string) => {
+		setSaveError("");
+		const scan = inspections.find((item) => item.id === id);
+		return scan && scan.status !== "Approved" ? scan : undefined;
+	};
+
+	const showChange = (
+		id: string,
+		change: (item: InspectionRecord) => InspectionRecord,
+	) => {
+		edits.current += 1;
 		setInspections((prev) =>
-			prev.map((item) => (item.id === id ? { ...item, status } : item)),
+			prev.map((item) => (item.id === id ? change(item) : item)),
 		);
+	};
+
+	const showDefects = (
+		id: string,
+		side: ContainerSide,
+		change: (defects: DefectItem[]) => DefectItem[],
+	) =>
+		showChange(id, (item) => {
+			const capture = item.captures[side];
+			return {
+				...item,
+				captures: {
+					...item.captures,
+					[side]: { ...capture, defects: change(capture.defects) },
+				},
+			};
+		});
+
+	const updateInspectionStatus = (id: string, status: ReviewStatus) => {
+		const scan = openScan(id);
+		if (!scan || scan.status === status) return false;
+		// Saran yang belum diputuskan ikut disimpan, supaya isi bukti tidak berubah lagi nanti
+		const undecided =
+			status === "Approved"
+				? allDefects(scan)
+						.filter((d) => !d.review)
+						.map((d) => ({
+							...d,
+							...suggestedAge(d),
+							review: decisionOf(scan, d),
+						}))
+				: [];
+		if (
+			status === "Approved" &&
+			!window.confirm(
+				`Approve ${scan.containerId}? The scan is locked afterwards and cannot be changed.` +
+					(undecided.length > 0
+						? ` The suggested decision is used for ${undecided.length} findings nobody has decided on.`
+						: ""),
+			)
+		)
+			return false;
+		flushDefects();
+		flushRemoved(id);
+		const decided = new Map(undecided.map((d) => [d.id, d]));
+		showChange(id, (item) => ({
+			...item,
+			status,
+			reviewedBy: session?.name ?? "",
+			reviewedAt: new Date().toLocaleString("id-ID", {
+				dateStyle: "medium",
+				timeStyle: "short",
+			}),
+			captures: Object.fromEntries(
+				SIDES.map((side) => [
+					side,
+					{
+						...item.captures[side],
+						defects: item.captures[side].defects.map(
+							(d) => decided.get(d.id) ?? d,
+						),
+					},
+				]),
+			) as InspectionRecord["captures"],
+		}));
+		void save(() => saveStatus(id, status, undecided));
+		return true;
+	};
+
+	const decisionOf = (scan: InspectionRecord, d: DefectItem) => {
+		const { tolerated, billable } = reviewOf(d, rateCardOf(scan).measure);
+		return { tolerated, billable };
 	};
 
 	const updateInspectionOcr = (
@@ -791,28 +635,26 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 		isoCode: string,
 		trailerPlate: string,
 	) => {
-		setInspections((prev) => {
-			const code = isoCode.trim().toUpperCase();
-			const next = prev.map((item) =>
-				item.id === id
-					? {
-							...item,
-							...mapIsoCodeMeta(code),
-							containerId: containerId.toUpperCase(),
-							isoCode: code,
-							trailerPlate: trailerPlate.toUpperCase(),
-						}
-					: item,
-			);
-			// Kode ISO menentukan ukuran kontainer, jadi luas kerusakan ikut dihitung ulang.
-			if (prev.find((item) => item.id === id)?.isoCode === code) return next;
-			return applyRustLimitToAll(
-				next.map((item) =>
-					item.id === id && item.status !== "Approved" ? sizeDamage(item) : item,
-				),
-				rateCard.rustLimitPct,
-			);
-		});
+		const scan = openScan(id);
+		if (!scan) return;
+		const number = containerId.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+		const iso = isoCode.trim().toUpperCase();
+		const plate = trailerPlate.trim().toUpperCase();
+		// Hanya yang berubah yang dikirim, jadi plat bisa dibetulkan walau nomornya belum
+		const change = {
+			...(number !== scan.containerId && { container_number: number }),
+			...(iso !== scan.isoCode && { iso_code: iso || null }),
+			...(plate !== scan.trailerPlate && { trailer_plate: plate || null }),
+		};
+		if (Object.keys(change).length === 0) return;
+		showChange(id, (item) => ({
+			...item,
+			containerId: number,
+			isoCode: iso,
+			...mapIsoCodeMeta(iso),
+			trailerPlate: plate,
+		}));
+		void save(() => saveNumber(id, change));
 	};
 
 	const deleteDefect = (
@@ -820,215 +662,255 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 		side: ContainerSide,
 		defectId: string,
 	) => {
-		touch(inspectionId);
-		setInspections((prev) =>
-			prev.map((item) => {
-				if (item.id !== inspectionId) return item;
-				const capture = item.captures[side];
-				return {
-					...item,
-					captures: {
-						...item.captures,
-						[side]: {
-							...capture,
-							rustScan: dismissRust(capture, defectId),
-							defects: capture.defects.filter((d) => d.id !== defectId),
-						},
-					},
-				};
-			}),
-		);
+		const capture = openScan(inspectionId)?.captures[side];
+		if (!capture) return;
+		// Baru disembunyikan di sini, supaya undo tetap bisa; dari database dihapus oleh flushRemoved
+		updateLocal(inspectionId, (l) => ({
+			...l,
+			gone: [...l.gone, defectId],
+			rust: { ...l.rust, [side]: dismissRust(capture, defectId) },
+		}));
 	};
 
-	const addDefect = (
+	const flushRemoved = (id: string) => {
+		const scan = scansRef.current.find((s) => s.id === id);
+		const { gone } = readLocal(id);
+		if (!scan || gone.length === 0 || scan.status === "Approved") return;
+		flushDefects();
+		const stored = new Set(allDefects(scan).map((d) => d.id));
+		const forget = (defectId: string) =>
+			updateLocal(id, (l) => ({ ...l, gone: l.gone.filter((g) => g !== defectId) }));
+		for (const defectId of gone) {
+			if (!stored.has(defectId)) {
+				forget(defectId);
+				continue;
+			}
+			if (removing.current.has(defectId)) continue;
+			removing.current.add(defectId);
+			void save(() => removeDefect(id, defectId)).then((ok) => {
+				removing.current.delete(defectId);
+				if (!ok) return;
+				edits.current += 1;
+				setInspections((prev) =>
+					prev.map((item) =>
+						item.id !== id
+							? item
+							: {
+									...item,
+									captures: Object.fromEntries(
+										SIDES.map((s) => [
+											s,
+											{
+												...item.captures[s],
+												defects: item.captures[s].defects.filter((d) => d.id !== defectId),
+											},
+										]),
+									) as InspectionRecord["captures"],
+								},
+					),
+				);
+				forget(defectId);
+			});
+		}
+	};
+
+	/** Marker baru muncul setelah tersimpan, karena nomor dan ID-nya dari database. */
+	const addDefect = async (
 		inspectionId: string,
 		side: ContainerSide,
 		defect: DefectItem,
 	) => {
-		touch(inspectionId);
-		setInspections((prev) =>
-			prev.map((item) => {
-				if (item.id !== inspectionId) return item;
-				const capture = item.captures[side];
-				return {
-					...item,
-					captures: {
-						...item.captures,
-						[side]: {
-							...capture,
-							defects: [...capture.defects, defect],
-						},
-					},
-				};
-			}),
-		);
+		const scan = openScan(inspectionId);
+		if (!scan) return null;
+		let id: string | null = null;
+		await save(async () => {
+			const saved = await saveMarker(inspectionId, defect, scan.captures[side], scan.isoCode);
+			id = saved.id;
+			const { depthEstMm, depthRelief } = defect;
+			if (depthEstMm !== undefined)
+				updateLocal(inspectionId, (l) => ({
+					...l,
+					dents: { ...l.dents, [saved.id]: { depthEstMm, depthRelief } },
+				}));
+			showDefects(inspectionId, side, (defects) => [
+				...defects,
+				{ ...defect, ...saved, manual: true },
+			]);
+		});
+		return id;
 	};
 
 	const updateDefect = (
 		inspectionId: string,
 		side: ContainerSide,
 		defectId: string,
-		patch: Partial<DefectItem>,
+		change: Partial<DefectItem>,
 	) => {
-		touch(inspectionId);
-		setInspections((prev) =>
-			prev.map((item) => {
-				if (item.id !== inspectionId) return item;
-				const capture = item.captures[side];
-				return {
-					...item,
-					captures: {
-						...item.captures,
-						[side]: {
-							...capture,
-							defects: capture.defects.map((d) =>
-								d.id === defectId ? { ...d, ...patch } : d,
-							),
-						},
+		const defect = openScan(inspectionId)?.captures[side].defects.find(
+			(d) => d.id === defectId,
+		);
+		if (!defect) return;
+		const patch = change.review
+			? // Keputusan disimpan bersama umur kerusakan yang jadi dasarnya
+				{ ...suggestedAge(defect), ...change }
+			: // Data kerusakannya berubah, jadi keputusan lama tidak berlaku lagi
+				{ ...change, review: undefined };
+		if ("depthEstMm" in change)
+			updateLocal(inspectionId, (l) => {
+				const dents = { ...l.dents };
+				if (change.depthEstMm === undefined) delete dents[defectId];
+				else
+					dents[defectId] = {
+						depthEstMm: change.depthEstMm,
+						depthRelief: change.depthRelief ?? defect.depthRelief,
+					};
+				return { ...l, dents };
+			});
+		showDefects(inspectionId, side, (defects) =>
+			defects.map((d) => (d.id === defectId ? { ...d, ...patch } : d)),
+		);
+		if (waiting.current.size === 0) track(1);
+		waiting.current.set(defectId, {
+			inspectionId,
+			patch: { ...waiting.current.get(defectId)?.patch, ...patch },
+		});
+		clearTimeout(timer.current);
+		timer.current = setTimeout(flushDefects, 500);
+	};
+
+	/** Simpan scan baru ke PostgreSQL, lalu tampilkan. */
+	const addInspection = async (inspection: InspectionRecord) => {
+		// Lengkapi luas kerusakan sebelum disimpan
+		const normalized: InspectionRecord = {
+			...inspection,
+			captures: Object.fromEntries(
+				Object.entries(inspection.captures).map(([side, cap]) => [
+					side,
+					{
+						...cap,
+						defects: cap.defects.map((d) => ({
+							...d,
+							areaCm2: resolveAreaCm2(d, cap, inspection.isoCode) || d.areaCm2,
+						})),
 					},
-				};
-			}),
-		);
-	};
+				]),
+			) as InspectionRecord["captures"],
+		};
 
-	/** Mengembalikan inspection dan pemeriksaannya ke keadaan sebelumnya (undo). */
-	const restoreInspection = (item: InspectionRecord, check: FinalCheck) => {
-		updateCheck(item.id, () => check);
+		const inspectionId = await saveInspection(normalized);
+		// Tampilkan persis seperti yang tersimpan di database. Kalau gagal dimuat
+		// ulang, scannya tetap sudah tersimpan, jadi jangan dianggap gagal.
+		let saved: InspectionRecord[] | null = null;
+		try {
+			saved = await fetchInspections();
+		} catch (err) {
+			console.error("Scan tersimpan, tetapi riwayat gagal dimuat ulang:", err);
+		}
+		// Nomor marker di database mengikuti urutan pengiriman, jadi ID barunya bisa dicocokkan
+		const mine = allDefects(normalized).filter((d) => d.bbox.w > 0 && d.bbox.h > 0);
+		const stored = saved?.find((s) => s.id === inspectionId);
+		const theirs = (stored ? allDefects(stored) : []).sort((a, b) => a.markerNumber - b.markerNumber);
+		const ids = new Map(mine.map((d, i) => [d.id, theirs[i]?.id ?? d.id]));
+		updateLocal(inspectionId, () => localPart(normalized, ids));
+		edits.current += 1;
 		setInspections((prev) =>
-			prev.map((i) =>
-				i.id !== item.id
-					? i
-					: {
-							...i,
-							status: item.status,
-							riskLevel: item.riskLevel,
-							captures: Object.fromEntries(
-								Object.entries(i.captures).map(([s, c]) => {
-									const old = item.captures[s as ContainerSide];
-									return [s, { ...c, defects: old.defects, rustScan: old.rustScan ?? c.rustScan }];
-								}),
-							) as InspectionRecord["captures"],
-						},
-			),
+			saved ?? [{ ...normalized, id: inspectionId }, ...prev],
 		);
+		if (saved) setLoadState("ready");
+		setActiveInspectionId(inspectionId);
 	};
 
-	/** Koreksi area karat oleh operator; persentase dan panel yang ditagih dihitung ulang. */
+	// Browser pernah ditutup sebelum temuan yang ditolak sempat dihapus: selesaikan sekarang
+	const leftovers = useRef(false);
+	const flushRef = useRef(flushRemoved);
+	useEffect(() => {
+		flushRef.current = flushRemoved;
+	});
+	useEffect(() => {
+		if (leftovers.current || scans.length === 0) return;
+		leftovers.current = true;
+		scansRef.current = scans;
+		for (const { id } of scans) flushRef.current(id);
+	}, [scans]);
+
+	/* ---------------- Final check ---------------- */
+
+	const checkOf = (id: string) => readLocal(id).check;
+	const updateCheck = (id: string, change: (c: FinalCheck) => FinalCheck) =>
+		updateLocal(id, (l) => ({ ...l, check: change(l.check) }));
+
+	const restoreInspection = (item: InspectionRecord, check: FinalCheck) => {
+		const scan = openScan(item.id);
+		if (!scan) return;
+		const old = allDefects(item);
+		const oldIds = new Set(old.map((d) => d.id));
+		const now = new Map(allDefects(scan).map((d) => [d.id, d]));
+		const added = [...now.keys()].filter((id) => !oldIds.has(id));
+		updateLocal(item.id, (l) => ({
+			...l,
+			check,
+			gone: [...l.gone.filter((id) => !oldIds.has(id)), ...added],
+			rust: Object.fromEntries(SIDES.map((s) => [s, item.captures[s].rustScan])),
+		}));
+		for (const d of old) {
+			const seen = now.get(d.id);
+			if (!seen) continue;
+			const patch = Object.fromEntries(
+				UNDO_KEYS.filter((k) => seen[k] !== d[k]).map((k) => [k, d[k]]),
+			) as Partial<DefectItem>;
+			if ("areaCm2" in patch) patch.areaMeasured = d.areaMeasured;
+			// Database tidak bisa kembali ke "belum dipilih", jadi kirim umur yang tampil waktu itu
+			if ("age" in patch && !patch.age) patch.age = d.isNewDamage ? "NEW" : "EXISTING";
+			if (Object.keys(patch).length > 0) updateDefect(item.id, d.side, d.id, patch);
+		}
+	};
+
 	const correctRust = (
 		id: string,
 		side: ContainerSide,
-		edits: NonNullable<RustScan["edits"]>,
+		rustEdits: NonNullable<RustScan["edits"]>,
 	) => {
-		touch(id);
-		setInspections((prev) =>
-			prev.map((item) => {
-				const scan = item.captures[side].rustScan;
-				if (item.id !== id || !scan) return item;
-				const capture = { ...item.captures[side], rustScan: editRust(scan, edits) };
-				return applyRustLimit(
-					{ ...item, captures: { ...item.captures, [side]: capture } },
-					item.stage === "At Entry" ? null : findEntryScan(item, prev),
-					rateCard.rustLimitPct,
-				);
-			}),
+		const scan = openScan(id);
+		const capture = scan?.captures[side];
+		if (!scan || !capture?.rustScan) return;
+		const next = rustOnSide(
+			{ ...capture, rustScan: editRust(capture.rustScan, rustEdits) },
+			scan.isoCode,
+			capture.rustScan.thresholdPct,
 		);
-	};
-
-	/**
-	 * Tambah inspection baru ATAU merge ke yang existing (container ID dan stage sama).
-	 * Scan keluar tidak boleh menimpa scan masuk, karena keduanya dibandingkan.
-	 * Langsung persist ke Supabase.
-	 */
-	const addInspection = (inspection: InspectionRecord, alert?: AlertEvent) => {
-		const normalizedContainerId = inspection.containerId
-			.replace(/\s/g, "")
-			.toUpperCase();
-		const existing = inspections.find(
-			(item) =>
-				item.stage === inspection.stage &&
-				item.containerId.replace(/\s/g, "").toUpperCase() ===
-					normalizedContainerId,
+		const kept = new Set(next.defects.map((d) => d.id));
+		const dropped = capture.defects.filter((d) => !kept.has(d.id)).map((d) => d.id);
+		const { gone } = readLocal(id);
+		const known = new Set(capture.defects.map((d) => d.id));
+		const hidden = (scans.find((s) => s.id === id)?.captures[side].defects ?? []).filter(
+			(d) => gone.includes(d.id) && coversPanel(d, capture.rustScan!),
 		);
-		const inspectionId = existing?.id ?? inspection.id;
-
-		let saved: InspectionRecord;
-
-		if (!existing) {
-			// ✅ FIX: normalisasi area defect incoming sebelum simpan
-			saved = {
-				...inspection,
-				captures: Object.fromEntries(
-					Object.entries(inspection.captures).map(([side, cap]) => [
-						side,
-						{
-							...cap,
-							defects: cap.defects.map((d) => ({
-								...d,
-								areaCm2: resolveAreaCm2(d, cap) || d.areaCm2,
-							})),
-						},
-					]),
-				) as InspectionRecord["captures"],
-			};
-		} else {
-			const merged: InspectionRecord = {
-				...existing,
-				...inspection,
-				id: existing.id,
-				reportNumber: existing.reportNumber,
-				captures: { ...existing.captures },
-			};
-
-			for (const side of Object.keys(
-				inspection.captures,
-			) as ContainerSide[]) {
-				const incoming = inspection.captures[side];
-				if (!incoming.imageUrl) continue;
-				merged.captures[side] = {
-					...incoming,
-					defects: incoming.defects.map((defect, index) => ({
-						...defect,
-						id: `${existing.id}-${side.toLowerCase()}-${Date.now()}-${index}${defect.id.match(/-rust-\d+$/)?.[0] ?? ""}`,
-						markerNumber: index + 1,
-						side,
-						// ✅ FIX: pastikan area terisi sebelum di-persist
-						areaCm2: resolveAreaCm2(defect, incoming) || defect.areaCm2,
-					})),
-				};
-			}
-
-			saved = merged;
+		const back: string[] = [];
+		const missing: DefectItem[] = [];
+		for (const d of next.defects) {
+			if (known.has(d.id)) continue;
+			// Panel ini pernah punya temuan yang baru disembunyikan: pakai lagi, jangan buat yang kedua
+			const old = hidden.find((h) => panelOf(h.bbox, capture.rustScan) === d.panelSection);
+			if (old) back.push(old.id);
+			else missing.push(d);
 		}
-
-		saved = numberFindings(saved);
-		// Scan baru harus diperiksa dari awal.
-		updateCheck(inspectionId, () => EMPTY_CHECK);
-
-		setInspections((prev) =>
-			existing
-				? prev.map((item) => (item.id === existing.id ? saved : item))
-				: [saved, ...prev],
-		);
-
-		// Di luar updater setState: React dapat menjalankan updater dua kali,
-		// sehingga setiap temuan dulu tersimpan ganda.
-		void persistInspectionToSupabase(saved);
-
-		setActiveInspectionId(inspectionId);
-
-		if (alert) {
-			setAlerts((prev) => [{ ...alert, inspectionId }, ...prev]);
+		updateLocal(id, (l) => ({
+			...l,
+			rust: { ...l.rust, [side]: next.rustScan },
+			gone: [...l.gone.filter((g) => !back.includes(g)), ...dropped],
+		}));
+		for (const d of missing) {
+			const key = `${id}/${side}/${d.panelSection}`;
+			if (addingPanel.current.has(key)) continue;
+			addingPanel.current.add(key);
+			void addDefect(id, side, d).then((newId) => {
+				addingPanel.current.delete(key);
+				// Dikoreksi lagi selagi menyimpan, dan panelnya sudah tidak melewati batas
+				const panel = readLocal(id).rust[side]?.panels.find((p) => p.index === d.panelSection);
+				if (newId && !panel?.over)
+					updateLocal(id, (l) => ({ ...l, gone: [...l.gone, newId] }));
+			});
 		}
-	};
-
-	const retrySyncInspection = (id: string) => {
-		setInspections((prev) =>
-			prev.map((item) =>
-				item.id === id
-					? { ...item, syncStatus: "Synced", pmsSynced: true, wmsSynced: true }
-					: item,
-			),
-		);
 	};
 
 	/* ---------------- Totals ---------------- */
@@ -1039,10 +921,9 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 		let areaCm2 = 0;
 		let cost = 0;
 		for (const d of defects) {
-			// ✅ FIX: pakai area yang sudah di-resolve dari bbox
-			const area = resolveAreaCm2(d, capture);
+			const area = resolveAreaCm2(d, capture, inspection.isoCode);
 			areaCm2 += area;
-			cost += calculateDefectCost({ ...d, areaCm2: area }, rateCard);
+			cost += calculateDefectCost({ ...d, areaCm2: area }, rateCardOf(inspection));
 		}
 		return { areaCm2, cost, count: defects.length };
 	};
@@ -1067,10 +948,9 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 			const capture = inspection.captures[side];
 			const defects = capture?.defects ?? [];
 			for (const d of defects) {
-				// ✅ FIX: pakai area yang sudah di-resolve dari bbox
-				const area = resolveAreaCm2(d, capture);
+				const area = resolveAreaCm2(d, capture, inspection.isoCode);
 				totalAreaCm2 += area;
-				totalCost += calculateDefectCost({ ...d, areaCm2: area }, rateCard);
+				totalCost += calculateDefectCost({ ...d, areaCm2: area }, rateCardOf(inspection));
 				totalDefects += 1;
 				if (d.isNewDamage) newDefectsCount += 1;
 			}
@@ -1085,6 +965,14 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 		<ScannerContext.Provider
 			value={{
 				inspections,
+				loadState,
+				notices,
+				dismissNotice,
+				unreadMessages,
+				messagesVersion,
+				saving,
+				saveError,
+				clearSaveError: () => setSaveError(""),
 				activeInspection,
 				activeInspectionId,
 				setActiveInspectionId,
@@ -1092,35 +980,29 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 				setActiveSide,
 				activeViewMode,
 				setActiveViewMode,
+				cameras,
+				cameraAlerts,
 				alerts,
 				unreadAlertsCount,
 				markAlertRead,
 				markAllAlertsRead,
-				streams,
-				updateStreamFilter,
-				toggleStreamCalibration,
+				rates,
+				setRates,
 				rateCard,
-				setCurrency,
-				updateRatePerCm2,
-				updateMeasureRules,
-				updateRustLimit,
-				deploymentMode,
-				setDeploymentMode,
-				integrations,
-				toggleIntegration,
-				triggerIntegrationTest,
+				rateVersionOf,
+				rateCardOf,
 				updateInspectionStatus,
 				updateInspectionOcr,
 				deleteDefect,
 				addDefect,
 				updateDefect,
 				addInspection,
-				retrySyncInspection,
 				checkOf,
 				updateCheck,
 				checkSaveFailed,
 				restoreInspection,
 				correctRust,
+				flushRemoved,
 				getInspectionTotals,
 				getSideTotals,
 			}}>
