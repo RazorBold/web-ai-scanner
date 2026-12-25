@@ -7,6 +7,7 @@ import {
   Activity,
   Bell,
   Camera,
+  ClipboardCheck,
   CloudCog,
   FileText,
   GitCompare,
@@ -24,6 +25,7 @@ import { signOut, useSession } from '@/lib/auth';
 
 const NAV_ITEMS = [
   { href: '/', label: 'Gate inspection', icon: Activity },
+  { href: '/review', label: 'Final check', icon: ClipboardCheck },
   { href: '/streams', label: 'Cameras', icon: Camera },
   { href: '/compare', label: 'Entry vs exit', icon: GitCompare },
   { href: '/history', label: 'History', icon: History },

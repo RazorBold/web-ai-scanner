@@ -17,35 +17,53 @@ import type {
 	CaptureSource,
 	ContainerSide,
 	DefectItem,
-	DefectType,
 	InspectionRecord,
 	InspectionStage,
-	RiskLevel,
 } from "@/types/cdd";
 
 import { DATASET_IMAGES, DatasetKey } from "@/lib/dataset-images.generated";
 import { captureFromDataset } from "@/lib/dataset-captures";
 import { ImageFrame } from "@/components/ImageFrame";
-import { mapIsoCodeMeta, validateIso6346 } from "@/lib/iso6346";
+import { getDefectColor, mapIsoCodeMeta, validateIso6346 } from "@/lib/iso6346";
+import { findEntryScan } from "@/lib/damage-review";
+import {
+	DAMAGE_API_URL,
+	applyRustLimit,
+	markNewDamage,
+	sideSizeCm,
+	sizeDamage,
+	toDents,
+	toRustScan,
+	type DetectResult,
+} from "@/lib/rust";
+import {
+	DetectionArea,
+	areaToCorners,
+	type Area,
+} from "@/components/DetectionArea";
+import { RustOverlay, RustPanels } from "@/components/RustOverlay";
+import { DAMAGE_CLASSES, classColor } from "@/lib/damage-class";
 import { ContainerMark, PageHeader, btn, field, panel } from "@/components/ui";
 
 /* ================================================================== */
 /* 1. Konfigurasi                                                      */
 /* ================================================================== */
 
-const OCR_API_URL =
-	process.env.NEXT_PUBLIC_OCR_API_URL ?? "http://localhost:4444";
-const DAMAGE_API_URL =
-	process.env.NEXT_PUBLIC_DAMAGE_API_URL ?? "http://localhost:4445";
-const REQUEST_TIMEOUT_MS = 30_000;
+// Lewat server web ini (rewrites di next.config.ts), karena layanan OCR menolak panggilan langsung dari browser.
+const OCR_API_URL = "/ocr-api";
+// Tiga model penyok memeriksa foto per potongan, jadi analisis bisa lebih dari 30 detik.
+const REQUEST_TIMEOUT_MS = 120_000;
 
-const SIDE_ANALYSIS: Record<ContainerSide, { ocr: boolean; damage: boolean }> =
-	{
-		REAR: { ocr: true, damage: true },
-		LEFT: { ocr: false, damage: true },
-		RIGHT: { ocr: false, damage: true },
-		TOP: { ocr: false, damage: true },
-	};
+// Karat di REAR belum dicek: metode untuk pintu belum ditentukan.
+const SIDE_ANALYSIS: Record<
+	ContainerSide,
+	{ ocr: boolean; rust: boolean }
+> = {
+	REAR: { ocr: true, rust: false },
+	LEFT: { ocr: false, rust: true },
+	RIGHT: { ocr: false, rust: true },
+	TOP: { ocr: false, rust: true },
+};
 
 const SIDES: ContainerSide[] = ["LEFT", "RIGHT", "TOP", "REAR"];
 
@@ -74,21 +92,6 @@ const GATE_NAME_BY_SOURCE: Record<CaptureSource, string> = {
 	"Gantry Portal": "Gantry portal lane",
 };
 
-const CLASS_TO_DEFECT = new Map<string, DefectType>([
-	["deformation", "DEFORMATION"],
-	["rust", "RUST"],
-	["dent", "DENT"],
-	["scratch", "SCRATCH"],
-	["crack", "CRACK"],
-	["hole", "HOLE"],
-	["stain", "STAIN"],
-	["seal", "SEAL_ANOMALY"],
-	["seal_anomaly", "SEAL_ANOMALY"],
-]);
-
-const PANEL_COUNT = 6;
-const MIN_DAMAGE_CONFIDENCE = 0.5;
-
 /* ================================================================== */
 /* 2. Tipe                                                             */
 /* ================================================================== */
@@ -108,27 +111,6 @@ type ScanResult = {
 	cahaya: string;
 	waktu: string;
 	waktu_proses_ms: number;
-	annotated_image: string;
-};
-
-type DamageDetection = {
-	class_name: string;
-	confidence: number;
-	x1: number;
-	y1: number;
-	x2: number;
-	y2: number;
-	image_width: number;
-	image_height: number;
-};
-
-type DamageResult = {
-	success: boolean;
-	model: string;
-	image_width: number;
-	image_height: number;
-	total_detections: number;
-	detections: DamageDetection[];
 	annotated_image: string;
 };
 
@@ -154,9 +136,11 @@ async function postImage<T>(
 	path: string,
 	file: File,
 	serviceName: string,
+	fields: Record<string, string> = {},
 ): Promise<T> {
 	const body = new FormData();
 	body.append("file", file);
+	for (const [key, value] of Object.entries(fields)) body.append(key, value);
 
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -209,79 +193,12 @@ async function runService<T>(
 /* 4. Fungsi bantu                                                     */
 /* ================================================================== */
 
-const clamp = (value: number, min: number, max: number) =>
-	Math.min(max, Math.max(min, value));
-
 function toImageUrl(value: string | null | undefined): string | null {
 	if (!value) return null;
 	if (/^(data:|https?:|blob:)/.test(value)) return value;
 
 	const mime = value.startsWith("iVBOR") ? "image/png" : "image/jpeg";
 	return `data:${mime};base64,${value}`;
-}
-
-function mapDamageType(className: string): DefectType | null {
-	return CLASS_TO_DEFECT.get(className.toLowerCase().trim()) ?? null;
-}
-
-function convertDetectionsToDefects(
-	detections: DamageDetection[],
-	imageWidth: number,
-	imageHeight: number,
-	side: ContainerSide,
-	inspectionId: string,
-): DefectItem[] {
-	if (imageWidth <= 0 || imageHeight <= 0) return [];
-
-	const defects: DefectItem[] = [];
-
-	for (const detection of detections) {
-		const type = mapDamageType(detection.class_name);
-		if (!type) continue;
-		if ((Number(detection.confidence) || 0) < MIN_DAMAGE_CONFIDENCE) continue;
-
-		const x1 = clamp(detection.x1, 0, imageWidth);
-		const y1 = clamp(detection.y1, 0, imageHeight);
-		const x2 = clamp(detection.x2, 0, imageWidth);
-		const y2 = clamp(detection.y2, 0, imageHeight);
-
-		if (x2 - x1 <= 0 || y2 - y1 <= 0) continue;
-
-		const x = (x1 / imageWidth) * 100;
-		const y = (y1 / imageHeight) * 100;
-		const w = ((x2 - x1) / imageWidth) * 100;
-		const h = ((y2 - y1) / imageHeight) * 100;
-		const centerX = x + w / 2;
-		const centerY = y + h / 2;
-		const confidence = clamp(Number(detection.confidence) || 0, 0, 1);
-		const markerNumber = defects.length + 1;
-
-		defects.push({
-			id: `${inspectionId}-ai-${markerNumber}`,
-			markerNumber,
-			type,
-			label: type.replaceAll("_", " "),
-			severity: "MINOR",
-			side,
-			panelSection: clamp(
-				Math.floor(centerX / (100 / PANEL_COUNT)) + 1,
-				1,
-				PANEL_COUNT,
-			),
-			areaCm2: 0,
-			confidence,
-			isNewDamage: true,
-			bbox: { x, y, w, h },
-			hotspot: {
-				cx: centerX,
-				cy: centerY,
-				r: clamp(Math.max(w, h) / 2, 2, 20),
-				intensity: confidence,
-			},
-		});
-	}
-
-	return defects;
 }
 
 const emptyCapture = (
@@ -300,13 +217,6 @@ const emptyCapture = (
 
 const formatDateTime = (date: Date) =>
 	date.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
-
-function describeSideAnalysis(side: ContainerSide): string {
-	const { ocr, damage } = SIDE_ANALYSIS[side];
-	if (ocr && damage) return "OCR (nomor, tipe, plat) + deteksi kerusakan";
-	if (ocr) return "OCR (nomor, tipe, plat)";
-	return "Deteksi kerusakan saja";
-}
 
 /* ================================================================== */
 /* 5. Komponen kecil                                                   */
@@ -352,24 +262,30 @@ function OcrResultCard({ result }: { result: ScanResult }) {
 	);
 }
 
-function DamageResultCard({
-	result,
-	mappedCount,
-}: {
-	result: DamageResult;
-	mappedCount: number;
-}) {
+/** Apa yang ditemukan di foto ini, per kelas kerusakan. */
+function DamageResultCard({ capture }: { capture: CameraCapture }) {
+	const over = capture.rustScan?.panels.filter((p) => p.over).length ?? 0;
+	const dents = capture.defects.filter((d) => d.type === "DENT").length;
+	const found: Record<string, string> = {
+		rust: capture.rustScan
+			? `${over} of 4 panels over the ${capture.rustScan.thresholdPct}% limit`
+			: "Not checked on this side",
+		dent: `${dents} found`,
+	};
 	return (
-		<div className='rounded-lg border border-ok/40 bg-ok/5 text-ok p-3 text-sm'>
-			<div className='flex items-center gap-2 mb-1'>
-				<CheckCircle2 className='w-4 h-4' />
-				<b>Damage detection result</b>
-			</div>
-			<div className='text-xs'>
-				Model {result.model} · Detected {result.total_detections} · Mapped{" "}
-				{mappedCount}
-			</div>
-		</div>
+		<ul className='grid grid-cols-2 gap-2 text-sm' aria-label='Damage found'>
+			{DAMAGE_CLASSES.map((c) => (
+				<li
+					key={c.id}
+					className='rounded-md border border-line border-l-4 px-3 py-2'
+					style={{ borderLeftColor: classColor(c) }}>
+					<span className='block font-semibold text-ink'>{c.label}</span>
+					<span className='text-ink-2'>
+						{found[c.id] ?? "No AI model yet"}
+					</span>
+				</li>
+			))}
+		</ul>
 	);
 }
 
@@ -379,7 +295,7 @@ function DamageResultCard({
 
 export default function UploadPhotosPage() {
 	const router = useRouter();
-	const { addInspection, setActiveSide } = useScanner();
+	const { addInspection, setActiveSide, inspections, rateCard } = useScanner();
 
 	// Form — TIDAK direset saat ganti sisi, hanya saat "New inspection"
 	const [containerId, setContainerId] = useState("");
@@ -397,9 +313,15 @@ export default function UploadPhotosPage() {
 	// Status dan hasil analisis
 	const [scanning, setScanning] = useState(false);
 	const [ocr, setOcr] = useState<ScanResult | null>(null);
-	const [damage, setDamage] = useState<DamageResult | null>(null);
 	const [ocrError, setOcrError] = useState<string | null>(null);
 	const [damageError, setDamageError] = useState<string | null>(null);
+	const [photoCheck, setPhotoCheck] = useState<DetectResult["photo"]>();
+	const [rustError, setRustError] = useState<string | null>(null);
+	const [finishError, setFinishError] = useState<string | null>(null);
+
+	// 4 sudut area deteksi (% foto); null = seluruh foto diperiksa
+	const [area, setArea] = useState<Area | null>(null);
+	const [drawing, setDrawing] = useState(false);
 
 	// Alur dua langkah: analyse -> (koreksi manual) -> save side
 	const [analyzed, setAnalyzed] = useState(false);
@@ -424,25 +346,14 @@ export default function UploadPhotosPage() {
 
 	const preview = sampleKey ? DATASET_IMAGES[sampleKey] : photo;
 
-	const mappedCount = useMemo(
-		() =>
-			damage
-				? (damage.detections ?? []).filter(
-						(d) =>
-							mapDamageType(d.class_name) &&
-							d.confidence >= MIN_DAMAGE_CONFIDENCE,
-					).length
-				: 0,
-		[damage],
-	);
-
 	const allSidesCompleted = SIDES.every((s) => completedSides.has(s));
 
 	const clearResults = () => {
 		setOcr(null);
-		setDamage(null);
 		setOcrError(null);
 		setDamageError(null);
+		setRustError(null);
+		setPhotoCheck(undefined);
 	};
 
 	/**
@@ -453,6 +364,8 @@ export default function UploadPhotosPage() {
 		if (photo) URL.revokeObjectURL(photo.url);
 		setPhoto(null);
 		setSampleKey(null);
+		setArea(null);
+		setDrawing(false);
 		clearResults();
 		setAnalyzed(false);
 		setPending(null);
@@ -562,14 +475,12 @@ export default function UploadPhotosPage() {
 
 		// ✅ FIX: inisialisasi inspection ID & start time saat scan PERTAMA
 		// (di dalam event handler, bukan di initializer useState)
-		if (!inspectionId) {
-			const startedAt = new Date();
-			setInspectionId(`insp-${startedAt.getTime()}`);
-			setInspectionStartedAt(startedAt);
-		}
-
 		const now = new Date();
-		const id = inspectionId!;
+		const id = inspectionId ?? `insp-${now.getTime()}`;
+		if (!inspectionId) {
+			setInspectionId(id);
+			setInspectionStartedAt(now);
+		}
 		const timestamp = now.toISOString().replace("T", " ").slice(0, 19);
 		const cameraId = CAMERA_ID_BY_SOURCE[source];
 		const plan = SIDE_ANALYSIS[side];
@@ -592,24 +503,56 @@ export default function UploadPhotosPage() {
 					timestamp,
 					defects: base.defects.map((d, i) => ({
 						...d,
-						id: `${id}-sample-${i + 1}`,
+						id: `${id}-${side.toLowerCase()}-sample-${i + 1}`,
 						isNewDamage: true,
 					})),
 				};
 			} else if (photo) {
 				const [ocrOutcome, damageOutcome] = await Promise.all([
 					runService(plan.ocr, () =>
-						postImage<ScanResult>(OCR_API_URL, "/scan", photo.file, "OCR API"),
+						postImage<ScanResult>(
+							OCR_API_URL,
+							"/scan",
+							photo.file,
+							"OCR API",
+						).then((r) => {
+							// Layanan di port ini pernah diganti; jangan diam-diam mengosongkan kolom.
+							if (!("container_number" in r))
+								throw new Error(
+									`format jawaban OCR berubah (isi: ${Object.keys(r).join(", ")})`,
+								);
+							return r;
+						}),
 					),
-					runService(plan.damage, () =>
-						postImage<DamageResult>(
+					runService(true, () =>
+						postImage<DetectResult>(
 							DAMAGE_API_URL,
 							"/detect",
 							photo.file,
 							"Damage API",
+							{
+								side,
+								models: plan.rust ? "rust,dent" : "dent",
+								include_image: "false",
+								corners: areaToCorners(area, photo.width, photo.height),
+							},
 						),
 					),
 				]);
+
+				// Satu jawaban untuk dua model; jika satu belum siap, yang lain tetap dipakai.
+				const result =
+					damageOutcome.status === "done" ? damageOutcome.data : null;
+				setPhotoCheck(result?.photo);
+				const rustOutcome = await runService(
+					plan.rust && result !== null,
+					async () => toRustScan(result!, rateCard.rustLimitPct),
+				);
+				const rustScan =
+					rustOutcome.status === "done" ? rustOutcome.data : undefined;
+				const dentOutcome = await runService(result !== null, async () =>
+					toDents(result!, side, id, rustScan),
+				);
 
 				let defects: DefectItem[] = [];
 
@@ -629,23 +572,21 @@ export default function UploadPhotosPage() {
 					setOcrError(`OCR gagal: ${ocrOutcome.error}`);
 				}
 
-				if (damageOutcome.status === "done") {
-					const result = damageOutcome.data;
-					setDamage(result);
-
-					if (result.success) {
-						defects = convertDetectionsToDefects(
-							result.detections ?? [],
-							result.image_width || photo.width,
-							result.image_height || photo.height,
-							side,
-							id,
-						);
-					} else {
-						setDamageError("Deteksi kerusakan tidak berhasil memproses foto.");
-					}
-				} else if (damageOutcome.status === "failed") {
-					setDamageError(`Deteksi kerusakan gagal: ${damageOutcome.error}`);
+				if (damageOutcome.status === "failed") {
+					setDamageError(
+						`Deteksi kerusakan gagal: ${damageOutcome.error}. Sisi ini belum dicek.`,
+					);
+				}
+				if (dentOutcome.status === "done") defects = dentOutcome.data;
+				if (dentOutcome.status === "failed") {
+					setDamageError(
+						`Deteksi penyok gagal: ${dentOutcome.error}. Sisi ini belum dicek penyoknya.`,
+					);
+				}
+				if (rustOutcome.status === "failed") {
+					setRustError(
+						`Deteksi karat gagal: ${rustOutcome.error}. Sisi ini belum dicek karatnya.`,
+					);
 				}
 
 				const attempted = [ocrOutcome, damageOutcome].filter(
@@ -666,6 +607,7 @@ export default function UploadPhotosPage() {
 					width: photo.width,
 					height: photo.height,
 					defects,
+					rustScan,
 				};
 			} else {
 				return;
@@ -740,13 +682,6 @@ export default function UploadPhotosPage() {
 		const finalIsoCheck = validateIso6346(containerId);
 		const finalIsoMeta = mapIsoCodeMeta(isoCode);
 
-		// Hitung total defect dari semua sisi
-		const totalDefects = SIDES.reduce(
-			(sum, s) => sum + (allCaptures[s]?.defects.length ?? 0),
-			0,
-		);
-		const riskLevel: RiskLevel = totalDefects > 0 ? "MEDIUM" : "LOW";
-
 		// Bangun captures lengkap dari semua sisi
 		const captures = SIDES.reduce(
 			(acc, s) => {
@@ -762,7 +697,7 @@ export default function UploadPhotosPage() {
 			{} as Record<ContainerSide, CameraCapture>,
 		);
 
-		const inspection: InspectionRecord = {
+		const scanned: InspectionRecord = {
 			id: inspectionId,
 			reportNumber,
 			containerId: finalIsoCheck.isValidFormat
@@ -777,7 +712,7 @@ export default function UploadPhotosPage() {
 			gateName,
 			hazmatStatus: "N/A",
 			sealStatus: "Intact",
-			riskLevel,
+			riskLevel: "LOW",
 			status: "To Be Reviewed",
 			capturedBy,
 			contact: "+62 884-0795-323",
@@ -791,6 +726,28 @@ export default function UploadPhotosPage() {
 			wmsSynced: true,
 			captures,
 		};
+
+		if (!sideSizeCm(isoCode, side)) {
+			setFinishError(
+				`Kode ISO "${isoCode}" tidak dikenal, luas kerusakan tidak bisa dihitung. Isi kode seperti 22G1 atau 45G1.`,
+			);
+			return;
+		}
+		setFinishError(null);
+
+		// Panel karat yang ditagih, dibandingkan dengan scan masuk kontainer yang sama
+		const entry =
+			stage === "At Entry" ? null : findEntryScan(scanned, inspections);
+		const inspection = applyRustLimit(
+			markNewDamage(sizeDamage(scanned), entry),
+			entry,
+			rateCard.rustLimitPct,
+		);
+		const { riskLevel } = inspection;
+		const totalDefects = SIDES.reduce(
+			(sum, s) => sum + inspection.captures[s].defects.length,
+			0,
+		);
 
 		setActiveSide(side);
 
@@ -806,6 +763,8 @@ export default function UploadPhotosPage() {
 			read: false,
 		});
 
+		// Next.js dapat mempertahankan state halaman ini; mulai kosong untuk kontainer berikutnya.
+		resetFullInspection();
 		router.push("/");
 	};
 
@@ -876,8 +835,39 @@ export default function UploadPhotosPage() {
 								alt={`Photo of container ${side}`}
 								width={preview.width}
 								height={preview.height}
-								rounded='rounded-lg'
-							/>
+								rounded='rounded-lg'>
+								{pending ? (
+									<>
+										<DetectionArea area={area} />
+										{pending.capture.rustScan && (
+											<RustOverlay
+												scan={pending.capture.rustScan}
+												side={pending.capture.side}
+											/>
+										)}
+										{pending.capture.defects.map((d) => (
+											<div
+												key={d.id}
+												className='absolute z-10 border-2 rounded-[2px]'
+												style={{
+													left: `${d.bbox.x}%`,
+													top: `${d.bbox.y}%`,
+													width: `${d.bbox.w}%`,
+													height: `${d.bbox.h}%`,
+													borderColor: getDefectColor(d.type).stroke,
+												}}
+											/>
+										))}
+									</>
+								) : photo && (area || drawing) ? (
+									<DetectionArea
+										area={area}
+										src={photo.url}
+										panels={SIDE_ANALYSIS[side].rust}
+										onChange={scanning ? undefined : setArea}
+									/>
+								) : null}
+							</ImageFrame>
 						) : (
 							<div className='aspect-[4/3] bg-yard rounded-lg border-2 border-dashed border-line-strong flex flex-col items-center justify-center gap-3 text-center p-6'>
 								<div className='w-16 h-16 rounded-full bg-line flex items-center justify-center'>
@@ -920,13 +910,67 @@ export default function UploadPhotosPage() {
 							Selected: {photo.file.name} · {photo.width} × {photo.height} px
 						</div>
 					)}
+					{photo && (
+						<div className='flex flex-wrap items-center gap-3 text-sm text-ink-2'>
+							<button
+								type='button'
+								disabled={scanning}
+								onClick={() => {
+									if (analyzed) {
+										// Hasil lama milik area lama: buang, lalu foto dianalisis ulang.
+										clearResults();
+										setAnalyzed(false);
+										setPending(null);
+										setDrawing(true);
+									} else {
+										setArea(null);
+										setDrawing(!area && !drawing);
+									}
+								}}
+								className={btn.secondary}>
+								{analyzed
+									? "Change area and analyse again"
+									: area
+										? "Remove area"
+										: drawing
+											? "Cancel"
+											: "Mark container area"}
+							</button>
+							<span className='flex-1 min-w-48'>
+								{analyzed
+									? area
+										? "Only the marked area was checked for damage."
+										: "The whole photo was checked for damage."
+									: area
+										? "Drag each corner exactly onto a corner of the container side. Only this area is checked, and an angled photo is straightened before measuring."
+										: drawing
+											? "Drag over the container, then adjust each corner."
+											: "No area marked: the whole photo is checked for damage."}
+							</span>
+						</div>
+					)}
 
 					{ocr && <OcrResultCard result={ocr} />}
-					{damage && (
-						<DamageResultCard result={damage} mappedCount={mappedCount} />
+					{pending && !damageError && (
+						<DamageResultCard capture={pending.capture} />
+					)}
+					{pending?.capture.rustScan && (
+						<RustPanels
+							scan={pending.capture.rustScan}
+							side={pending.capture.side}
+						/>
 					)}
 					{ocrError && <ErrorNotice message={ocrError} />}
 					{damageError && <ErrorNotice message={damageError} />}
+					{photoCheck?.retake.map((reason) => (
+						<ErrorNotice key={reason} message={reason} />
+					))}
+					{photoCheck?.corrected.map((note) => (
+						<p key={note} className='text-sm text-ink-2'>
+							{note}
+						</p>
+					))}
+					{rustError && <ErrorNotice message={rustError} />}
 
 					<div>
 						<div className='text-sm text-ink-2 mb-2'>
@@ -1157,11 +1201,12 @@ export default function UploadPhotosPage() {
 							Finish inspection & submit
 						</button>
 					)}
+					{finishError && <ErrorNotice message={finishError} />}
 
 					<p className='text-sm text-ink-3'>
 						{allSidesCompleted
 							? "✓ Semua sisi selesai di-scan. Klik 'Finish inspection' untuk menyimpan."
-							: "OCR reads container information while the damage model detects visible damage. Review and correct AI findings before saving each side."}
+							: "OCR reads container information while the damage models look for rust and dents. Review and correct AI findings before saving each side."}
 					</p>
 				</div>
 			</form>

@@ -43,12 +43,16 @@ export interface DefectItem {
   label: string; // e.g., "RUST - MINOR", "SMALL DENT", "DENT AND RUST"
   severity: SeverityLevel;
   side: ContainerSide;
-  panelSection: number; // e.g. 1..6 bay index
+  panelSection: number; // 1 top left, 2 top right, 3 bottom left, 4 bottom right
   areaCm2: number;
   /** Longest side of the box in cm: the length of a scratch or crack, the width of a dent. */
   lengthCm?: number;
-  /** Dent depth measured by the surveyor, in mm. Photos cannot show depth, so it stays empty until measured. */
+  /** Dent depth measured by the surveyor, in mm. It stays empty until measured; see depthEstMm for the guess. */
   depthMm?: number;
+  /** Dent depth guessed from the shading in the photo, in mm. Never a measurement. */
+  depthEstMm?: number;
+  /** The same guess as a share of the dent's short side, as the Damage API returns it. */
+  depthRelief?: number;
   /** Scratch goes through the paint to bare metal. */
   toMetal?: boolean;
   confidence: number; // 0..1
@@ -69,6 +73,20 @@ export interface DefectItem {
   };
 }
 
+/** Result of the rust model for one photo. Coordinates are % of the photo. */
+export interface RustScan {
+  /** No container area was marked, so background counted as container. */
+  wholePhoto: boolean;
+  corners: [number, number][];
+  thresholdPct: number;
+  /** box: x1, y1, x2, y2 in 0..1 of the container side. modelPct: the model's % before a person corrected it. */
+  panels: { index: number; box: [number, number, number, number]; pct: number; over: boolean; dismissed?: boolean; modelPct?: number }[];
+  /** Outline of each rust spot. */
+  spots: [number, number][][];
+  /** A person's corrections: spots that are not rust (by index), and rust the model missed. */
+  edits?: { removed: number[]; added: [number, number][][] };
+}
+
 export interface CameraCapture {
   side: ContainerSide;
   cameraId: string;
@@ -78,6 +96,8 @@ export interface CameraCapture {
   width?: number;
   height?: number;
   defects: DefectItem[];
+  /** Missing when the rust model did not check this photo. */
+  rustScan?: RustScan;
   ocrBbox?: { x: number; y: number; w: number; h: number };
   isoBbox?: { x: number; y: number; w: number; h: number };
   plateBbox?: { x: number; y: number; w: number; h: number };
@@ -142,6 +162,8 @@ export interface RateCard {
   currency: CurrencyCode;
   /** Base cost per cm2 in IDR (converted dynamically for display) */
   ratesPerCm2Idr: Record<DefectType, number>;
+  /** A panel with more rust than this % is billed for its whole area. */
+  rustLimitPct: number;
   severityMultiplier: Record<SeverityLevel, number>;
   /** Length and depth price lists; these replace the per-cm² price once a size is known. */
   measure: MeasureRules;

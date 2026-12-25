@@ -1,3 +1,5 @@
+import { dentSeverity } from '@/lib/dent';
+import { panelOf } from '@/lib/rust';
 import { CameraCapture, ContainerSide, DefectItem, SeverityLevel } from '@/types/cdd';
 import { DATASET_IMAGES, DatasetKey } from '@/lib/dataset-images.generated';
 
@@ -19,12 +21,6 @@ const SEVERITY_WORD: Record<SeverityLevel, string> = {
   MODERATE: 'moderate',
   MAJOR: 'major',
 };
-
-function dentSeverity(cm2: number): SeverityLevel {
-  if (cm2 < 600) return 'MINOR';
-  if (cm2 < 2500) return 'MODERATE';
-  return 'MAJOR';
-}
 
 function rustSeverity(cm2: number): SeverityLevel {
   if (cm2 < 800) return 'SLIGHTLY';
@@ -73,7 +69,7 @@ export function captureFromDataset(key: DatasetKey, side: ContainerSide, opts: D
       label: `${isDent ? 'Dent' : 'Rust'}, ${SEVERITY_WORD[severity]}`,
       severity,
       side,
-      panelSection: Math.min(6, Math.max(1, Math.ceil(cx / (100 / 6)))),
+      panelSection: panelOf(b),
       areaCm2,
       lengthCm: Math.round(Math.max((b.w / 100) * sceneW, (b.h / 100) * sceneH) * 10) / 10,
       confidence: 0.84 + ((i * 37) % 14) / 100,

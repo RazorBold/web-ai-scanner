@@ -4,18 +4,17 @@ import React, { Suspense, useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image"; // ← tambah
 import { useSearchParams } from "next/navigation";
-import { AlertTriangle, Check, GitCompare, Printer } from "lucide-react";
+import { ClipboardCheck, GitCompare, Printer } from "lucide-react";
 import { useScanner } from "@/context/ScannerContext";
-import { ContainerSide, DefectItem } from "@/types/cdd";
+import { ContainerSide } from "@/types/cdd";
 import {
-	calculateDefectCost,
 	formatCurrency,
 	getDefectColor,
 } from "@/lib/iso6346";
+import { DamageBreakdown } from "@/components/DamageBreakdown";
 import { ImageFrame } from "@/components/ImageFrame";
-import { showsLength, takesDepth } from "@/lib/measure";
 import { DATASET_CREDIT } from "@/lib/dataset-captures";
-import { reviewOf, reviewTotals } from "@/lib/damage-review";
+import { reviewTotals } from "@/lib/damage-review";
 import {
 	ContainerMark,
 	RiskChip,
@@ -38,7 +37,8 @@ function ReportContent() {
 		inspections,
 		activeInspectionId,
 		rateCard,
-		updateInspectionStatus,
+		setActiveInspectionId,
+		checkOf,
 		getInspectionTotals,
 	} = useScanner();
 
@@ -54,15 +54,6 @@ function ReportContent() {
 
 	const totals = getInspectionTotals(report);
 	const review = reviewTotals(report, rateCard);
-
-	const allDefects = useMemo(() => {
-		const items: DefectItem[] = [];
-		for (const s of SIDES) {
-			const cap = report?.captures[s];
-			if (cap?.defects) items.push(...cap.defects);
-		}
-		return items;
-	}, [report]);
 
 	const sidesWithPhotos = useMemo(() => {
 		if (!report) return [];
@@ -133,21 +124,15 @@ function ReportContent() {
 					</select>
 				</div>
 				<div className='flex flex-wrap items-center gap-2'>
-					<button
-						type='button'
-						onClick={() => updateInspectionStatus(report.id, "Flagged")}
-						className={`${btn.secondary} hover:border-stop hover:text-stop`}>
-						<AlertTriangle className='w-4 h-4' />
-						Flag
-					</button>
-					<button
-						type='button'
-						onClick={() => updateInspectionStatus(report.id, "Approved")}
-						className={btn.secondary}
-						disabled={report.status === "Approved"}>
-						<Check className='w-4 h-4' />
-						{report.status === "Approved" ? "Approved" : "Approve"}
-					</button>
+					{report.status !== "Approved" && (
+						<Link
+							href='/review'
+							onClick={() => setActiveInspectionId(report.id)}
+							className={btn.secondary}>
+							<ClipboardCheck className='w-4 h-4' />
+							Final check
+						</Link>
+					)}
 					<button
 						type='button'
 						onClick={() => window.print()}
@@ -209,7 +194,7 @@ function ReportContent() {
 					<div className='p-4'>
 						<div className='text-sm text-ink-3'>Damaged area</div>
 						<div className='font-display text-3xl font-semibold'>
-							{totals.totalAreaCm2.toLocaleString("en-US", {
+							{totals.totalAreaCm2.toLocaleString("id-ID", {
 								maximumFractionDigits: 0,
 							})}
 							<span className='ml-1 text-lg text-ink-2'>cm²</span>
@@ -234,7 +219,7 @@ function ReportContent() {
 
 				<section>
 					<div className='flex flex-wrap items-baseline justify-between gap-3 mb-2'>
-						<h2 className='font-display text-xl font-semibold'>Damage log</h2>
+						<h2 className='font-display text-xl font-semibold'>Damage by type</h2>
 						<span className='text-sm text-ink-3'>
 							{review.decided === review.total
 								? "Every finding has been decided."
@@ -247,117 +232,7 @@ function ReportContent() {
 							</Link>
 						</span>
 					</div>
-					<table className='w-full text-left text-sm'>
-						<thead>
-							<tr className='border-y-2 border-ink text-ink'>
-								<th className='py-2 pr-3 font-semibold w-10'>No.</th>
-								<th className='py-2 pr-3 font-semibold'>Finding</th>
-								<th className='py-2 pr-3 font-semibold'>Where</th>
-								<th className='py-2 pr-3 font-semibold'>Since</th>
-								<th className='py-2 pr-3 font-semibold text-right'>
-									Area, cm²
-								</th>
-								<th className='py-2 pr-3 font-semibold'>Condition</th>
-								<th className='py-2 pr-3 font-semibold text-right'>Estimate</th>
-								<th className='py-2 font-semibold text-right'>Charged</th>
-							</tr>
-						</thead>
-						<tbody className='divide-y divide-line'>
-							{allDefects.length === 0 ? (
-								<tr>
-									<td colSpan={8} className='py-6 text-center text-ink-2'>
-										No damage recorded in this survey.
-									</td>
-								</tr>
-							) : (
-								allDefects.map((d, idx) => {
-									const r = reviewOf(d, rateCard.measure);
-									const cost = calculateDefectCost(d, rateCard);
-									return (
-										<tr key={d.id}>
-											<td className='py-2 pr-3'>
-												<span
-													className='inline-flex w-6 h-6 rounded text-xs font-bold items-center justify-center'
-													style={{
-														backgroundColor: getDefectColor(d.type, d.severity)
-															.stroke,
-													}}>
-													{d.markerNumber || idx + 1}
-												</span>
-											</td>
-											<td className='py-2 pr-3 font-medium'>{d.label}</td>
-											<td className='py-2 pr-3 text-ink-2 whitespace-nowrap'>
-												{SIDE_LABEL[d.side]}, panel {d.panelSection}
-											</td>
-											<td className='py-2 pr-3'>
-												{d.isNewDamage ? (
-													<span className='font-semibold text-signal-700'>
-														New
-													</span>
-												) : (
-													<span className='text-ink-3'>Before entry</span>
-												)}
-											</td>
-											<td className='py-2 pr-3 text-right'>
-												{d.areaCm2.toFixed(1)}
-												{showsLength(d.type) && d.lengthCm != null && (
-													<span className='block text-xs text-ink-3 whitespace-nowrap'>
-														{d.lengthCm.toFixed(0)} cm long
-														{d.toMetal ? ", bare metal" : ""}
-													</span>
-												)}
-												{takesDepth(d.type) && d.depthMm != null && (
-													<span className='block text-xs text-ink-3 whitespace-nowrap'>
-														{d.depthMm} mm deep
-													</span>
-												)}
-											</td>
-											<td className='py-2 pr-3 whitespace-nowrap'>
-												{r.tolerated ? (
-													<span className='text-ok'>Normal wear</span>
-												) : (
-													<span className='font-medium'>Needs repair</span>
-												)}
-											</td>
-											<td className='py-2 pr-3 text-right text-ink-2 whitespace-nowrap'>
-												{formatCurrency(cost, rateCard.currency)}
-											</td>
-											<td className='py-2 text-right whitespace-nowrap'>
-												{r.billable ? (
-													<span className='font-semibold'>
-														{formatCurrency(cost, rateCard.currency)}
-													</span>
-												) : (
-													<span className='text-ink-3'>No charge</span>
-												)}
-											</td>
-										</tr>
-									);
-								})
-							)}
-						</tbody>
-						{allDefects.length > 0 && (
-							<tfoot>
-								<tr className='border-t-2 border-ink'>
-									<td colSpan={4} className='py-2 font-semibold'>
-										Total
-									</td>
-									<td className='py-2 pr-3 text-right font-semibold'>
-										{totals.totalAreaCm2.toFixed(1)}
-									</td>
-									<td className='py-2 pr-3 text-ink-2'>
-										{review.tolerated} normal wear
-									</td>
-									<td className='py-2 pr-3 text-right font-semibold whitespace-nowrap'>
-										{formatCurrency(totals.totalCost, rateCard.currency)}
-									</td>
-									<td className='py-2 text-right font-bold text-harbor whitespace-nowrap'>
-										{formatCurrency(review.billableCost, rateCard.currency)}
-									</td>
-								</tr>
-							</tfoot>
-						)}
-					</table>
+					<DamageBreakdown inspection={report} rateCard={rateCard} full />
 				</section>
 
 				<section className='space-y-6'>
@@ -399,7 +274,7 @@ function ReportContent() {
 											</span>
 										}>
 										{cap.defects.map((d) => {
-											const c = getDefectColor(d.type, d.severity).stroke;
+											const c = getDefectColor(d.type).stroke;
 											return (
 												<div
 													key={d.id}
@@ -449,7 +324,7 @@ function ReportContent() {
 						Surveyor, {report.capturedBy}
 					</div>
 					<div className='pt-2 border-t border-ink-3'>
-						Approved by, {report.manager}
+						Approved by, {(report.status === "Approved" && checkOf(report.id).by) || report.manager}
 					</div>
 				</footer>
 			</article>

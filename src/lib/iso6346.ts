@@ -1,4 +1,4 @@
-import { CurrencyCode, DefectItem, DefectType, RateCard, SeverityLevel } from '@/types/cdd';
+import { CurrencyCode, DefectItem, DefectType, RateCard } from '@/types/cdd';
 import { DEFAULT_MEASURE_RULES, assessMeasured } from '@/lib/measure';
 
 const CHAR_VALUES: Record<string, number> = {
@@ -85,6 +85,7 @@ export const DEFAULT_RATE_CARD: RateCard = {
     STAIN: 45,
     SEAL_ANOMALY: 250000,
   },
+  rustLimitPct: 10,
   severityMultiplier: {
     SLIGHTLY: 0.75,
     MINOR: 1.0,
@@ -113,25 +114,26 @@ export function formatCurrency(amount: number, currency: CurrencyCode): string {
   return `${symbol} ${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-export function getDefectColor(type: DefectType, severity: SeverityLevel): {
+/** One colour per damage class, so colour alone says what was found; how bad it is, is written out. */
+export function getDefectColor(type: DefectType): {
   stroke: string;
   bg: string;
   text: string;
   badge: string;
 } {
-  // Strokes are drawn over photos, so they stay saturated; the four groups
+  // Strokes are drawn over photos, so they stay saturated; the classes
   // read apart on blue, white, grey and rust-brown containers alike.
-  if (type === 'HOLE' || type === 'SEAL_ANOMALY' || severity === 'MAJOR') {
+  if (type === 'HOLE') {
     return {
-      stroke: '#e0301e',
+      stroke: '#ff5a47',
       bg: 'rgba(224, 48, 30, 0.22)',
       text: '#c42b1c',
       badge: 'bg-stop-50 text-stop border-stop/30',
     };
   }
-  if (type === 'DENT' || type === 'DEFORMATION' || type === 'CRACK') {
+  if (type === 'DENT' || type === 'DEFORMATION') {
     return {
-      stroke: '#f26a1b',
+      stroke: '#ff9a3d',
       bg: 'rgba(242, 106, 27, 0.22)',
       text: '#b9500f',
       badge: 'bg-signal-50 text-signal-700 border-signal/30',
@@ -143,6 +145,14 @@ export function getDefectColor(type: DefectType, severity: SeverityLevel): {
       bg: 'rgba(20, 184, 212, 0.22)',
       text: '#0e7490',
       badge: 'bg-cyan-50 text-cyan-800 border-cyan-600/30',
+    };
+  }
+  if (type !== 'SCRATCH') {
+    return {
+      stroke: '#c3cbd6',
+      bg: 'rgba(195, 203, 214, 0.3)',
+      text: '#475569',
+      badge: 'bg-yard text-ink-2 border-line-strong',
     };
   }
   return {

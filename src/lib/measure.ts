@@ -90,11 +90,18 @@ export function assessMeasured(d: Measurable, rules: MeasureRules): Assessment |
 
 /** Length of a box in cm: its longest side, or the diagonal when it is closer to square. */
 export function estimateLengthCm(box: { w: number; h: number }, frame: { width?: number; height?: number }) {
+  return lengthOfBox(...roughSizeCm(box, frame));
+}
+
+/** Rough width and height of a box in cm, when the container size cannot be used. */
+export function roughSizeCm(box: { w: number; h: number }, frame: { width?: number; height?: number }): [number, number] {
   const aspect = frame.width && frame.height ? frame.width / frame.height : 16 / 9;
   const sceneW = aspect > 2.5 ? 1600 : 300;
-  const sceneH = sceneW / aspect;
-  const w = (box.w / 100) * sceneW;
-  const h = (box.h / 100) * sceneH;
+  return [(box.w / 100) * sceneW, ((box.h / 100) * sceneW) / aspect];
+}
+
+/** Same, for a box whose real width and height in cm are known. */
+export function lengthOfBox(w: number, h: number) {
   const long = Math.max(w, h);
   const short = Math.min(w, h);
   const length = short * 2 > long ? Math.hypot(w, h) : long;

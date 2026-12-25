@@ -141,15 +141,17 @@ export function Box({
   children,
   className = '',
   bodyClassName = 'p-4',
+  id,
 }: {
   title: React.ReactNode;
   action?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
   bodyClassName?: string;
+  id?: string;
 }) {
   return (
-    <section className={`${panel} overflow-hidden ${className}`}>
+    <section id={id} className={`${panel} overflow-hidden scroll-mt-20 ${className}`}>
       <header className="h-12 px-4 flex items-center justify-between gap-3 border-b border-line bg-[#f8fafc]">
         <h2 className="text-[15px] font-semibold text-ink truncate">{title}</h2>
         {action && <div className="flex items-center gap-2 shrink-0">{action}</div>}

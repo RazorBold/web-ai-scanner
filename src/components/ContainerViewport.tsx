@@ -1,10 +1,13 @@
 'use client';
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { CameraCapture, DefectItem, RateCard, ViewMode } from '@/types/cdd';
-import { calculateDefectCost, formatCurrency, getDefectColor } from '@/lib/iso6346';
-import { Trash2 } from 'lucide-react';
+import { formatCurrency, getDefectColor } from '@/lib/iso6346';
 import { ImageFrame } from '@/components/ImageFrame';
+import { rustPanelCode } from '@/lib/rust';
+import { classColor, classOf, groupByClass } from '@/lib/damage-class';
+import { SEVERITY_WORD, defectLabel } from '@/lib/damage-review';
+import { RustOverlay, RustPanels } from '@/components/RustOverlay';
 
 interface ContainerViewportProps {
   capture: CameraCapture;
@@ -13,19 +16,11 @@ interface ContainerViewportProps {
   trailerPlate: string;
   viewMode: ViewMode;
   rateCard: RateCard;
-  editable?: boolean;
-  onDeleteDefect?: (defectId: string) => void;
-  onUpdateDefect?: (defectId: string, patch: Partial<DefectItem>) => void;
   /** The card is full screen: photos grow to fill it and findings get their names. */
   expanded?: boolean;
-  /** Drag on the photo to draw a box; it is handed to onDrawn. */
-  drawing?: boolean;
-  onDrawn?: (box: Box) => void;
-  /** A drawn box waiting for its details, shown until saved or cancelled. */
-  draft?: Box | null;
+  /** Finding picked elsewhere on the page, highlighted on the photo. */
+  focusId?: string | null;
 }
-
-type Box = { x: number; y: number; w: number; h: number };
 
 const SIDE_NAME: Record<CameraCapture['side'], string> = {
   LEFT: 'left side',
@@ -41,41 +36,16 @@ export function ContainerViewport({
   trailerPlate,
   viewMode,
   rateCard,
-  editable = false,
-  onDeleteDefect,
-  onUpdateDefect,
   expanded = false,
-  drawing = false,
-  onDrawn,
-  draft = null,
+  focusId = null,
 }: ContainerViewportProps) {
   const fit = expanded;
-  const [hoveredDefectId, setHoveredDefectId] = useState<string | null>(null);
-  const costSummary = useMemo(() => {
-    let totalArea = 0;
-    let totalCost = 0;
-    const byCategory = new Map<string, { label: string; area: number; cost: number; color: string }>();
-
-    for (const d of capture.defects) {
-      const c = calculateDefectCost(d, rateCard);
-      totalArea += d.areaCm2;
-      totalCost += c;
-      const key = `${d.type}-${d.severity}`;
-      const existing = byCategory.get(key);
-      if (existing) {
-        existing.area += d.areaCm2;
-        existing.cost += c;
-      } else {
-        byCategory.set(key, {
-          label: `${titleCase(d.type)}, ${d.severity.toLowerCase()}`,
-          area: d.areaCm2,
-          cost: c,
-          color: getDefectColor(d.type, d.severity).stroke,
-        });
-      }
-    }
-    return { totalArea, totalCost, categories: Array.from(byCategory.values()) };
-  }, [capture.defects, rateCard]);
+  const [pointedId, setHoveredDefectId] = useState<string | null>(null);
+  const hoveredDefectId = pointedId ?? focusId;
+  const groups = useMemo(() => groupByClass(capture.defects, rateCard), [capture.defects, rateCard]);
+  const found = groups.filter((g) => g.defects.length > 0);
+  const totalArea = capture.defects.reduce((sum, d) => sum + d.areaCm2, 0);
+  const totalCost = groups.reduce((sum, g) => sum + g.costTotal, 0);
 
   if (viewMode === 'quad') {
     return (
@@ -110,10 +80,9 @@ export function ContainerViewport({
         onHoverDefect={setHoveredDefectId}
         maxRatio={2.4}
         fit={fit}
-        drawing={drawing}
-        onDrawn={onDrawn}
-        draft={draft}
       />
+
+      {(viewMode === 'markers' || viewMode === 'cost') && capture.rustScan && <RustPanels scan={capture.rustScan} side={capture.side} />}
 
       {viewMode === 'markers' && (
         <div className={`border-t border-line ${expanded ? 'pt-2' : 'pt-4'}`}>
@@ -121,66 +90,51 @@ export function ContainerViewport({
             <h3 className={`${expanded ? 'text-sm' : 'text-[15px]'} font-semibold text-ink`}>
               {capture.defects.length} {capture.defects.length === 1 ? 'finding' : 'findings'} on the {SIDE_NAME[capture.side]}
             </h3>
-            {editable && (
-              <span className="text-sm text-ink-3">Remove a marker if the model got it wrong.</span>
-            )}
           </div>
           {capture.defects.length === 0 ? (
             <p className="text-sm text-ok">No damage found on this side.</p>
           ) : (
-            <ul className={`grid gap-x-6 ${expanded ? 'grid-cols-2 md:grid-cols-3 xl:grid-cols-4 text-xs' : 'grid-cols-1 sm:grid-cols-2 text-sm'}`}>
-              {capture.defects.map((defect) => {
-                const colors = getDefectColor(defect.type, defect.severity);
-                const active = hoveredDefectId === defect.id;
-                return (
-                  <li
-                    key={defect.id}
-                    onMouseEnter={() => setHoveredDefectId(defect.id)}
-                    onMouseLeave={() => setHoveredDefectId(null)}
-                    className={`flex items-center ${expanded ? 'gap-2 py-1' : 'gap-3 py-2'} border-b border-line transition-colors ${active ? 'bg-harbor-50 -mx-2 px-2 rounded' : ''}`}
-                  >
-                    <span
-                      className={`${expanded ? 'w-5 h-5 text-[10px]' : 'w-6 h-6 text-xs'} rounded font-bold flex items-center justify-center shrink-0 text-ink`}
-                      style={{ backgroundColor: colors.stroke }}
-                    >
-                      {defect.markerNumber}
-                    </span>
-                    <span className="flex-1 min-w-0 truncate text-ink">{defect.label}</span>
-                    {defect.isNewDamage && (
-                      <span className="px-1.5 py-0.5 rounded bg-signal-50 text-signal-700 text-xs font-semibold shrink-0">
-                        New
-                      </span>
-                    )}
-                    <span className="text-ink-3 shrink-0" title="Model confidence">
-                      {Math.round(defect.confidence * 100)}%
-                    </span>
-                    {editable && onUpdateDefect && (
-                      <select
-                        value={defect.type}
-                        onChange={(e) => onUpdateDefect(defect.id, { type: e.target.value as DefectItem['type'], label: e.target.value })}
-                        className="w-24 rounded border border-line bg-paper px-1 py-0.5 text-xs text-ink"
-                        aria-label={`Edit marker ${defect.markerNumber} type`}
+            found.map((g) => (
+              <div key={g.id} className="mb-3 last:mb-0">
+                <h4 className="flex items-center gap-2 text-sm font-semibold text-ink">
+                  <span className="w-3 h-3 rounded-sm" style={{ backgroundColor: classColor(g) }} />
+                  {g.label} ({g.defects.length})
+                </h4>
+                <ul className={`grid gap-x-6 ${expanded ? 'grid-cols-2 md:grid-cols-3 xl:grid-cols-4 text-xs' : 'grid-cols-1 sm:grid-cols-2 text-sm'}`}>
+                  {g.defects.map((defect) => {
+                    const colors = getDefectColor(defect.type);
+                    const active = hoveredDefectId === defect.id;
+                    return (
+                      <li
+                        key={defect.id}
+                        onMouseEnter={() => setHoveredDefectId(defect.id)}
+                        onMouseLeave={() => setHoveredDefectId(null)}
+                        className={`flex items-center ${expanded ? 'gap-2 py-1' : 'gap-3 py-2'} border-b border-line transition-colors ${active ? 'bg-harbor-50 -mx-2 px-2 rounded' : ''}`}
                       >
-                        <option value="RUST">Rust</option>
-                        <option value="DENT">Dent</option>
-                        <option value="DEFORMATION">Deformation</option>
-                        <option value="SCRATCH">Scratch</option>
-                      </select>
-                    )}
-                    {editable && onDeleteDefect && (
-                      <button
-                        type="button"
-                        onClick={() => onDeleteDefect(defect.id)}
-                        className="p-1 -mr-1 rounded text-ink-3 hover:text-stop hover:bg-stop-50 transition-colors"
-                        aria-label={`Remove marker ${defect.markerNumber}`}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
+                        <span
+                          className={`${expanded ? 'w-5 h-5 text-[10px]' : 'w-6 h-6 text-xs'} rounded font-bold flex items-center justify-center shrink-0 text-ink`}
+                          style={{ backgroundColor: colors.stroke }}
+                        >
+                          {defect.markerNumber}
+                        </span>
+                        {rustPanelCode(defect) && (
+                          <span className="font-semibold text-ink-2 shrink-0">{rustPanelCode(defect)}</span>
+                        )}
+                        <span className="flex-1 min-w-0 truncate text-ink">{defectLabel(defect.type, defect.severity)}</span>
+                        {defect.isNewDamage && (
+                          <span className="px-1.5 py-0.5 rounded bg-signal-50 text-signal-700 text-xs font-semibold shrink-0">
+                            New
+                          </span>
+                        )}
+                        <span className="text-ink-3 shrink-0" title="Model confidence">
+                          {Math.round(defect.confidence * 100)}%
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))
           )}
         </div>
       )}
@@ -191,36 +145,36 @@ export function ContainerViewport({
             <div>
               <div className="text-sm text-ink-3">Damaged area, {SIDE_NAME[capture.side]}</div>
               <div className="font-display text-3xl font-semibold text-ink">
-                {costSummary.totalArea.toLocaleString('en-US', { maximumFractionDigits: 1 })}
+                {totalArea.toLocaleString('id-ID', { maximumFractionDigits: 0 })}
                 <span className="ml-1 text-lg text-ink-2">cm²</span>
               </div>
             </div>
             <div className="text-right">
               <div className="text-sm text-ink-3">Repair estimate</div>
               <div className="font-display text-3xl font-semibold text-harbor">
-                {formatCurrency(costSummary.totalCost, rateCard.currency)}
+                {formatCurrency(totalCost, rateCard.currency)}
               </div>
             </div>
           </div>
 
-          {costSummary.categories.length === 0 ? (
+          {found.length === 0 ? (
             <p className="pt-3 text-sm text-ok">Nothing to repair on this side.</p>
           ) : (
             <table className="w-full mt-1 text-sm">
               <tbody>
-                {costSummary.categories.map((cat) => (
-                  <tr key={cat.label} className="border-b border-line last:border-0">
+                {found.map((g) => (
+                  <tr key={g.id} className="border-b border-line last:border-0">
                     <td className="py-2">
                       <span className="inline-flex items-center gap-2">
-                        <span className="w-3 h-3 rounded-sm" style={{ backgroundColor: cat.color }} />
-                        {cat.label}
+                        <span className="w-3 h-3 rounded-sm" style={{ backgroundColor: classColor(g) }} />
+                        {g.label}, {g.defects.length} {g.defects.length === 1 ? 'finding' : 'findings'}
                       </span>
                     </td>
                     <td className="py-2 text-right text-ink-2">
-                      {Math.round(cat.area).toLocaleString('en-US')} cm²
+                      {Math.round(g.defects.reduce((sum, d) => sum + d.areaCm2, 0)).toLocaleString('id-ID')} cm²
                     </td>
                     <td className="py-2 pl-6 text-right font-semibold text-ink">
-                      {formatCurrency(cat.cost, rateCard.currency)}
+                      {formatCurrency(g.costTotal, rateCard.currency)}
                     </td>
                   </tr>
                 ))}
@@ -242,11 +196,6 @@ const QUAD: { mode: PanelMode; label: string }[] = [
   { mode: 'markers', label: 'Damage' },
 ];
 
-function titleCase(s: string) {
-  const t = s.replace('_', ' ').toLowerCase();
-  return t.charAt(0).toUpperCase() + t.slice(1);
-}
-
 function SinglePanel({
   title,
   capture,
@@ -260,9 +209,6 @@ function SinglePanel({
   minRatio,
   showLabels = false,
   fit,
-  drawing = false,
-  onDrawn,
-  draft = null,
 }: {
   title?: string;
   capture: CameraCapture;
@@ -278,9 +224,6 @@ function SinglePanel({
   fit?: boolean;
   /** Print each finding's name beside its number (room for it when enlarged). */
   showLabels?: boolean;
-  drawing?: boolean;
-  onDrawn?: (box: Box) => void;
-  draft?: Box | null;
 }) {
   return (
 		<ImageFrame
@@ -310,6 +253,10 @@ function SinglePanel({
 						Upload a {capture.side.toLowerCase()} photo to inspect this side.
 					</span>
 				</div>
+			)}
+
+			{(mode === "markers" || mode === "cost") && capture.rustScan && (
+				<RustOverlay scan={capture.rustScan} side={capture.side} />
 			)}
 
 			{mode === "heatmap" && (
@@ -368,7 +315,7 @@ function SinglePanel({
 					preserveAspectRatio='none'
 					className='absolute inset-0 w-full h-full pointer-events-none z-10'>
 					{capture.defects.map((d) => {
-						const colors = getDefectColor(d.type, d.severity);
+						const colors = getDefectColor(d.type);
 						return (
 							<rect
 								key={`mask-${d.id}`}
@@ -390,7 +337,7 @@ function SinglePanel({
 			{mode === "markers" && (
 				<div className='absolute inset-0 z-10'>
 					{capture.defects.map((d: DefectItem) => {
-						const colors = getDefectColor(d.type, d.severity);
+						const colors = getDefectColor(d.type);
 						const isHovered = hoveredDefectId === d.id;
 						return (
 							<div
@@ -411,32 +358,15 @@ function SinglePanel({
 									className='absolute -top-[22px] -left-[2px] min-w-[22px] h-5 px-1 rounded-t-[3px] text-xs font-bold text-ink flex items-center justify-center whitespace-nowrap'>
 									{d.markerNumber}
 									{(isHovered || showLabels) && (
-										<span className='ml-1 font-semibold'>{d.label}</span>
+										<span className='ml-1 font-semibold'>
+											{classOf(d.type).label}, {SEVERITY_WORD[d.severity]}
+										</span>
 									)}
 								</span>
 							</div>
 						);
 					})}
 				</div>
-			)}
-
-			{mode === "markers" && draft && (
-				<div
-					style={{
-						left: `${draft.x}%`,
-						top: `${draft.y}%`,
-						width: `${draft.w}%`,
-						height: `${draft.h}%`,
-					}}
-					className='absolute z-20 border-[3px] border-harbor bg-harbor/25 rounded-[2px] pointer-events-none'>
-					<span className='absolute -top-[22px] -left-[3px] h-5 px-1.5 rounded-t-[3px] bg-harbor text-white text-xs font-bold flex items-center whitespace-nowrap'>
-						New marker
-					</span>
-				</div>
-			)}
-
-			{mode === "markers" && drawing && onDrawn && (
-				<DrawLayer onDrawn={onDrawn} />
 			)}
 
 			{(mode === "ocr" || mode === "raw") && (
@@ -463,50 +393,6 @@ function SinglePanel({
 			)}
 		</ImageFrame>
 	);
-}
-
-/** Captures a drag on the photo and reports the box in % of the photo. */
-function DrawLayer({ onDrawn }: { onDrawn: (box: Box) => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [start, setStart] = useState<{ x: number; y: number } | null>(null);
-  const [end, setEnd] = useState<{ x: number; y: number } | null>(null);
-
-  const point = (e: React.PointerEvent) => {
-    const r = ref.current!.getBoundingClientRect();
-    const clamp = (v: number) => Math.min(100, Math.max(0, v));
-    return { x: clamp(((e.clientX - r.left) / r.width) * 100), y: clamp(((e.clientY - r.top) / r.height) * 100) };
-  };
-  const box = start && end
-    ? { x: Math.min(start.x, end.x), y: Math.min(start.y, end.y), w: Math.abs(end.x - start.x), h: Math.abs(end.y - start.y) }
-    : null;
-
-  return (
-    <div
-      ref={ref}
-      className="absolute inset-0 z-30 cursor-crosshair touch-none"
-      onPointerDown={(e) => {
-        e.currentTarget.setPointerCapture(e.pointerId);
-        const p = point(e);
-        setStart(p);
-        setEnd(p);
-      }}
-      onPointerMove={(e) => start && setEnd(point(e))}
-      onPointerUp={() => {
-        // Ignore clicks and slips; a real mark is at least a few pixels across.
-        if (box && box.w > 0.3 && box.h > 0.3) onDrawn(box);
-        setStart(null);
-        setEnd(null);
-      }}
-    >
-      <div className="absolute inset-0 bg-ink/15 pointer-events-none" />
-      {box && (
-        <div
-          style={{ left: `${box.x}%`, top: `${box.y}%`, width: `${box.w}%`, height: `${box.h}%` }}
-          className="absolute border-2 border-dashed border-white bg-white/15 rounded-[2px] pointer-events-none"
-        />
-      )}
-    </div>
-  );
 }
 
 function OcrBox({

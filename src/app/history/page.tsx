@@ -146,7 +146,7 @@ function HistoryContent() {
                     <td className="py-3 px-3 font-display font-semibold">{item.trailerPlate}</td>
                     <td className="py-3 px-3"><RiskChip risk={item.riskLevel} short /></td>
                     <td className="py-3 px-3 text-right">
-                      <div>{Math.round(totals.totalAreaCm2).toLocaleString('en-US')} cm²</div>
+                      <div>{Math.round(totals.totalAreaCm2).toLocaleString('id-ID')} cm²</div>
                       <div className="text-xs text-ink-3">
                         {totals.totalDefects} findings
                         {totals.newDefectsCount > 0 && <span className="text-signal-700">, {totals.newDefectsCount} new</span>}

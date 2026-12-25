@@ -95,15 +95,16 @@ export function reviewTotals(
  * the same container. Null when none is on file.
  */
 export function findEntryScan(current: InspectionRecord, all: InspectionRecord[]) {
+  const number = (i: InspectionRecord) => i.containerId.replace(/\s/g, '').toUpperCase();
   return (
     (current.previousInspectionId ? all.find((i) => i.id === current.previousInspectionId) : undefined) ??
-    all.find((i) => i.id !== current.id && i.containerId === current.containerId && i.stage === 'At Entry') ??
+    all.find((i) => i.id !== current.id && number(i) === number(current) && i.stage === 'At Entry') ??
     null
   );
 }
 
-/** Types a person can pick when marking damage by hand (seal problems are not drawn as boxes). */
-export const MARKABLE_TYPES: DefectType[] = ['DENT', 'DEFORMATION', 'RUST', 'SCRATCH', 'CRACK', 'HOLE', 'STAIN'];
+/** Types a person can pick when marking damage by hand (the four classes the reports are split into). */
+export const MARKABLE_TYPES: DefectType[] = ['RUST', 'DENT', 'HOLE', 'SCRATCH'];
 
 export function typeWord(type: DefectType) {
   return TYPE_WORD[type];
@@ -112,7 +113,8 @@ export function typeWord(type: DefectType) {
 export const HEAT_INTENSITY: Record<SeverityLevel, number> = { SLIGHTLY: 0.6, MINOR: 0.7, MODERATE: 0.84, MAJOR: 0.95 };
 
 /**
- * Rough area of a box drawn on a photo, in cm². Assumes the frame spans about
+ * Rough area of a box drawn on a photo, in cm², for when the container size cannot
+ * be used (rear end, unknown ISO code). Assumes the frame spans about
  * 16 m for a portal line scan and 3 m for a close-up, same as the dataset import.
  */
 export function estimateAreaCm2(box: { w: number; h: number }, frame: { width?: number; height?: number }) {

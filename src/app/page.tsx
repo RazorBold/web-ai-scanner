@@ -3,19 +3,20 @@
 import React, { useEffect, useId, useMemo, useState } from "react";
 import Link from "next/link";
 import {
-	AlertTriangle,
 	Check,
+	ClipboardCheck,
 	FileText,
 	GitCompare,
 	ImageOff,
 	Maximize2,
 	Minimize2,
 	Pencil,
-	Plus,
 	ShieldAlert,
 } from "lucide-react";
 import { useScanner } from "@/context/ScannerContext";
 import { ContainerViewport } from "@/components/ContainerViewport";
+import { DamageBreakdown } from "@/components/DamageBreakdown";
+import { classColor, groupByClass, inspectionGroups } from "@/lib/damage-class";
 import {
 	Box,
 	ContainerMark,
@@ -29,32 +30,15 @@ import {
 import {
 	CameraCapture,
 	ContainerSide,
-	DefectType,
+	DefectItem,
 	InspectionRecord,
-	SeverityLevel,
 	ViewMode,
 } from "@/types/cdd";
+import { checkIsComplete, sideProgress } from "@/lib/final-check";
 import {
-	HEAT_INTENSITY,
-	MARKABLE_TYPES,
-	SEVERITY_ORDER,
-	SEVERITY_WORD,
-	defectLabel,
-	estimateAreaCm2,
-	typeWord,
-} from "@/lib/damage-review";
-import {
-	calculateDefectCost,
 	formatCurrency,
 	validateIso6346,
 } from "@/lib/iso6346";
-import {
-	assessMeasured,
-	estimateLengthCm,
-	showsLength,
-	takesDepth,
-} from "@/lib/measure";
-
 const VIEW_MODES: { id: ViewMode; label: string }[] = [
 	{ id: "markers", label: "Damage" },
 	{ id: "raw", label: "Photo" },
@@ -171,11 +155,8 @@ export default function GateInspectionPage() {
 		activeViewMode,
 		setActiveViewMode,
 		rateCard,
-		updateInspectionStatus,
+		checkOf,
 		updateInspectionOcr,
-		deleteDefect,
-		updateDefect,
-		addDefect,
 		getInspectionTotals,
 		getSideTotals,
 	} = useScanner();
@@ -188,21 +169,9 @@ export default function GateInspectionPage() {
 	const [ocrDraftId, setOcrDraftId] = useState("");
 	const [ocrDraftIso, setOcrDraftIso] = useState("");
 	const [ocrDraftPlate, setOcrDraftPlate] = useState("");
-	const [hitlMode, setHitlMode] = useState(false);
 	const [cameraFull, setCameraFull] = useState(false);
-	const [drawWhere, setDrawWhere] = useState<string | null>(null);
-	const [draft, setDraft] = useState<{
-		where: string;
-		box: { x: number; y: number; w: number; h: number };
-	} | null>(null);
-	const [draftType, setDraftType] = useState<DefectType>("DENT");
-	const [draftSeverity, setDraftSeverity] = useState<SeverityLevel>("MINOR");
-	const [draftConfidence, setDraftConfidence] = useState(100);
-	const [draftNew, setDraftNew] = useState(true);
-	const [draftLength, setDraftLength] = useState<string | null>(null);
-	const [draftDepth, setDraftDepth] = useState("");
-	const [draftToMetal, setDraftToMetal] = useState(false);
-
+	const [filterId, setFilterId] = useState("all");
+	const [focusId, setFocusId] = useState<string | null>(null);
 	useEffect(() => {
 		if (!cameraFull) return;
 		const onKey = (e: KeyboardEvent) =>
@@ -220,8 +189,32 @@ export default function GateInspectionPage() {
 	/* 2. NULL-SAFE COMPUTED VALUES (pakai optional chaining)           */
 	/* ================================================================ */
 
+	const groups = useMemo(
+		() => inspectionGroups(activeInspection, rateCard),
+		[activeInspection, rateCard],
+	);
+	const filter = groups.find((g) => g.id === filterId);
+	const filterTypes = filter?.types;
+	const shownInspection = useMemo(() => {
+		const types = filterTypes;
+		if (!types || !activeInspection?.captures) return activeInspection;
+		return {
+			...activeInspection,
+			captures: Object.fromEntries(
+				Object.entries(activeInspection.captures).map(([s, c]) => [
+					s,
+					{
+						...c,
+						defects: c.defects.filter((d) => types.includes(d.type)),
+						rustScan: types.includes("RUST") ? c.rustScan : undefined,
+					},
+				]),
+			) as InspectionRecord["captures"],
+		};
+	}, [activeInspection, filterTypes]);
+
 	const activeCapture: CameraCapture | undefined =
-		activeInspection?.captures?.[activeSide];
+		shownInspection?.captures?.[activeSide];
 	const activeHasPhoto = hasPhoto(activeCapture);
 
 	const ocrCapture: CameraCapture = useMemo(() => {
@@ -241,15 +234,15 @@ export default function GateInspectionPage() {
 
 	const totals = useMemo(
 		() =>
-			activeInspection
-				? getInspectionTotals(activeInspection)
+			shownInspection
+				? getInspectionTotals(shownInspection)
 				: {
 						totalAreaCm2: 0,
 						totalCost: 0,
 						totalDefects: 0,
 						newDefectsCount: 0,
 					},
-		[activeInspection, getInspectionTotals],
+		[shownInspection, getInspectionTotals],
 	);
 
 	const sealProblem =
@@ -258,39 +251,6 @@ export default function GateInspectionPage() {
 		activeInspection?.sealStatus === "Missing";
 
 	const ocrWasRead = (activeInspection?.ocrConfidence ?? 0) > 0;
-
-	const here = activeInspection ? `${activeInspection.id}:${activeSide}` : "";
-
-	const drawing = hitlMode && drawWhere === here;
-	const activeDraft = hitlMode && draft?.where === here ? draft : null;
-
-	const draftAutoLength =
-		activeDraft && activeCapture
-			? estimateLengthCm(activeDraft.box, activeCapture)
-			: 0;
-
-	const draftLengthCm =
-		draftLength === null || draftLength === ""
-			? draftAutoLength
-			: Math.max(0, Number(draftLength));
-
-	const draftDepthMm =
-		takesDepth(draftType) && draftDepth !== ""
-			? Math.max(0, Number(draftDepth))
-			: undefined;
-
-	const draftSize = {
-		type: draftType,
-		lengthCm: draftLengthCm,
-		depthMm: draftDepthMm,
-		toMetal: draftType === "SCRATCH" ? draftToMetal : undefined,
-	};
-
-	const draftMeasured = activeDraft
-		? assessMeasured(draftSize, rateCard.measure)
-		: null;
-
-	const draftFinalSeverity = draftMeasured?.severity ?? draftSeverity;
 
 	/* ================================================================ */
 	/* 3. EARLY RETURN SETELAH SEMUA HOOKS                              */
@@ -330,49 +290,29 @@ export default function GateInspectionPage() {
 		setEditingOcr(false);
 	};
 
-	const startDrawing = () => {
-		setDraft(null);
-		setDrawWhere(here);
+	/** Shows a finding from the list on its photo. */
+	const showOnPhoto = (d: DefectItem) => {
+		setActiveSide(d.side);
+		setActiveViewMode("markers");
+		setFocusId(d.id);
+		document
+			.getElementById("camera")
+			?.scrollIntoView({ behavior: "smooth", block: "start" });
 	};
 
-	const cancelDraft = () => {
-		setDraft(null);
-		setDrawWhere(null);
-	};
-
-	const saveDraft = () => {
-		if (!activeDraft || !activeCapture) return;
-		const { box } = activeDraft;
-		const severity = draftFinalSeverity;
-		const allMarkers = SIDES.flatMap(
-			(s) =>
-				activeInspection.captures[s]?.defects.map((d) => d.markerNumber) ?? [],
-		);
-		const cx = box.x + box.w / 2;
-		addDefect(activeInspection.id, activeSide, {
-			id: `manual-${activeInspection.id}-${Math.max(0, ...allMarkers) + 1}`,
-			markerNumber: Math.max(0, ...allMarkers) + 1,
-			type: draftType,
-			label: defectLabel(draftType, severity),
-			severity,
-			side: activeSide,
-			panelSection: Math.min(6, Math.max(1, Math.ceil(cx / (100 / 6)))),
-			areaCm2: estimateAreaCm2(box, activeCapture),
-			lengthCm: draftSize.lengthCm,
-			depthMm: draftSize.depthMm,
-			toMetal: draftSize.toMetal,
-			confidence: Math.min(100, Math.max(1, draftConfidence)) / 100,
-			isNewDamage: draftNew,
-			bbox: box,
-			hotspot: {
-				cx,
-				cy: box.y + box.h / 2,
-				r: Math.min(12, Math.max(2.5, Math.max(box.w, box.h) * 0.9)),
-				intensity: HEAT_INTENSITY[severity],
-			},
-		});
-		cancelDraft();
-	};
+	const approved = activeInspection.status === "Approved";
+	const check = checkOf(activeInspection.id);
+	const toCheck = SIDES.reduce(
+		(n, s) =>
+			n +
+			sideProgress(activeInspection, s, check, rateCard.measure).main.filter(
+				(d) => !check.checked.includes(d.id),
+			).length,
+		0,
+	);
+	const checkLabel = checkIsComplete(activeInspection, check, rateCard.measure)
+		? "Sign off"
+		: `${check.checked.length || check.sides.length ? "Continue" : "Start"} final check${toCheck ? ` (${toCheck})` : ""}`;
 
 	/* ================================================================ */
 	/* 5. RENDER                                                        */
@@ -427,10 +367,16 @@ export default function GateInspectionPage() {
 					</Link>
 					<Link
 						href={`/reports?id=${activeInspection.id}`}
-						className={btn.primary}>
+						className={approved ? btn.primary : btn.secondary}>
 						<FileText className='w-4 h-4' />
-						Open survey report
+						Survey report
 					</Link>
+					{!approved && (
+						<Link href='/review' className={btn.primary}>
+							<ClipboardCheck className='w-4 h-4' />
+							{checkLabel}
+						</Link>
+					)}
 				</div>
 			</section>
 
@@ -533,56 +479,72 @@ export default function GateInspectionPage() {
 					</Box>
 
 					<Box title='Damage and repair' className='flex-1'>
-						<dl>
-							<Row label='Findings, all sides' strong>
-								{totals.totalDefects}
-								{totals.newDefectsCount > 0 && (
-									<span className='ml-1.5 text-signal-700'>
-										{totals.newDefectsCount} new
+						<div role='group' aria-label='Show damage type' className='space-y-1.5'>
+							{groups.map((g) => (
+								<button
+									key={g.id}
+									type='button'
+									aria-pressed={filter?.id === g.id}
+									onClick={() => setFilterId(filter?.id === g.id ? "all" : g.id)}
+									className={`w-full flex items-center gap-2.5 rounded-md border px-2.5 py-2 text-left text-sm transition-colors ${
+										filter?.id === g.id
+											? "border-harbor bg-harbor-50"
+											: "border-line hover:border-line-strong"
+									}`}>
+									<span
+										className='w-3 h-3 rounded-sm shrink-0'
+										style={{ backgroundColor: classColor(g) }}
+									/>
+									<span className='flex-1 min-w-0'>
+										<span className='block font-semibold text-ink'>{g.label}</span>
+										<span className='block text-xs text-ink-2'>
+											{g.defects.length === 0
+												? g.detected
+													? g.id === "rust" &&
+														SIDES.some((s) => activeInspection.captures[s]?.rustScan)
+														? "No panel over the limit"
+														: "None recorded"
+													: "None marked, AI not ready"
+												: `${g.defects.length} found, ${g.fresh} new`}
+										</span>
 									</span>
-								)}
+									<span className='text-right tabular-nums'>
+										<span className='block font-semibold text-ink'>
+											{formatCurrency(g.charged, rateCard.currency)}
+										</span>
+										<span className='block text-xs text-ink-3'>to charge</span>
+									</span>
+								</button>
+							))}
+						</div>
+						<dl className='mt-3'>
+							<Row label={filter ? `${filter.label}, all sides` : "Findings, all sides"} strong>
+								{totals.totalDefects}
 							</Row>
-							<Row label='Damaged area' strong>
-								{totals.totalAreaCm2.toLocaleString("en-US", {
-									maximumFractionDigits: 0,
-								})}{" "}
-								cm²
+							<Row label='Repair estimate' strong>
+								{formatCurrency(totals.totalCost, rateCard.currency)}
 							</Row>
 						</dl>
 						<div className='mt-3 rounded-md bg-harbor-50 px-3 py-2.5'>
-							<div className='text-sm text-harbor-700'>Repair estimate</div>
-							<div className='font-display text-[1.75rem] leading-tight font-semibold text-harbor'>
-								{formatCurrency(totals.totalCost, rateCard.currency)}
+							<div className='text-sm text-harbor-700'>
+								{filter ? `${filter.label}, to charge` : "Total to charge"}
 							</div>
-						</div>
-						<div className='mt-4 grid grid-cols-2 gap-2'>
-							<button
-								type='button'
-								onClick={() =>
-									updateInspectionStatus(activeInspection.id, "Approved")
-								}
-								className={btn.primary}
-								disabled={activeInspection.status === "Approved"}>
-								<Check className='w-4 h-4' />
-								{activeInspection.status === "Approved"
-									? "Approved"
-									: "Approve"}
-							</button>
-							<button
-								type='button'
-								onClick={() =>
-									updateInspectionStatus(activeInspection.id, "Flagged")
-								}
-								className={`${btn.secondary} hover:border-stop hover:text-stop`}>
-								<AlertTriangle className='w-4 h-4' />
-								Flag
-							</button>
+							<div className='font-display text-[1.75rem] leading-tight font-semibold text-harbor'>
+								{formatCurrency(
+									(filter ? [filter] : groups).reduce((sum, g) => sum + g.charged, 0),
+									rateCard.currency,
+								)}
+							</div>
+							<div className='text-xs text-ink-2'>
+								New damage that needs repair.
+							</div>
 						</div>
 					</Box>
 				</div>
 
 				{/* CENTER — the selected camera */}
 				<Box
+					id='camera'
 					className={
 						cameraFull
 							? "fixed inset-0 z-50 !rounded-none flex flex-col"
@@ -592,28 +554,6 @@ export default function GateInspectionPage() {
 					title={`${SIDE_LABEL[activeSide]} camera`}
 					action={
 						<>
-							{activeViewMode === "markers" && activeHasPhoto && (
-								<>
-									{hitlMode && !drawing && !activeDraft && (
-										<button
-											type='button'
-											onClick={startDrawing}
-											className={btn.ghost}>
-											<Plus className='w-4 h-4' />
-											Add marker
-										</button>
-									)}
-									<label className='inline-flex items-center gap-2 text-sm text-ink-2 cursor-pointer'>
-										<input
-											type='checkbox'
-											checked={hitlMode}
-											onChange={(e) => setHitlMode(e.target.checked)}
-											className='w-4 h-4 accent-harbor'
-										/>
-										Edit markers
-									</label>
-								</>
-							)}
 							<button
 								type='button'
 								onClick={() => setCameraFull((v) => !v)}
@@ -665,195 +605,6 @@ export default function GateInspectionPage() {
 							})}
 						</div>
 
-						{activeViewMode === "markers" && drawing && (
-							<div className='mb-3 flex items-center justify-between gap-3 rounded-md border border-harbor bg-harbor-50 px-3 py-2 text-sm text-harbor-700'>
-								<span>Drag on the photo to draw a box around the damage.</span>
-								<button
-									type='button'
-									onClick={cancelDraft}
-									className={btn.ghost}>
-									Cancel
-								</button>
-							</div>
-						)}
-						{activeViewMode === "markers" && activeDraft && (
-							<div className='mb-3 rounded-md border border-harbor bg-harbor-50 p-3'>
-								<div className='flex flex-wrap items-end gap-3'>
-									<label className='text-sm'>
-										<span className='block mb-1 text-ink-2'>Type</span>
-										<select
-											value={draftType}
-											onChange={(e) =>
-												setDraftType(e.target.value as DefectType)
-											}
-											className={fieldInline}>
-											{MARKABLE_TYPES.map((t) => (
-												<option key={t} value={t}>
-													{typeWord(t)}
-												</option>
-											))}
-										</select>
-									</label>
-									<label className='text-sm'>
-										<span className='block mb-1 text-ink-2'>How bad</span>
-										<select
-											value={draftFinalSeverity}
-											onChange={(e) =>
-												setDraftSeverity(e.target.value as SeverityLevel)
-											}
-											disabled={Boolean(draftMeasured)}
-											title={
-												draftMeasured
-													? `Set by the ${draftMeasured.basis}`
-													: undefined
-											}
-											className={`${fieldInline} disabled:bg-yard disabled:text-ink-2`}>
-											{SEVERITY_ORDER.map((s) => (
-												<option key={s} value={s}>
-													{SEVERITY_WORD[s][0].toUpperCase() +
-														SEVERITY_WORD[s].slice(1)}
-												</option>
-											))}
-										</select>
-									</label>
-									<label className='text-sm'>
-										<span className='block mb-1 text-ink-2'>Confidence</span>
-										<span className='relative inline-block'>
-											<input
-												type='number'
-												min={1}
-												max={100}
-												value={draftConfidence}
-												onChange={(e) =>
-													setDraftConfidence(Number(e.target.value))
-												}
-												className={`${fieldInline} w-24 pr-7`}
-											/>
-											<span className='absolute right-3 top-1/2 -translate-y-1/2 text-ink-3'>
-												%
-											</span>
-										</span>
-									</label>
-									<label className='h-9 inline-flex items-center gap-2 text-sm text-ink cursor-pointer'>
-										<input
-											type='checkbox'
-											checked={draftNew}
-											onChange={(e) => setDraftNew(e.target.checked)}
-											className='w-4 h-4 accent-harbor'
-										/>
-										New since entry
-									</label>
-								</div>
-								{(showsLength(draftType) || takesDepth(draftType)) && (
-									<div className='mt-3 pt-3 border-t border-harbor/20 flex flex-wrap items-end gap-3'>
-										{showsLength(draftType) && (
-											<label className='text-sm'>
-												<span className='block mb-1 text-ink-2'>Length</span>
-												<span className='relative inline-block'>
-													<input
-														type='number'
-														min={0}
-														step={0.5}
-														value={draftLength ?? draftAutoLength}
-														onChange={(e) => setDraftLength(e.target.value)}
-														className={`${fieldInline} w-28 pr-9`}
-													/>
-													<span className='absolute right-3 top-1/2 -translate-y-1/2 text-ink-3'>
-														cm
-													</span>
-												</span>
-											</label>
-										)}
-										{draftType === "SCRATCH" && (
-											<label className='h-9 inline-flex items-center gap-2 text-sm text-ink cursor-pointer'>
-												<input
-													type='checkbox'
-													checked={draftToMetal}
-													onChange={(e) => setDraftToMetal(e.target.checked)}
-													className='w-4 h-4 accent-harbor'
-												/>
-												Down to bare metal
-											</label>
-										)}
-										{takesDepth(draftType) && (
-											<label className='text-sm'>
-												<span className='block mb-1 text-ink-2'>Depth</span>
-												<span className='relative inline-block'>
-													<input
-														type='number'
-														min={0}
-														placeholder='Not measured'
-														value={draftDepth}
-														onChange={(e) => setDraftDepth(e.target.value)}
-														className={`${fieldInline} w-36 pr-10`}
-													/>
-													<span className='absolute right-3 top-1/2 -translate-y-1/2 text-ink-3'>
-														mm
-													</span>
-												</span>
-											</label>
-										)}
-										<p className='text-xs text-ink-3 max-w-xs leading-snug pb-1'>
-											{takesDepth(draftType)
-												? "Photos cannot show depth. Measure it with a straight edge and gauge; leave it empty to price by area."
-												: "Estimated from the box. Type over it if you measured on the container."}
-										</p>
-									</div>
-								)}
-								<div className='mt-3 flex flex-wrap items-center justify-end gap-2'>
-									<span className='text-sm text-ink-3 mr-auto'>
-										About{" "}
-										{Math.round(
-											estimateAreaCm2(
-												activeDraft.box,
-												activeCapture ?? ({} as CameraCapture),
-											),
-										).toLocaleString("en-US")}{" "}
-										cm²
-										{", "}
-										<strong className='font-semibold text-ink'>
-											{formatCurrency(
-												calculateDefectCost(
-													{
-														...draftSize,
-														areaCm2: estimateAreaCm2(
-															activeDraft.box,
-															activeCapture ?? ({} as CameraCapture),
-														),
-														severity: draftFinalSeverity,
-													} as Parameters<typeof calculateDefectCost>[0],
-													rateCard,
-												),
-												rateCard.currency,
-											)}
-										</strong>
-										{draftMeasured
-											? ` (${draftMeasured.belowMinimum ? "normal wear, " : ""}${draftMeasured.reason})`
-											: ""}
-									</span>
-									<button
-										type='button'
-										onClick={startDrawing}
-										className={btn.ghost}>
-										Redraw
-									</button>
-									<button
-										type='button'
-										onClick={cancelDraft}
-										className={btn.secondary}>
-										Cancel
-									</button>
-									<button
-										type='button'
-										onClick={saveDraft}
-										className={btn.primary}>
-										<Check className='w-4 h-4' />
-										Save marker
-									</button>
-								</div>
-							</div>
-						)}
-
 						{activeHasPhoto && activeCapture ? (
 							<ContainerViewport
 								capture={activeCapture}
@@ -862,21 +613,8 @@ export default function GateInspectionPage() {
 								trailerPlate={activeInspection.trailerPlate}
 								viewMode={activeViewMode}
 								rateCard={rateCard}
-								editable={hitlMode}
-								onDeleteDefect={(defectId) =>
-									deleteDefect(activeInspection.id, activeSide, defectId)
-								}
-								onUpdateDefect={(defectId, patch) =>
-									updateDefect(activeInspection.id, activeSide, defectId, patch)
-								}
 								expanded={cameraFull}
-								drawing={drawing}
-								onDrawn={(box) => {
-									setDraft({ where: here, box });
-									setDrawWhere(null);
-									setDraftLength(null);
-								}}
-								draft={activeDraft?.box ?? null}
+								focusId={focusId}
 							/>
 						) : (
 							<div className='rounded-md bg-ink aspect-[4/3] flex items-center justify-center'>
@@ -895,27 +633,6 @@ export default function GateInspectionPage() {
 							</div>
 						)}
 
-						<div className='mt-auto pt-4'>
-							<div className='rounded-md bg-yard px-3 py-2.5 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm text-ink-2'>
-								<span className='font-medium text-ink'>Marker colours</span>
-								<span className='inline-flex items-center gap-1.5'>
-									<span className='w-3 h-3 rounded-sm bg-[#e0301e]' />
-									Hole, seal, major
-								</span>
-								<span className='inline-flex items-center gap-1.5'>
-									<span className='w-3 h-3 rounded-sm bg-[#f26a1b]' />
-									Dent, crack, bend
-								</span>
-								<span className='inline-flex items-center gap-1.5'>
-									<span className='w-3 h-3 rounded-sm bg-[#14b8d4]' />
-									Rust
-								</span>
-								<span className='inline-flex items-center gap-1.5'>
-									<span className='w-3 h-3 rounded-sm bg-[#facc15]' />
-									Scratch, stain
-								</span>
-							</div>
-						</div>
 					</div>
 				</Box>
 
@@ -924,8 +641,8 @@ export default function GateInspectionPage() {
 					<Box title='Portal cameras' bodyClassName='p-3'>
 						<div className='grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-2 gap-2.5'>
 							{SIDES.map((side) => {
-								const cap = activeInspection.captures[side];
-								const sideStat = getSideTotals(activeInspection, side);
+								const cap = shownInspection.captures[side];
+								const sideStat = getSideTotals(shownInspection, side);
 								const isSelected = activeSide === side;
 								const hasNew =
 									cap?.defects?.some((d) => d.isNewDamage) ?? false;
@@ -978,8 +695,10 @@ export default function GateInspectionPage() {
 												{!photoReady
 													? "No photo"
 													: sideStat.count === 0
-														? "No damage"
-														: formatCurrency(sideStat.cost, rateCard.currency)}
+														? filter
+															? "None found"
+															: "No damage"
+														: `${formatCurrency(sideStat.cost, rateCard.currency)} estimate`}
 											</span>
 										</div>
 									</button>
@@ -1002,6 +721,28 @@ export default function GateInspectionPage() {
 					</Box>
 				</div>
 			</div>
+
+			<Box
+				title='Damage report'
+				bodyClassName='p-4 lg:p-5'
+				action={
+					filter && (
+						<button
+							type='button'
+							onClick={() => setFilterId("all")}
+							className={btn.ghost}>
+							Show all damage
+						</button>
+					)
+				}>
+				<DamageBreakdown
+					inspection={activeInspection}
+					rateCard={rateCard}
+					only={filter?.id}
+					selectedId={focusId}
+					onSelect={showOnPhoto}
+				/>
+			</Box>
 
 			<Box title='Recent scans' bodyClassName='p-3'>
 				<ul className='grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3'>

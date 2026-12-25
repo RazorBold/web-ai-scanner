@@ -19,6 +19,9 @@ import {
   reviewTotals,
 } from '@/lib/damage-review';
 import { assessMeasured, showsLength, takesDepth } from '@/lib/measure';
+import { depthText } from '@/components/DamageBreakdown';
+import { explainCost, groupByClass } from '@/lib/damage-class';
+import { rustPanelCode } from '@/lib/rust';
 import { ImageFrame } from '@/components/ImageFrame';
 import { Box, ContainerMark, PageHeader, btn, fieldInline, panel } from '@/components/ui';
 
@@ -156,7 +159,7 @@ function CompareContent() {
   const exitCap = current.captures[side];
   const entryCap = entry ? entry.captures[side] : exitCap;
   const entryDefects = entry ? entryCap.defects : exitCap.defects.filter((d) => !d.isNewDamage);
-  const rows = exitCap.defects;
+  const rows = groupByClass(exitCap.defects, rateCard).flatMap((g) => g.defects);
   const undecidedOnSide = rows.filter((d) => !d.review).length;
   // Portal line scans are ~4.5:1; stacked full-width they show the whole box and line up top to bottom.
   const exitRatio = (exitCap.width ?? 16) / (exitCap.height ?? 9);
@@ -307,6 +310,7 @@ function CompareContent() {
               <thead>
                 <tr className="text-ink-3 border-b border-line">
                   <th className="py-2.5 pl-4 pr-3 font-medium w-12">No.</th>
+                  <th className="py-2.5 px-3 font-medium">Rust panel</th>
                   <th className="py-2.5 px-3 font-medium">Finding</th>
                   <th className="py-2.5 px-3 font-medium">Since</th>
                   <th className="py-2.5 px-3 font-medium">Size</th>
@@ -332,18 +336,20 @@ function CompareContent() {
                     >
                       <td className="py-2.5 pl-4 pr-3">
                         <span
-                          className="inline-flex w-7 h-6 rounded text-xs font-bold items-center justify-center text-white"
-                          style={{ backgroundColor: getDefectColor(d.type, d.severity).stroke }}
+                          className="inline-flex w-7 h-6 rounded text-xs font-bold items-center justify-center text-ink"
+                          style={{ backgroundColor: getDefectColor(d.type).stroke }}
                         >
                           {d.markerNumber}
                         </span>
                       </td>
+                      <td className="py-2.5 px-3 font-semibold">{rustPanelCode(d)}</td>
                       <td className="py-2.5 px-3 font-medium whitespace-nowrap">{d.label}</td>
                       <td className="py-2.5 px-3 whitespace-nowrap">
                         {d.isNewDamage ? <span className="font-semibold text-signal-700">New</span> : <span className="text-ink-3">Before entry</span>}
                       </td>
                       <td className="py-2.5 px-3 whitespace-nowrap">
                         <div className="tabular-nums text-ink-2">{d.areaCm2.toFixed(1)} cm²{takesDepth(d.type) && d.lengthCm != null ? `, ${Math.round(d.lengthCm)} cm wide` : ''}</div>
+                        {d.depthMm == null && depthText(d) && <div className="text-xs text-ink-3">{depthText(d)}</div>}
                         {showsLength(d.type) && (
                           <div className="mt-1 flex items-center gap-2">
                             <span className="relative inline-block">
@@ -372,11 +378,11 @@ function CompareContent() {
                               <input
                                 type="number"
                                 min={0}
-                                placeholder="Depth"
+                                placeholder="Gauge"
                                 aria-label={`Depth of finding ${d.markerNumber}, mm`}
                                 value={d.depthMm ?? ''}
                                 onChange={(e) => measure(d, { depthMm: e.target.value === '' ? undefined : Math.max(0, Number(e.target.value)) })}
-                                className={`${fieldInline} h-8 w-20 pr-9`}
+                                className={`${fieldInline} h-8 w-28 pr-9`}
                               />
                               <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-ink-3">mm</span>
                             </span>
@@ -422,7 +428,7 @@ function CompareContent() {
                       <td className="py-2.5 px-3 text-right tabular-nums whitespace-nowrap">
                         <span className={r.billable ? 'font-semibold text-ink' : 'text-ink-3 line-through'}>{formatCurrency(cost, rateCard.currency)}</span>
                         <span className="block text-xs text-ink-3">
-                          {measured ? `By ${measured.basis}, ${measured.belowMinimum ? 'normal wear' : measured.reason}` : 'By area'}
+                          {explainCost(d, rateCard)}
                         </span>
                       </td>
                       <td className="py-2.5 pl-3 pr-4 whitespace-nowrap">

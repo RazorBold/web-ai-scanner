@@ -5,6 +5,8 @@ import { RefreshCw, Send } from 'lucide-react';
 import { useScanner } from '@/context/ScannerContext';
 import { DefectType, DeploymentMode, MeasureRules, SeverityLevel } from '@/types/cdd';
 import { formatCurrency } from '@/lib/iso6346';
+import { RUST_LIMIT } from '@/lib/rust';
+import { reviewTotals } from '@/lib/damage-review';
 import { ContainerMark, PageHeader, btn, panel } from '@/components/ui';
 
 const DEPLOYMENT_MODES: { mode: DeploymentMode; desc: string }[] = [
@@ -36,12 +38,17 @@ export default function SyncAndRatesPage() {
     rateCard,
     updateRatePerCm2,
     updateMeasureRules,
+    updateRustLimit,
     activeInspection,
     getInspectionTotals,
   } = useScanner();
 
   const [lastPayload, setLastPayload] = useState<{ target: string; body: string } | null>(null);
   const synced = inspections.filter((i) => i.syncStatus === 'Synced').length;
+
+  const rustScanned = inspections.filter((i) => i.status !== 'Approved' && Object.values(i.captures).some((c) => c.rustScan));
+  const panelsOver = rustScanned.reduce((n, i) => n + Object.values(i.captures).flatMap((c) => c.rustScan?.panels ?? []).filter((p) => p.over).length, 0);
+  const charged = rustScanned.reduce((n, i) => n + reviewTotals(i, rateCard).billableCost, 0);
 
   const handleTestWebhook = (id: string, systemName: string) => {
     triggerIntegrationTest(id);
@@ -141,7 +148,7 @@ export default function SyncAndRatesPage() {
         <section className={`xl:col-span-5 ${panel} overflow-hidden self-start`}>
           <div className="px-4 py-3 border-b border-line">
             <h2 className="font-display text-xl font-semibold">Repair rate card</h2>
-            <p className="text-sm text-ink-3">Prices in rupiah per cm² of damage, used until a scratch length or dent depth is known.</p>
+            <p className="text-sm text-ink-3">Rupiah per cm² of damage, multiplied by how bad it is: light 0.75, minor 1, moderate 1.45, major 2.1. Scratches with a length and dents with a measured depth use the lists below.</p>
           </div>
           <ul className="divide-y divide-line">
             {DEFECT_TYPES.map(({ type, label }) => (
@@ -166,6 +173,43 @@ export default function SyncAndRatesPage() {
           </ul>
         </section>
       </div>
+
+      <section id="rust-limit" className={`${panel} p-4 scroll-mt-24`}>
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <label htmlFor="rust-limit-slider" className="font-display text-xl font-semibold">Rust limit per panel</label>
+          <output htmlFor="rust-limit-slider" className="font-display text-2xl font-semibold text-harbor tabular-nums">{rateCard.rustLimitPct}%</output>
+        </div>
+        <p className="text-sm text-ink-2 max-w-3xl">
+          Each side is cut into 4 panels. A panel with more rust than this is billed for its whole area, if the rust is new since entry.
+        </p>
+        <input
+          id="rust-limit-slider"
+          type="range"
+          min={RUST_LIMIT.min}
+          max={RUST_LIMIT.max}
+          step={1}
+          value={rateCard.rustLimitPct}
+          onChange={(e) => updateRustLimit(Number(e.target.value))}
+          aria-valuetext={`${rateCard.rustLimitPct} percent`}
+          className="mt-3 w-full accent-harbor cursor-pointer"
+        />
+        <div className="flex justify-between text-xs text-ink-3">
+          <span>{RUST_LIMIT.min}%, stricter</span>
+          <span>{RUST_LIMIT.max}%, looser</span>
+        </div>
+        <div className="mt-3 rounded-md bg-yard px-3 py-2 text-sm text-ink-2">
+          {rustScanned.length === 0 ? (
+            'No open inspection has a rust scan yet. The limit applies to the next one.'
+          ) : (
+            <>
+              Across {rustScanned.length} open {rustScanned.length === 1 ? 'inspection' : 'inspections'}:{' '}
+              <strong className="text-ink">{panelsOver} {panelsOver === 1 ? 'panel' : 'panels'} over the limit</strong>, all damage charged{' '}
+              <strong className="text-ink">{formatCurrency(charged, rateCard.currency)}</strong>.
+            </>
+          )}{' '}
+          Approved inspections do not change.
+        </div>
+      </section>
 
       <SizePrices rules={rateCard.measure} onChange={updateMeasureRules} />
 
@@ -300,7 +344,7 @@ function SizePrices({ rules, onChange }: { rules: MeasureRules; onChange: (r: Me
         <div className={`${panel} overflow-hidden`}>
           <div className="px-4 py-3 border-b border-line">
             <h3 className="font-semibold text-ink">Dents and deformation, by depth</h3>
-            <p className="text-sm text-ink-3">Photos cannot show depth, so the surveyor measures it with a straight edge and gauge.</p>
+            <p className="text-sm text-ink-3">Only for a depth the surveyor measured with a gauge. The depth guessed from a photo never uses these prices.</p>
           </div>
           <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-yard/60">
             <span className="flex items-center gap-2 text-sm">
