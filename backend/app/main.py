@@ -12,6 +12,7 @@ from app.api.cameras import client as video_client, router as cameras_router
 from app.api.files import read_image, router as files_router, scan_site
 from app.api.inspections import router as inspections_router
 from app.api.messages import router as messages_router
+from app.api.rates import router as rates_router
 from app.api.reviews import router as reviews_router
 from app.core.database import check_database, create_pool
 from app.core.limits import LimitBody
@@ -47,6 +48,7 @@ app.include_router(auth_router)
 app.include_router(files_router)
 app.include_router(inspections_router)
 app.include_router(reviews_router)
+app.include_router(rates_router)
 app.include_router(messages_router)
 app.include_router(alerts_router)
 app.include_router(cameras_router)

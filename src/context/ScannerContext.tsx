@@ -11,18 +11,16 @@ import React, {
 } from "react";
 import {
 	AlertEvent,
-	CameraCapture,
 	ContainerSide,
 	DefectItem,
-	DefectType,
 	InspectionRecord,
-	MeasureRules,
 	RateCard,
 	ReviewStatus,
 	ViewMode,
 } from "@/types/cdd";
 import { calculateDefectCost, DEFAULT_RATE_CARD, mapIsoCodeMeta } from "@/lib/iso6346";
-import { SIDES, allDefects, estimateAreaCm2, reviewOf } from "@/lib/damage-review";
+import { SIDES, allDefects, reviewOf } from "@/lib/damage-review";
+import { estimateAreaCm2 } from "@/lib/measure";
 import { useSession } from "@/lib/auth";
 import { BACKGROUND, SessionEnded, fetchUpdates } from "@/lib/messages";
 import {
@@ -36,6 +34,7 @@ import {
 	saveNumber,
 	saveStatus,
 } from "@/lib/inspections";
+import { fetchRates, type RateVersion, type Rates } from "@/lib/rates";
 import { buildAlerts, fetchReadAlerts, saveReadAlerts } from "@/lib/alerts";
 import { CameraProblem, CameraStatus, NoCctvAccess, cameraProblems, fetchCameras } from "@/lib/cameras";
 import { withComparison } from "@/lib/pairing";
@@ -71,8 +70,6 @@ interface ScannerContextValue {
 	unreadMessages: number;
 	/** Berganti setiap ada pesan baru atau pesan dibaca. */
 	messagesVersion: string;
-	/** Harga di Repair rates diubah; harga belum disimpan ke database. */
-	ratesEdited: boolean;
 	/** Masih ada perubahan yang sedang dikirim ke database. */
 	saving: boolean;
 	/** Perubahan terakhir yang gagal disimpan; layar sudah kembali ke isi database. */
@@ -92,9 +89,14 @@ interface ScannerContextValue {
 	unreadAlertsCount: number;
 	markAlertRead: (id: string) => void;
 	markAllAlertsRead: () => void;
+	/** Null selama belum dimuat. */
+	rates: Rates | null;
+	setRates: (rates: Rates) => void;
+	/** Tarif yang berlaku sekarang, untuk scan baru. */
 	rateCard: RateCard;
-	updateRatePerCm2: (type: DefectType, rateIdr: number) => void;
-	updateMeasureRules: (rules: MeasureRules) => void;
+	/** Tarif yang berlaku saat scan itu disimpan. */
+	rateVersionOf: (scan: InspectionRecord | undefined) => RateVersion | undefined;
+	rateCardOf: (scan: InspectionRecord | undefined) => RateCard;
 	updateInspectionStatus: (id: string, status: ReviewStatus) => void;
 	updateInspectionOcr: (
 		id: string,
@@ -147,13 +149,13 @@ function resolveAreaCm2(
 		areaCm2?: number | null;
 		bbox?: { x: number; y: number; w: number; h: number } | null;
 	},
-	capture?: { width?: number; height?: number } | null,
+	capture: { width?: number; height?: number },
+	isoCode: string,
 ): number {
 	if (d.areaCm2 && d.areaCm2 > 0) return d.areaCm2;
 	if (d.bbox && d.bbox.w > 0 && d.bbox.h > 0) {
-		const cap = (capture ?? {}) as CameraCapture;
-		if (!cap.width || !cap.height) return 0;
-		return estimateAreaCm2(d.bbox, cap);
+		if (!capture.width || !capture.height) return 0;
+		return estimateAreaCm2(d.bbox, capture, isoCode);
 	}
 	return 0;
 }
@@ -177,7 +179,7 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 	const inspections = useMemo(() => withComparison(scans), [scans]);
 	const [loadState, setLoadState] = useState<LoadState>("loading");
 
-	const [ratesEdited, setRatesEdited] = useState(false);
+	const [rates, setRates] = useState<Rates | null>(null);
 
 	// --- Active inspection ID: localStorage (kecil, cepat) ---
 	const [activeInspectionId, setActiveInspectionId] = useState<string>(() => {
@@ -219,6 +221,7 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		let scansVersion: string | null = null;
 		let readCount: number | null = null;
+		let ratesVersion: string | null | undefined;
 		let latestMessage: string | null | undefined;
 		let known: Map<string, ReviewStatus> | null = null;
 
@@ -283,6 +286,14 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 					setReadAlerts(read);
 				}
 
+				// Tarif lebih dulu, supaya scan tidak sempat tampil dengan harga yang salah
+				if (now.rates !== ratesVersion) {
+					const next = await fetchRates();
+					if (stopped) return;
+					ratesVersion = now.rates;
+					setRates(next);
+				}
+
 				if (now.scans !== scansVersion && unsaved.current === 0) {
 					const editsBefore = edits.current;
 					const data = await fetchInspections(BACKGROUND);
@@ -327,6 +338,7 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 			setUnreadMessages(0);
 			setMessagesVersion("");
 			setReadAlerts(null);
+			setRates(null);
 			setLoadState("loading");
 		};
 	}, [username, name]);
@@ -387,7 +399,18 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 	// --- State lain ---
 	const [activeSide, setActiveSide] = useState<ContainerSide>("REAR");
 	const [activeViewMode, setActiveViewMode] = useState<ViewMode>("markers");
-	const [rateCard, setRateCard] = useState<RateCard>(DEFAULT_RATE_CARD);
+
+	/* ---------------- Tarif ---------------- */
+
+	const rateVersions = useMemo(
+		() => new Map(rates?.versions.map((v) => [v.id, v])),
+		[rates],
+	);
+	const rateCard = rates?.versions.find((v) => v.active)?.card ?? DEFAULT_RATE_CARD;
+	const rateVersionOf = (scan: InspectionRecord | undefined) =>
+		rateVersions.get(scan?.rateVersionId ?? "");
+	const rateCardOf = (scan: InspectionRecord | undefined) =>
+		rateVersionOf(scan)?.card ?? rateCard;
 
 	const activeInspection = useMemo(() => {
 		return (
@@ -417,21 +440,6 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 	};
 	const markAlertRead = (id: string) => markRead(alerts.filter((a) => a.id === id));
 	const markAllAlertsRead = () => markRead(alerts);
-
-	/* ---------------- Rate card ---------------- */
-
-	const updateRatePerCm2 = (type: DefectType, rateIdr: number) => {
-		setRatesEdited(true);
-		setRateCard((prev) => ({
-			...prev,
-			ratesPerCm2Idr: { ...prev.ratesPerCm2Idr, [type]: Math.max(0, rateIdr) },
-		}));
-	};
-
-	const updateMeasureRules = (measure: MeasureRules) => {
-		setRatesEdited(true);
-		setRateCard((prev) => ({ ...prev, measure }));
-	};
 
 	/* ---------------- Inspection mutations ---------------- */
 
@@ -527,7 +535,7 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 						.map((d) => ({
 							...d,
 							...suggestedAge(d),
-							review: decisionOf(d),
+							review: decisionOf(scan, d),
 						}))
 				: [];
 		if (
@@ -565,8 +573,8 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 		void save(() => saveStatus(id, status, undecided));
 	};
 
-	const decisionOf = (d: DefectItem) => {
-		const { tolerated, billable } = reviewOf(d, rateCard.measure);
+	const decisionOf = (scan: InspectionRecord, d: DefectItem) => {
+		const { tolerated, billable } = reviewOf(d, rateCardOf(scan).measure);
 		return { tolerated, billable };
 	};
 
@@ -617,10 +625,10 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 		side: ContainerSide,
 		defect: DefectItem,
 	) => {
-		const capture = openScan(inspectionId)?.captures[side];
-		if (!capture) return false;
+		const scan = openScan(inspectionId);
+		if (!scan) return false;
 		return save(async () => {
-			const saved = await saveMarker(inspectionId, defect, capture);
+			const saved = await saveMarker(inspectionId, defect, scan.captures[side], scan.isoCode);
 			showDefects(inspectionId, side, (defects) => [
 				...defects,
 				{ ...defect, ...saved, manual: true },
@@ -667,7 +675,7 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 						...cap,
 						defects: cap.defects.map((d) => ({
 							...d,
-							areaCm2: resolveAreaCm2(d, cap) || d.areaCm2,
+							areaCm2: resolveAreaCm2(d, cap, inspection.isoCode) || d.areaCm2,
 						})),
 					},
 				]),
@@ -699,9 +707,9 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 		let areaCm2 = 0;
 		let cost = 0;
 		for (const d of defects) {
-			const area = resolveAreaCm2(d, capture);
+			const area = resolveAreaCm2(d, capture, inspection.isoCode);
 			areaCm2 += area;
-			cost += calculateDefectCost({ ...d, areaCm2: area }, rateCard);
+			cost += calculateDefectCost({ ...d, areaCm2: area }, rateCardOf(inspection));
 		}
 		return { areaCm2, cost, count: defects.length };
 	};
@@ -726,9 +734,9 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 			const capture = inspection.captures[side];
 			const defects = capture?.defects ?? [];
 			for (const d of defects) {
-				const area = resolveAreaCm2(d, capture);
+				const area = resolveAreaCm2(d, capture, inspection.isoCode);
 				totalAreaCm2 += area;
-				totalCost += calculateDefectCost({ ...d, areaCm2: area }, rateCard);
+				totalCost += calculateDefectCost({ ...d, areaCm2: area }, rateCardOf(inspection));
 				totalDefects += 1;
 				if (d.isNewDamage) newDefectsCount += 1;
 			}
@@ -748,7 +756,6 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 				dismissNotice,
 				unreadMessages,
 				messagesVersion,
-				ratesEdited,
 				saving,
 				saveError,
 				clearSaveError: () => setSaveError(""),
@@ -765,9 +772,11 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 				unreadAlertsCount,
 				markAlertRead,
 				markAllAlertsRead,
+				rates,
+				setRates,
 				rateCard,
-				updateRatePerCm2,
-				updateMeasureRules,
+				rateVersionOf,
+				rateCardOf,
 				updateInspectionStatus,
 				updateInspectionOcr,
 				deleteDefect,

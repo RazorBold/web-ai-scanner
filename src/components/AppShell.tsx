@@ -167,7 +167,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     markAllAlertsRead,
     setActiveInspectionId,
     loadState,
-    ratesEdited,
     saving,
     saveError,
     clearSaveError,
@@ -342,11 +341,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <X className="w-4 h-4" />
               </button>
             </div>
-          )}
-          {ratesEdited && (
-            <p role="status" className="no-print mb-5 rounded-md border border-signal/30 bg-signal-50 px-4 py-2.5 text-sm text-signal-700">
-              The repair rates you changed are not saved. They only apply in this tab and go back to the example prices when you refresh.
-            </p>
           )}
           {children}
         </main>

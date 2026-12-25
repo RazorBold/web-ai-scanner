@@ -32,6 +32,7 @@ CONTACTS = """SELECT DISTINCT ON (u.id) u.id, u.display_name, theirs.role_code, 
 class MessageIn(BaseModel):
     body: str = Field(max_length=2000)
     inspection_id: uuid.UUID | None = None
+    reply_to_id: uuid.UUID | None = None
 
     @field_validator("body")
     @classmethod
@@ -54,6 +55,12 @@ async def updates(request: Request, user: dict = Depends(get_current_user)):
         )
         scans = (await cursor.fetchone())["scans"]
         cursor = await conn.execute(
+            """SELECT string_agg(id::text, '/' ORDER BY id) AS rates
+            FROM rate_versions WHERE site_id = ANY(%s) AND status = 'ACTIVE'""",
+            (sites,),
+        )
+        rates = (await cursor.fetchone())["rates"]
+        cursor = await conn.execute(
             """SELECT concat_ws('/', count(*), count(read_at)) AS messages,
                 count(*) FILTER (WHERE recipient_id = %(me)s AND read_at IS NULL) AS unread
             FROM messages WHERE %(me)s IN (sender_id, recipient_id)""",
@@ -70,7 +77,7 @@ async def updates(request: Request, user: dict = Depends(get_current_user)):
         latest = await cursor.fetchone()
         cursor = await conn.execute(
             "SELECT count(*) AS n FROM alert_reads WHERE user_id = %s", (user["id"],))
-        return {"scans": scans, **counts, "latest": latest,
+        return {"scans": scans, "rates": rates, **counts, "latest": latest,
                 "read_alerts": (await cursor.fetchone())["n"]}
 
 
@@ -107,9 +114,14 @@ async def conversation(other_id: uuid.UUID, request: Request, user: dict = Depen
                     m.inspection_id, i.container_number,
                     CASE WHEN a.id IS NOT NULL THEN json_build_object('id', a.id, 'name', a.file_name,
                         'media_type', a.media_type, 'size', a.byte_size, 'width', a.width_px,
-                        'height', a.height_px, 'has_caption', a.has_caption) END AS attachment
+                        'height', a.height_px, 'has_caption', a.has_caption) END AS attachment,
+                    CASE WHEN r.id IS NOT NULL THEN json_build_object('id', r.id,
+                        'mine', r.sender_id <> %(other)s, 'body', left(r.body, 140),
+                        'media_type', ra.media_type) END AS reply_to
                 FROM messages m LEFT JOIN inspections i ON i.id = m.inspection_id
                 LEFT JOIN message_attachments a ON a.message_id = m.id
+                LEFT JOIN messages r ON r.id = m.reply_to_id
+                LEFT JOIN message_attachments ra ON ra.message_id = r.id
                 WHERE (m.sender_id = %(other)s AND m.recipient_id = %(me)s)
                    OR (m.sender_id = %(me)s AND m.recipient_id = %(other)s)
                 ORDER BY m.created_at DESC, m.id DESC LIMIT 200
@@ -119,7 +131,8 @@ async def conversation(other_id: uuid.UUID, request: Request, user: dict = Depen
         return await cursor.fetchall()
 
 
-async def check_recipient(conn, user: dict, other_id: uuid.UUID, inspection_id: uuid.UUID | None) -> uuid.UUID:
+async def check_recipient(conn, user: dict, other_id: uuid.UUID, inspection_id: uuid.UUID | None,
+                          reply_to_id: uuid.UUID | None) -> uuid.UUID:
     """Pastikan boleh mengirim ke orang ini. Hasilnya lokasi yang dipakai bersama."""
     cursor = await conn.execute(
         f"SELECT site_id FROM ({CONTACTS}) c WHERE c.id = %(other)s",
@@ -135,6 +148,16 @@ async def check_recipient(conn, user: dict, other_id: uuid.UUID, inspection_id: 
         )
         if await cursor.fetchone() is None:
             raise HTTPException(status_code=404, detail="Scan tidak ditemukan")
+    if reply_to_id:
+        # Hanya pesan di percakapan ini, supaya isi percakapan orang lain tidak bisa dikutip
+        cursor = await conn.execute(
+            """SELECT 1 FROM messages WHERE id = %(id)s
+                AND ((sender_id = %(me)s AND recipient_id = %(other)s)
+                  OR (sender_id = %(other)s AND recipient_id = %(me)s))""",
+            {"id": reply_to_id, "me": user["id"], "other": other_id},
+        )
+        if await cursor.fetchone() is None:
+            raise HTTPException(status_code=404, detail="Pesan yang dibalas tidak ditemukan")
     cursor = await conn.execute(
         """SELECT count(*) AS n FROM messages
         WHERE sender_id = %s AND created_at > statement_timestamp() - interval '1 minute'""",
@@ -148,9 +171,9 @@ async def check_recipient(conn, user: dict, other_id: uuid.UUID, inspection_id: 
 async def insert_message(conn, user: dict, other_id: uuid.UUID, site_id: uuid.UUID, body: MessageIn) -> uuid.UUID:
     message_id = uuid.uuid4()
     await conn.execute(
-        """INSERT INTO messages (id, site_id, sender_id, recipient_id, inspection_id, body)
-        VALUES (%s, %s, %s, %s, %s, %s)""",
-        (message_id, site_id, user["id"], other_id, body.inspection_id, body.body),
+        """INSERT INTO messages (id, site_id, sender_id, recipient_id, inspection_id, reply_to_id, body)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+        (message_id, site_id, user["id"], other_id, body.inspection_id, body.reply_to_id, body.body),
     )
     return message_id
 
@@ -159,7 +182,7 @@ async def insert_message(conn, user: dict, other_id: uuid.UUID, site_id: uuid.UU
 async def send(other_id: uuid.UUID, body: MessageIn, request: Request,
                user: dict = Depends(get_current_user)):
     async with request.app.state.db_pool.connection() as conn:
-        site_id = await check_recipient(conn, user, other_id, body.inspection_id)
+        site_id = await check_recipient(conn, user, other_id, body.inspection_id, body.reply_to_id)
         return {"id": await insert_message(conn, user, other_id, site_id, body)}
 
 
@@ -167,11 +190,12 @@ async def send(other_id: uuid.UUID, body: MessageIn, request: Request,
 async def send_file(other_id: uuid.UUID, request: Request, file: UploadFile = File(...),
                     caption: str = Form(default="", max_length=2000),
                     inspection_id: uuid.UUID | None = Form(default=None),
+                    reply_to_id: uuid.UUID | None = Form(default=None),
                     user: dict = Depends(get_current_user)):
     pool = request.app.state.db_pool
     # Izin diperiksa dulu, supaya file dari orang yang tidak berhak tidak diolah sama sekali
     async with pool.connection() as conn:
-        site_id = await check_recipient(conn, user, other_id, inspection_id)
+        site_id = await check_recipient(conn, user, other_id, inspection_id, reply_to_id)
 
     data = await file.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
@@ -179,7 +203,8 @@ async def send_file(other_id: uuid.UUID, request: Request, file: UploadFile = Fi
     try:
         found = await run_in_threadpool(read_attachment, data, file.filename)
         has_caption = bool(caption.replace("\x00", "").strip())
-        body = MessageIn(body=caption if has_caption else found["name"], inspection_id=inspection_id)
+        body = MessageIn(body=caption if has_caption else found["name"],
+                         inspection_id=inspection_id, reply_to_id=reply_to_id)
     except BadFile as exc:
         raise HTTPException(status_code=415, detail=str(exc)) from exc
     except ValidationError as exc:

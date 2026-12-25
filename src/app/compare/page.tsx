@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { AlertTriangle, Check, FileText, ImageOff } from 'lucide-react';
 import { useScanner } from '@/context/ScannerContext';
 import { ContainerSide, DefectItem, DefectReview, InspectionRecord, SeverityLevel } from '@/types/cdd';
-import { calculateDefectCost, formatCurrency, getDefectColor } from '@/lib/iso6346';
+import { priceDefect, formatCurrency, getDefectColor } from '@/lib/iso6346';
 import {
   SEVERITY_ORDER,
   SEVERITY_WORD,
@@ -20,6 +20,7 @@ import {
 import { findPreviousScan, findSimilarNumbers } from '@/lib/pairing';
 import { assessMeasured, showsLength, takesDepth } from '@/lib/measure';
 import { ConditionSummary, LockingBarTable } from '@/components/Condition';
+import { RateNote } from '@/components/RateNote';
 import { ImageFrame } from '@/components/ImageFrame';
 import { Box, ContainerMark, NoScans, PageHeader, btn, fieldInline, panel } from '@/components/ui';
 
@@ -135,7 +136,7 @@ function Notice({ children }: { children: React.ReactNode }) {
 function CompareContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const { inspections, loadState, activeInspectionId, setActiveInspectionId, rateCard, updateDefect } = useScanner();
+  const { inspections, loadState, activeInspectionId, setActiveInspectionId, rateCardOf, rateVersionOf, updateDefect } = useScanner();
 
   // Each scan with the earlier scan of the same container, in either direction (in then out, or out then in).
   // A scan that only serves as the "before" of a later one is not a row of its own.
@@ -165,6 +166,7 @@ function CompareContent() {
   const similar = useMemo(() => (current && !before ? findSimilarNumbers(current, inspections) : []), [current, before, inspections]);
   if (!current) return <NoScans state={loadState} />;
 
+  const rateCard = rateCardOf(current);
   const totals = reviewTotals(current, rateCard);
   const exitCap = current.captures[side];
   const beforeCap = before?.captures[side];
@@ -195,8 +197,8 @@ function CompareContent() {
   const acceptSide = () => {
     for (const d of rows) if (!d.review) updateDefect(current.id, side, d.id, { review: defaultReview(d, rateCard.measure) });
   };
-  const measure = (d: DefectItem, change: Pick<Partial<DefectItem>, 'lengthCm' | 'depthMm' | 'toMetal'>) =>
-    updateDefect(current.id, side, d.id, measurementPatch(d, change, rateCard.measure));
+  const measure = (d: DefectItem, change: Pick<Partial<DefectItem>, 'areaCm2' | 'areaMeasured' | 'lengthCm' | 'depthMm' | 'toMetal'>) =>
+    updateDefect(current.id, side, d.id, measurementPatch(d, change, rateCard));
 
   const selectFromPhoto = (id: string) => {
     setFocusId(id);
@@ -245,6 +247,7 @@ function CompareContent() {
         <div className="p-4">
           <div className="text-sm text-ink-3">Amount to charge</div>
           <div className="font-display text-2xl font-semibold text-harbor">{formatCurrency(totals.billableCost, rateCard.currency)}</div>
+          <RateNote version={rateVersionOf(current)} />
         </div>
       </section>
 
@@ -371,7 +374,7 @@ function CompareContent() {
               <tbody className="divide-y divide-line">
                 {rows.map((d) => {
                   const r = reviewOf(d, rateCard.measure);
-                  const cost = calculateDefectCost(d, rateCard);
+                  const { cost, how } = priceDefect(d, rateCard);
                   const measured = assessMeasured(d, rateCard.measure);
                   const focused = d.id === focusId;
                   return (
@@ -403,7 +406,29 @@ function CompareContent() {
                         </select>
                       </td>
                       <td className="py-2.5 px-3 whitespace-nowrap">
-                        <div className="tabular-nums text-ink-2">{d.areaCm2.toFixed(1)} cm²{takesDepth(d.type) && d.lengthCm != null ? `, ${Math.round(d.lengthCm)} cm wide` : ''}</div>
+                        <div className="tabular-nums text-ink-2">{d.areaCm2.toFixed(1)} cm² {d.areaMeasured ? 'measured' : 'estimated'}{takesDepth(d.type) && d.lengthCm != null ? `, ${Math.round(d.lengthCm)} cm wide` : ''}</div>
+                        {d.type !== 'SCRATCH' && d.type !== 'SEAL_ANOMALY' && (
+                          <span className="relative mt-1 mr-2 inline-block">
+                            <input
+                              type="number"
+                              min={0}
+                              max={1000000}
+                              placeholder="Area"
+                              aria-label={`Measured area of finding ${d.markerNumber}, cm²`}
+                              value={d.areaMeasured ? d.areaCm2 : ''}
+                              onChange={(e) =>
+                                measure(
+                                  d,
+                                  e.target.value === ''
+                                    ? { areaCm2: d.estimatedAreaCm2 ?? d.areaCm2, areaMeasured: false }
+                                    : { areaCm2: Math.min(1000000, Math.max(0, Number(e.target.value))), areaMeasured: true },
+                                )
+                              }
+                              className={`${fieldInline} h-8 w-28 pr-10`}
+                            />
+                            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-ink-3">cm²</span>
+                          </span>
+                        )}
                         {showsLength(d.type) && (
                           <div className="mt-1 flex items-center gap-2">
                             <span className="relative inline-block">
@@ -427,7 +452,7 @@ function CompareContent() {
                           </div>
                         )}
                         {takesDepth(d.type) && (
-                          <div className="mt-1 flex items-center gap-2">
+                          <div className="mt-1 inline-flex items-center gap-2">
                             <span className="relative inline-block">
                               <input
                                 type="number"
@@ -482,7 +507,7 @@ function CompareContent() {
                       <td className="py-2.5 px-3 text-right tabular-nums whitespace-nowrap">
                         <span className={r.billable ? 'font-semibold text-ink' : 'text-ink-3 line-through'}>{formatCurrency(cost, rateCard.currency)}</span>
                         <span className="block text-xs text-ink-3">
-                          {measured ? `By ${measured.basis}, ${measured.belowMinimum ? 'normal wear' : measured.reason}` : 'By area'}
+                          {how}
                         </span>
                       </td>
                       <td className="py-2.5 pl-3 pr-4 whitespace-nowrap">

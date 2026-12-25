@@ -119,6 +119,42 @@ Kalau pesannya gagal dicatat, filenya ikut dihapus.
 2. Tutup port 4444 dan 4445 dari luar. Model AI di sana masih bisa dipakai tanpa login.
 3. Putuskan apakah petugas boleh menyetujui scan miliknya sendiri. Sekarang masih boleh.
 
+## Cara menghitung biaya
+
+```mermaid
+flowchart TD
+    A[Kerusakan] --> B{Goresan dengan panjang,<br/>atau penyok yang sudah diukur dalamnya?}
+    B -- Ya --> C[Harga dari daftar menurut ukuran]
+    B -- Tidak --> D[Luas, dari kotak di foto<br/>atau hasil ukur petugas]
+    D --> E[Keparahan menurut luas]
+    E --> F[Luas × tarif per cm² × faktor keparahan]
+    F --> G[Naikkan ke harga minimum kalau ada]
+    C --> H[Bulatkan ke rupiah]
+    G --> H
+```
+
+| Tingkat | Penyok | Karat | Faktor |
+|---|---|---|---|
+| Light | Tidak dipakai | Di bawah 800 cm² | 0,75 |
+| Minor | Di bawah 600 cm² | Tidak dipakai | 1,00 |
+| Moderate | 600 sampai 2.500 cm² | 800 sampai 3.000 cm² | 1,45 |
+| Major | Di atas 2.500 cm² | Di atas 3.000 cm² | 2,10 |
+
+Contoh: penyok minor 406,4 cm² menjadi 406,4 × Rp135 × 1,00 = **Rp54.864**.
+
+Ukuran nyata di foto ditentukan begini:
+
+| Foto | Lebar yang dipakai |
+|---|---|
+| Lebih panjang dari 2:1, yaitu foto satu sisi penuh | Panjang kontainer dari huruf pertama kode ISO: `2` = 6,06 m (20 kaki), `4` = 12,19 m (40 kaki), `L` = 13,72 m (45 kaki). Tanpa kode ISO dipakai 12,19 m |
+| Selain itu | 3 m |
+
+Ini hanya benar kalau foto sisi penuh dipotong pas selebar kontainer. Jarak kamera yang berbeda membuatnya keliru, dan salah jarak sedikit saja berpengaruh besar karena luas dihitung kuadrat. Karena itu petugas bisa mengisi luas hasil ukur.
+
+Kerusakan light dan minor yang belum diputuskan dianggap keausan wajar. **Lubang dan retak tidak pernah dianggap wajar secara otomatis**, karena air bisa masuk. Aturannya ada di `src/lib/damage-review.ts`.
+
+Tarif disimpan di tabel `rate_versions`. Setiap perubahan menjadi versi baru, dan setiap scan mencatat versi yang dipakainya. Jadi perubahan harga tidak mengubah scan lama. Perhitungannya ada di `priceDefect` dalam `src/lib/iso6346.ts`.
+
 ## Yang sudah dikerjakan
 
 1. **Koneksi database.** Backend tersambung ke PostgreSQL memakai akun database dengan izin terbatas.
@@ -157,6 +193,12 @@ SQL-nya ada di `backend/migrations/005_message_attachments.sql`. Jalankan **sete
 
 Isi pesan tidak boleh kosong. Karena itu lampiran tanpa keterangan memakai nama filenya sebagai isi pesan, dan `has_caption` bernilai `false`.
 
+### Kolom `messages.reply_to_id`
+
+SQL-nya ada di `backend/migrations/006_message_replies.sql`. Jalankan **sebelum** memasang backend yang memakainya. Skrip ini hanya menambah satu kolom kosong. `NULL` berarti pesan biasa.
+
+Backend hanya menerima balasan untuk pesan di percakapan yang sama, supaya isi percakapan orang lain tidak bisa dikutip.
+
 ### Menambah akun
 
 `python -m app.create_user` menambah akun petugas atau supervisor. Skripnya perlu password pemilik database, sama seperti `create_admin`.
@@ -176,9 +218,10 @@ Isi pesan tidak boleh kosong. Karena itu lampiran tanpa keterangan memakai nama 
 | POST | `/api/inspections/{id}/defects` | Tambah kotak kerusakan |
 | PATCH, DELETE | `/api/inspections/{id}/defects/{defect_id}` | Ubah atau hapus kerusakan, simpan keputusan |
 | POST | `/api/inspections/{id}/status` | Approve atau Flag |
+| GET, POST | `/api/rates` | Baca semua versi tarif, atau simpan versi baru. Menyimpan hanya untuk supervisor dan admin |
 | GET | `/api/updates` | Tanda ada data atau pesan baru, ditanya browser setiap 3 detik |
 | GET | `/api/messages` | Daftar orang yang bisa dikirimi pesan, dan pesan terakhirnya |
-| GET, POST | `/api/messages/{user_id}` | Baca atau kirim pesan |
+| GET, POST | `/api/messages/{user_id}` | Baca atau kirim pesan, termasuk balasan (`reply_to_id`) |
 | POST | `/api/messages/{user_id}/files` | Kirim gambar atau dokumen, dengan keterangan kalau ada |
 | GET | `/api/messages/files/{id}` | Buka lampiran |
 | POST | `/api/messages/{user_id}/read` | Tandai sudah dibaca |
@@ -204,7 +247,7 @@ Isi pesan tidak boleh kosong. Karena itu lampiran tanpa keterangan memakai nama 
 | `message_attachments` | Gambar dan dokumen di pesan |
 | `alert_reads` | Alert yang sudah dibaca setiap akun |
 | `audit_events` | Catatan siapa mengubah apa dan kapan |
-| `rate_versions` | Tarif |
+| `rate_versions` | Versi tarif. Yang sudah berlaku tidak bisa diubah |
 
 Semua tabel ada di skema `scanner`.
 
@@ -262,10 +305,9 @@ Container lama tetap tersimpan sebagai cadangan. Hapus setelah versi baru terbuk
 
 | Pekerjaan | Keterangan |
 |---|---|
-| Menyimpan perubahan harga | Harga di Repair rates kembali ke contoh saat refresh |
 | Backup rutin database dan foto | Belum ada jadwalnya |
 | Skrip perubahan tabel | Perubahan `defects` belum ada di repository |
-| Tarif resmi | Masih harga contoh dari kode frontend |
+| Tarif resmi | Masih harga contoh. Isi di Repair rates, lalu centang sebagai tarif resmi |
 | Tiang pintu bengkok | Perlu lebih banyak foto tiang bengkok, lalu latih ulang modelnya |
 | Umur kerusakan | Disarankan di browser dengan membandingkan scan sebelumnya. Baru tercatat di database setelah diputuskan atau disetujui |
 | Pengelolaan akun | Belum ada halamannya, masih lewat skrip `create_user` |

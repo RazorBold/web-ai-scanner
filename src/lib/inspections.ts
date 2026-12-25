@@ -18,6 +18,8 @@ interface DefectRow {
   w: number;
   h: number;
   area_cm2: number;
+  estimated_area_cm2: number;
+  area_measured: boolean;
   length_cm: number | null;
   depth_mm: number | null;
   to_metal: boolean | null;
@@ -27,6 +29,7 @@ interface DefectRow {
 
 interface InspectionRow {
   id: string;
+  rate_version_id: string;
   container_number: string | null;
   iso_code: string | null;
   trailer_plate: string | null;
@@ -84,6 +87,8 @@ function toDefect(d: DefectRow, side: ContainerSide): DefectItem {
     side,
     panelSection: Math.min(6, Math.max(1, Math.ceil(cx / (100 / 6)))),
     areaCm2: d.area_cm2,
+    estimatedAreaCm2: d.estimated_area_cm2,
+    areaMeasured: d.area_measured,
     lengthCm: d.length_cm ?? undefined,
     depthMm: d.depth_mm ?? undefined,
     toMetal: d.to_metal ?? undefined,
@@ -117,6 +122,7 @@ function toRecord(row: InspectionRow): InspectionRecord {
     ...EMPTY_INSPECTION,
     ...mapIsoCodeMeta(row.iso_code ?? ""),
     id: row.id,
+    rateVersionId: row.rate_version_id,
     reportNumber: `R${(row.surveyed_at ?? "").replace(/\D/g, "").slice(0, 14)}`,
     containerId: row.container_number ?? "",
     isoCode: row.iso_code ?? "",
@@ -237,6 +243,7 @@ export function saveDefect(id: string, defectId: string, patch: Partial<DefectIt
   if (patch.type) body.type = patch.type;
   if (patch.severity) body.severity = patch.severity;
   if (patch.age) body.damage_age = patch.age;
+  if ("areaMeasured" in patch) body.area_cm2 = patch.areaMeasured ? patch.areaCm2 : null;
   if ("lengthCm" in patch) body.length_cm = patch.lengthCm ?? null;
   if ("depthMm" in patch) body.depth_mm = patch.depthMm ?? null;
   if ("toMetal" in patch) body.to_metal = patch.toMetal ?? null;
@@ -245,7 +252,7 @@ export function saveDefect(id: string, defectId: string, patch: Partial<DefectIt
 }
 
 /** Simpan kotak yang digambar petugas. Hasilnya ID dan nomor marker dari database. */
-export async function saveMarker(id: string, d: DefectItem, capture: CameraCapture): Promise<Pick<DefectItem, "id" | "markerNumber">> {
+export async function saveMarker(id: string, d: DefectItem, capture: CameraCapture, isoCode: string): Promise<Pick<DefectItem, "id" | "markerNumber">> {
   const saved = (await send("POST", `${id}/defects`, {
     side: d.side,
     type: d.type,
@@ -255,7 +262,7 @@ export async function saveMarker(id: string, d: DefectItem, capture: CameraCaptu
     area_cm2: d.areaCm2,
     length_cm: d.lengthCm ?? null,
     // Angka yang sama dengan perkiraan dari kotak berarti petugas tidak mengukurnya
-    measured_length: d.lengthCm !== undefined && d.lengthCm !== estimateLengthCm(d.bbox, capture),
+    measured_length: d.lengthCm !== undefined && d.lengthCm !== estimateLengthCm(d.bbox, capture, isoCode),
     depth_mm: d.depthMm ?? null,
     to_metal: d.toMetal ?? null,
   })) as { id: string; marker_number: number };

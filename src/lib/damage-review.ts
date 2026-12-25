@@ -1,6 +1,6 @@
 import { ContainerSide, DefectItem, DefectReview, DefectType, InspectionRecord, MeasureRules, RateCard, SeverityLevel } from '@/types/cdd';
 import { calculateDefectCost } from '@/lib/iso6346';
-import { assessMeasured } from '@/lib/measure';
+import { assessMeasured, severityFromArea } from '@/lib/measure';
 
 export const SIDES: ContainerSide[] = ['LEFT', 'TOP', 'RIGHT', 'REAR'];
 
@@ -28,14 +28,17 @@ export function defectLabel(type: DefectType, severity: SeverityLevel) {
   return `${TYPE_WORD[type]}, ${SEVERITY_WORD[severity]}`;
 }
 
+/** Lubang dan retak membuat kontainer tidak kedap air, jadi sekecil apa pun bukan keausan wajar. */
+const NEVER_NORMAL: DefectType[] = ['HOLE', 'CRACK'];
+
 /**
  * What applies to a finding nobody has decided on yet. With a measured size,
  * anything the price list charges nothing for is normal wear. Without one,
- * light and minor marks count as normal wear. Anything new and not normal wear is billed.
+ * light and minor marks count as normal wear, except holes and cracks. Anything new and not normal wear is billed.
  */
 export function defaultReview(d: DefectItem, rules: MeasureRules): DefectReview {
   const measured = assessMeasured(d, rules);
-  const tolerated = measured ? measured.costIdr === 0 : d.severity === 'SLIGHTLY' || d.severity === 'MINOR';
+  const tolerated = measured ? measured.costIdr === 0 : !NEVER_NORMAL.includes(d.type) && (d.severity === 'SLIGHTLY' || d.severity === 'MINOR');
   return { tolerated, billable: d.isNewDamage && !tolerated };
 }
 
@@ -44,18 +47,20 @@ export function reviewOf(d: DefectItem, rules: MeasureRules): DefectReview & { d
 }
 
 /**
- * A patch that records a new length, depth or bare-metal flag and, when the
+ * A patch that records a new area, length, depth or bare-metal flag and, when the
  * size now decides it, the severity and label that go with it.
  */
 export function measurementPatch(
   d: DefectItem,
-  change: Pick<Partial<DefectItem>, 'lengthCm' | 'depthMm' | 'toMetal'>,
-  rules: MeasureRules,
+  change: Pick<Partial<DefectItem>, 'areaCm2' | 'areaMeasured' | 'lengthCm' | 'depthMm' | 'toMetal'>,
+  rateCard: RateCard,
 ): Partial<DefectItem> {
   const next = { ...d, ...change };
-  const measured = assessMeasured(next, rules);
-  if (!measured) return change;
-  return { ...change, severity: measured.severity, label: defectLabel(d.type, measured.severity) };
+  const severity =
+    assessMeasured(next, rateCard.measure)?.severity ??
+    // Luas yang baru, atau kedalaman yang dikosongkan, membuat luasnya menentukan lagi
+    ('areaCm2' in change || 'depthMm' in change ? severityFromArea(d.type, next.areaCm2, rateCard.areaLimits) : null);
+  return severity ? { ...change, severity, label: defectLabel(d.type, severity) } : change;
 }
 
 export function allDefects(insp: InspectionRecord | undefined): DefectItem[] {
@@ -98,14 +103,3 @@ export function typeWord(type: DefectType) {
 }
 
 export const HEAT_INTENSITY: Record<SeverityLevel, number> = { SLIGHTLY: 0.6, MINOR: 0.7, MODERATE: 0.84, MAJOR: 0.95 };
-
-/**
- * Rough area of a box drawn on a photo, in cm². Assumes the frame spans about
- * 16 m for a portal line scan and 3 m for a close-up.
- */
-export function estimateAreaCm2(box: { w: number; h: number }, frame: { width?: number; height?: number }) {
-  const aspect = frame.width && frame.height ? frame.width / frame.height : 16 / 9;
-  const sceneW = aspect > 2.5 ? 1600 : 300;
-  const sceneH = sceneW / aspect;
-  return Math.round((box.w / 100) * sceneW * (box.h / 100) * sceneH * 10) / 10;
-}

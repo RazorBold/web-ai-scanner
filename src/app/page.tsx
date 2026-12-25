@@ -44,7 +44,6 @@ import {
 	SEVERITY_ORDER,
 	SEVERITY_WORD,
 	defectLabel,
-	estimateAreaCm2,
 	typeWord,
 } from "@/lib/damage-review";
 import {
@@ -55,6 +54,7 @@ import {
 } from "@/lib/iso6346";
 import {
 	assessMeasured,
+	estimateAreaCm2,
 	estimateLengthCm,
 	showsLength,
 	takesDepth,
@@ -176,7 +176,7 @@ export default function GateInspectionPage() {
 		setActiveSide,
 		activeViewMode,
 		setActiveViewMode,
-		rateCard,
+		rateCardOf,
 		updateInspectionStatus,
 		updateInspectionOcr,
 		deleteDefect,
@@ -186,6 +186,7 @@ export default function GateInspectionPage() {
 		getSideTotals,
 		saving,
 	} = useScanner();
+	const rateCard = rateCardOf(activeInspection);
 
 	/* ================================================================ */
 	/* 1. SEMUA HOOKS DI ATAS — urutan sama setiap render               */
@@ -282,7 +283,7 @@ export default function GateInspectionPage() {
 
 	const draftAutoLength =
 		activeDraft && activeCapture
-			? estimateLengthCm(activeDraft.box, activeCapture)
+			? estimateLengthCm(activeDraft.box, activeCapture, activeInspection.isoCode)
 			: 0;
 
 	const draftLengthCm =
@@ -362,7 +363,7 @@ export default function GateInspectionPage() {
 			severity,
 			side: activeSide,
 			panelSection: Math.min(6, Math.max(1, Math.ceil(cx / (100 / 6)))),
-			areaCm2: estimateAreaCm2(box, activeCapture),
+			areaCm2: estimateAreaCm2(box, activeCapture, activeInspection.isoCode),
 			lengthCm: draftSize.lengthCm,
 			depthMm: draftSize.depthMm,
 			toMetal: draftSize.toMetal,
@@ -810,7 +811,8 @@ export default function GateInspectionPage() {
 										{Math.round(
 											estimateAreaCm2(
 												activeDraft.box,
-												activeCapture ?? ({} as CameraCapture),
+												activeCapture ?? {},
+												activeInspection.isoCode,
 											),
 										).toLocaleString("en-US")}{" "}
 										cm²
@@ -822,7 +824,8 @@ export default function GateInspectionPage() {
 														...draftSize,
 														areaCm2: estimateAreaCm2(
 															activeDraft.box,
-															activeCapture ?? ({} as CameraCapture),
+															activeCapture ?? {},
+															activeInspection.isoCode,
 														),
 														severity: draftFinalSeverity,
 													} as Parameters<typeof calculateDefectCost>[0],

@@ -4,8 +4,8 @@ import { forward, notFound } from "@/lib/backend";
 const ID = "[0-9a-f-]{36}";
 const CAMERA = "cameras(/(rear|left|right|top)/(recordings|clip|live/[A-Za-z0-9_]+\\.(m3u8|mp4)))?";
 const ALLOWED: Record<string, RegExp> = {
-  GET: new RegExp(`^(${CAMERA}|inspections|updates|alerts|messages(/${ID}|/files/${ID})?|files/${ID})$`),
-  POST: new RegExp(`^(inspections|files|alerts|inspections/${ID}/(status|defects)|messages/${ID}(/read|/files)?)$`),
+  GET: new RegExp(`^(${CAMERA}|inspections|updates|alerts|rates|messages(/${ID}|/files/${ID})?|files/${ID})$`),
+  POST: new RegExp(`^(inspections|files|alerts|rates|inspections/${ID}/(status|defects)|messages/${ID}(/read|/files)?)$`),
   PATCH: new RegExp(`^inspections/${ID}(/defects/${ID})?$`),
   DELETE: new RegExp(`^inspections/${ID}/defects/${ID}$`),
 };

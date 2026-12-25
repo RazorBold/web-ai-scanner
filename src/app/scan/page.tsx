@@ -14,6 +14,7 @@ import {
 import { useScanner } from "@/context/ScannerContext";
 import { useSession } from "@/lib/auth";
 import type {
+	AreaLimits,
 	CameraCapture,
 	CaptureSource,
 	ContainerSide,
@@ -27,10 +28,11 @@ import type {
 
 import { ImageFrame } from "@/components/ImageFrame";
 import { getShots, setShots, subscribeShots, type Shots } from "@/lib/cameras";
-import { estimateAreaCm2 } from "@/lib/damage-review";
 import { mapIsoCodeMeta, validateIso6346 } from "@/lib/iso6346";
 import { BAR_STATUS, toLockingBars, type DetectedBar } from "@/lib/locking-bars";
-import { severityFromArea } from "@/lib/pairing";
+import { estimateAreaCm2, severityFromArea } from "@/lib/measure";
+import { EMPTY_INSPECTION } from "@/lib/inspections";
+import { findPreviousScan, lastGateScan } from "@/lib/pairing";
 import { ContainerMark, PageHeader, btn, field, fieldInline, panel } from "@/components/ui";
 
 /* ================================================================== */
@@ -225,6 +227,8 @@ function convertDetectionsToDefects(
 	imageHeight: number,
 	side: ContainerSide,
 	inspectionId: string,
+	isoCode: string,
+	limits: AreaLimits,
 ): DefectItem[] {
 	if (imageWidth <= 0 || imageHeight <= 0) return [];
 
@@ -253,6 +257,7 @@ function convertDetectionsToDefects(
 		const areaCm2 = estimateAreaCm2(
 			{ w, h },
 			{ width: imageWidth, height: imageHeight },
+			isoCode,
 		);
 
 		defects.push({
@@ -260,7 +265,7 @@ function convertDetectionsToDefects(
 			markerNumber,
 			type,
 			label: type.replaceAll("_", " "),
-			severity: severityFromArea(type, areaCm2),
+			severity: severityFromArea(type, areaCm2, limits) ?? "MINOR",
 			side,
 			panelSection: clamp(
 				Math.floor(centerX / (100 / PANEL_COUNT)) + 1,
@@ -281,6 +286,17 @@ function convertDetectionsToDefects(
 	}
 
 	return defects;
+}
+
+/** Hitung ulang luasnya dengan kode ISO terakhir, karena kodenya bisa dibetulkan setelah foto dianalisis. */
+function resize(capture: CameraCapture, isoCode: string, limits: AreaLimits): CameraCapture {
+	return {
+		...capture,
+		defects: capture.defects.map((d) => {
+			const areaCm2 = estimateAreaCm2(d.bbox, capture, isoCode);
+			return { ...d, areaCm2, severity: severityFromArea(d.type, areaCm2, limits) ?? d.severity };
+		}),
+	};
 }
 
 const emptyCapture = (
@@ -481,9 +497,23 @@ export default function UploadPhotosPage() {
 	return <UploadForm key={shots?.key ?? 0} shots={shots} />;
 }
 
+/** Memberi tahu dengan scan mana kontainer ini akan dibandingkan, sebelum disimpan. */
+function describePair(containerId: string, stage: InspectionStage, all: InspectionRecord[]): string | null {
+	if (stage === "In Yard" || !validateIso6346(containerId).isCheckDigitValid) return null;
+	const last = lastGateScan(containerId, all);
+	if (last?.stage === stage) {
+		return `This container was already scanned ${stage.toLowerCase()} on ${last.surveyDate}. Check that the stage is right.`;
+	}
+	const before = findPreviousScan({ ...EMPTY_INSPECTION, containerId, stage, surveyedAt: "9999-12-31T00:00:00Z" }, all);
+	if (before) return `Will be compared with the scan ${before.stage.toLowerCase()} on ${before.surveyDate}.`;
+	return stage === "At Exit"
+		? "First scan of this container. It becomes the before photo for when it returns."
+		: "This container has no scan at exit, so nobody can tell which damage is new. If it is leaving now, choose At exit.";
+}
+
 function UploadForm({ shots }: { shots: Shots | null }) {
 	const router = useRouter();
-	const { addInspection, setActiveSide } = useScanner();
+	const { addInspection, setActiveSide, rateCard, inspections } = useScanner();
 	const accountName = useSession()?.name ?? "";
 
 	// Form — TIDAK direset saat ganti sisi, hanya saat pindah halaman
@@ -529,6 +559,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 	);
 
 	const isoCheck = useMemo(() => validateIso6346(containerId), [containerId]);
+	const pairNote = useMemo(() => describePair(containerId, stage, inspections), [containerId, stage, inspections]);
 	const isoMeta = useMemo(() => mapIsoCodeMeta(isoCode), [isoCode]);
 
 	const mappedCount = useMemo(
@@ -696,6 +727,8 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 						result.image_height || photo.height,
 						side,
 						id,
+						ocrResult?.iso_code || isoCode,
+						rateCard.areaLimits,
 					);
 				} else {
 					setDamageError("Deteksi kerusakan tidak berhasil memproses foto.");
@@ -830,9 +863,10 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 		// Bangun captures lengkap dari semua sisi
 		const captures = SIDES.reduce(
 			(acc, s) => {
-				acc[s] =
-					allCaptures[s] ??
-					emptyCapture(
+				const capture = allCaptures[s];
+				acc[s] = capture
+					? resize(capture, isoCode, rateCard.areaLimits)
+					: emptyCapture(
 						s,
 						CAMERA_ID_BY_SOURCE[source],
 						now.toISOString().replace("T", " ").slice(0, 19),
@@ -1126,6 +1160,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 								<option value='At Exit'>At exit</option>
 								<option value='In Yard'>In yard</option>
 							</select>
+							{pairNote && <p role='status' className='mt-1 text-xs text-ink-2'>{pairNote}</p>}
 						</div>
 					</div>
 

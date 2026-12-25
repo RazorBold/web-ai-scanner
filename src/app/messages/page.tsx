@@ -9,7 +9,7 @@ import {
   type Attachment, type Contact, type Message,
 } from '@/lib/messages';
 import { SaveError } from '@/lib/inspections';
-import { Avatar, ChatBubble, ImageViewer, Ticks, fileSize } from '@/components/ChatBubble';
+import { Avatar, ChatBubble, ImageViewer, Quote, Ticks, fileSize } from '@/components/ChatBubble';
 import { field, panel } from '@/components/ui';
 
 const ROLE = { SUPERVISOR: 'Supervisor', OPERATOR: 'Operator' };
@@ -53,11 +53,13 @@ function Chat({ contact, scanId, onBack, onScanUsed }: {
   const [menu, setMenu] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [viewing, setViewing] = useState<Attachment | null>(null);
+  const [replying, setReplying] = useState<Message | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [sent, setSent] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
+  const textRef = useRef<HTMLTextAreaElement>(null);
   const photoInput = useRef<HTMLInputElement>(null);
   const documentInput = useRef<HTMLInputElement>(null);
   const closeViewer = useCallback(() => setViewing(null), []);
@@ -113,12 +115,13 @@ function Chat({ contact, scanId, onBack, onScanUsed }: {
     if ((!text.trim() && drafts.length === 0) || sending) return;
     setSending(true);
     setError('');
-    let about = scan?.id ?? null;
+    let about = { inspectionId: scan?.id ?? null, replyToId: replying?.id ?? null };
     let caption = text;
     const used = () => {
-      // Keterangan dan scan ikut pesan pertama saja
+      // Keterangan, scan, dan balasan ikut pesan pertama saja
       caption = '';
-      about = null;
+      about = { inspectionId: null, replyToId: null };
+      setReplying(null);
       setText('');
       setSent((n) => n + 1);
       onScanUsed();
@@ -142,6 +145,19 @@ function Chat({ contact, scanId, onBack, onScanUsed }: {
       setSending(false);
       setProgress(null);
     }
+  };
+
+  const reply = (message: Message) => {
+    if (sending) return;
+    window.getSelection()?.removeAllRanges(); // klik dua kali ikut memilih kata
+    setReplying(message);
+    textRef.current?.focus();
+  };
+
+  const goToMessage = (id: string) => {
+    const row = document.getElementById(`message-${id}`);
+    row?.scrollIntoView({ block: 'center' });
+    row?.animate([{ backgroundColor: 'color-mix(in srgb, var(--color-harbor) 35%, transparent)' }, { backgroundColor: 'transparent' }], 1600);
   };
 
   const openScan = (id: string) => {
@@ -188,7 +204,14 @@ function Chat({ contact, scanId, onBack, onScanUsed }: {
                 <span className="rounded-md bg-paper px-3 py-1 text-xs font-medium text-ink-2 shadow-sm">{dayOf(m.created_at)}</span>
               </p>
             )}
-            <ChatBubble message={m} onOpenScan={openScan} onOpenImage={setViewing} />
+            <ChatBubble
+              message={m}
+              otherName={contact.display_name}
+              onReply={reply}
+              onOpenReplied={messages.some((x) => x.id === m.reply_to?.id) ? () => goToMessage(m.reply_to!.id) : undefined}
+              onOpenScan={openScan}
+              onOpenImage={setViewing}
+            />
           </React.Fragment>
         ))}
       </div>
@@ -202,6 +225,16 @@ function Chat({ contact, scanId, onBack, onScanUsed }: {
       >
         {error && <p role="alert" className="text-sm text-stop">{error}</p>}
         {progress && <p role="status" className="text-sm text-ink-2">{progress}</p>}
+        {replying && (
+          <div className="flex items-center gap-2 rounded-md border-l-4 border-harbor bg-yard py-1.5 pl-2.5 pr-1">
+            <div className="min-w-0 flex-1">
+              <Quote name={`Replying to ${replying.mine ? 'yourself' : contact.display_name}`} body={replying.body} mediaType={replying.attachment?.media_type ?? null} />
+            </div>
+            <button type="button" onClick={() => setReplying(null)} disabled={sending} className="shrink-0 rounded p-2 text-ink-3 hover:text-ink" aria-label="Cancel the reply">
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
         {scan && (
           <div className="inline-flex h-8 items-center gap-2 rounded-md border border-line-strong pl-3 pr-1 text-sm">
             About scan {scan.containerId}, {scan.stage.toLowerCase()}
@@ -269,6 +302,7 @@ function Chat({ contact, scanId, onBack, onScanUsed }: {
             />
           ))}
           <textarea
+            ref={textRef}
             value={text}
             onChange={(e) => setText(e.target.value)}
             onPaste={(e) => {
@@ -277,6 +311,7 @@ function Chat({ contact, scanId, onBack, onScanUsed }: {
               addFiles(e.clipboardData.files);
             }}
             onKeyDown={(e) => {
+              if (e.key === 'Escape') setReplying(null);
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 void send();

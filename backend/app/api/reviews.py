@@ -52,6 +52,7 @@ class DefectPatch(BaseModel):
     type: DefectType | None = None
     severity: Severity | None = None
     damage_age: DamageAge | None = None
+    area_cm2: float | None = Field(default=None, ge=0, le=1_000_000)  # diukur petugas
     length_cm: float | None = Field(default=None, ge=0, le=5000)
     depth_mm: float | None = Field(default=None, ge=0, le=1000)
     to_metal: bool | None = None
@@ -186,7 +187,7 @@ async def add_marker(inspection_id: uuid.UUID, body: MarkerIn, request: Request,
                 estimated_length_cm, manual_length_cm, manual_depth_mm, to_metal, measurement_note,
                 measurement_by, measurement_at, measurement_formula_version, created_by)
             VALUES (%s, %s, %s, %s, %s, %s, %s, 'MANUAL', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                %s, CASE WHEN %s THEN statement_timestamp() END, 'demo-v1', %s)""",
+                %s, CASE WHEN %s THEN statement_timestamp() END, 'iso-length-v1', %s)""",
             (defect_id, scan["id"], capture["id"], marker, body.type, body.severity,
              body.damage_age, x, y, w, h, body.area_cm2,
              None if body.measured_length else body.length_cm, length, depth, to_metal,
@@ -223,8 +224,8 @@ async def edit_defect(inspection_id: uuid.UUID, defect_id: uuid.UUID, body: Defe
                              ("damage_age", "damage_age")):
             if sent.get(name):
                 new[column] = sent[name]
-        for name, column in (("length_cm", "manual_length_cm"), ("depth_mm", "manual_depth_mm"),
-                             ("to_metal", "to_metal")):
+        for name, column in (("area_cm2", "manual_area_cm2"), ("length_cm", "manual_length_cm"),
+                             ("depth_mm", "manual_depth_mm"), ("to_metal", "to_metal")):
             if name in sent:
                 value = sent[name]
                 new[column] = Decimal(str(round(value, 3))) if isinstance(value, float) else value
@@ -241,7 +242,8 @@ async def edit_defect(inspection_id: uuid.UUID, defect_id: uuid.UUID, body: Defe
             resized = any(k in changes for k in sizes)
             await conn.execute(
                 """UPDATE defects SET damage_type = %(damage_type)s, severity = %(severity)s,
-                    damage_age = %(damage_age)s, manual_length_cm = %(manual_length_cm)s,
+                    damage_age = %(damage_age)s, manual_area_cm2 = %(manual_area_cm2)s,
+                    manual_length_cm = %(manual_length_cm)s,
                     manual_depth_mm = %(manual_depth_mm)s, to_metal = %(to_metal)s,
                     measurement_note = CASE WHEN %(has_size)s THEN COALESCE(measurement_note, %(note)s) END,
                     measurement_by = CASE WHEN NOT %(has_size)s THEN NULL

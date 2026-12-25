@@ -26,6 +26,14 @@ export function findPreviousScan(current: InspectionRecord, all: InspectionRecor
   return best;
 }
 
+/** Scan masuk atau keluar yang paling baru untuk nomor ini. */
+export function lastGateScan(containerId: string, all: InspectionRecord[]): InspectionRecord | null {
+  const id = plainId({ containerId } as InspectionRecord);
+  return all
+    .filter((scan) => plainId(scan) === id && scan.stage !== 'In Yard')
+    .reduce<InspectionRecord | null>((last, scan) => (!last || isEarlier(last, scan) ? scan : last), null);
+}
+
 /** Nomor lain yang hanya beda satu karakter: mungkin kontainer yang sama, tetapi salah baca. */
 export function findSimilarNumbers(current: InspectionRecord, all: InspectionRecord[]): string[] {
   const id = plainId(current);
@@ -86,14 +94,4 @@ export function withComparison(inspections: InspectionRecord[]): InspectionRecor
     }
     return { ...insp, captures, riskLevel: riskOf(insp) };
   });
-}
-
-/**
- * Keparahan dari luas, sesuai dokumen Penjelasan Fitur. Dokumen itu hanya mengatur
- * penyok dan karat, jadi jenis lain tetap minor sampai petugas mengubahnya.
- */
-export function severityFromArea(type: DefectType, areaCm2: number): SeverityLevel {
-  if (type === 'RUST') return areaCm2 < 800 ? 'SLIGHTLY' : areaCm2 <= 3000 ? 'MODERATE' : 'MAJOR';
-  if (typeGroup(type) === 'DENT') return areaCm2 < 600 ? 'MINOR' : areaCm2 <= 2500 ? 'MODERATE' : 'MAJOR';
-  return 'MINOR';
 }

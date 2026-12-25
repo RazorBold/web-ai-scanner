@@ -14,7 +14,7 @@ import {
 	RateCard,
 } from "@/types/cdd";
 import {
-	calculateDefectCost,
+	priceDefect,
 	describeIso,
 	formatCurrency,
 	getDefectColor,
@@ -25,6 +25,8 @@ import { reviewOf, reviewTotals } from "@/lib/damage-review";
 import { describeBars } from "@/lib/locking-bars";
 import { findPreviousScan } from "@/lib/pairing";
 import { ConditionSummary, LockingBarTable } from "@/components/Condition";
+import { RateNote } from "@/components/RateNote";
+import type { RateVersion } from "@/lib/rates";
 import {
 	ContainerMark,
 	NoScans,
@@ -100,6 +102,7 @@ function DamageLog({
 	first,
 	current,
 	rateCard,
+	rateVersion,
 	totals,
 }: {
 	scan: InspectionRecord;
@@ -109,6 +112,7 @@ function DamageLog({
 	/** Scan yang dibuka di Entry vs exit. */
 	current: string;
 	rateCard: RateCard;
+	rateVersion: RateVersion | undefined;
 	totals: { totalAreaCm2: number; totalCost: number };
 }) {
 	const review = reviewTotals(scan, rateCard);
@@ -155,7 +159,7 @@ function DamageLog({
 					) : (
 						allDefects.map((d, idx) => {
 							const r = reviewOf(d, rateCard.measure);
-							const cost = calculateDefectCost(d, rateCard);
+							const { cost, how } = priceDefect(d, rateCard);
 							return (
 								<tr key={d.id}>
 									<td className='py-2 pr-3'>
@@ -185,6 +189,9 @@ function DamageLog({
 									</td>
 									<td className='py-2 pr-3 text-right'>
 										{d.areaCm2.toFixed(1)}
+										{d.areaMeasured && (
+											<span className='block text-xs text-ink-3'>measured</span>
+										)}
 										{showsLength(d.type) && d.lengthCm != null && (
 											<span className='block text-xs text-ink-3 whitespace-nowrap'>
 												{d.lengthCm.toFixed(0)} cm long
@@ -206,6 +213,7 @@ function DamageLog({
 									</td>
 									<td className='py-2 pr-3 text-right text-ink-2 whitespace-nowrap'>
 										{formatCurrency(cost, rateCard.currency)}
+										<span className='block text-xs text-ink-3'>{how}</span>
 									</td>
 									<td className='py-2 text-right whitespace-nowrap'>
 										{r.billable ? (
@@ -243,6 +251,7 @@ function DamageLog({
 					</tfoot>
 				)}
 			</table>
+			<RateNote version={rateVersion} />
 		</section>
 	);
 }
@@ -253,7 +262,8 @@ function ReportContent() {
 		inspections,
 		loadState,
 		activeInspectionId,
-		rateCard,
+		rateCardOf,
+		rateVersionOf,
 		updateInspectionStatus,
 		getInspectionTotals,
 	} = useScanner();
@@ -288,6 +298,7 @@ function ReportContent() {
 	const missing = pair.find((p) => !p.scan)?.stage;
 
 	const totals = getInspectionTotals(report);
+	const rateCard = rateCardOf(report);
 	const review = reviewTotals(report, rateCard);
 
 	const sidesWithPhotos = useMemo(() => {
@@ -526,7 +537,8 @@ function ReportContent() {
 							title={pair.length === 2 ? `Damage log, ${stage.toLowerCase()}` : "Damage log"}
 							first={i === 0 && Boolean(pair[1]?.scan)}
 							current={pair[1]?.scan?.id ?? scan.id}
-							rateCard={rateCard}
+							rateCard={rateCardOf(scan)}
+							rateVersion={rateVersionOf(scan)}
 							totals={getInspectionTotals(scan)}
 						/>
 					) : (

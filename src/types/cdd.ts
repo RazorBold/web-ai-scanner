@@ -43,6 +43,10 @@ export interface DefectItem {
   side: ContainerSide;
   panelSection: number; // e.g. 1..6 bay index
   areaCm2: number;
+  /** Worked out from the box; comes back when a measured area is cleared. */
+  estimatedAreaCm2?: number;
+  /** Measured by the surveyor instead of worked out from the box. */
+  areaMeasured?: boolean;
   /** Longest side of the box in cm: the length of a scratch or crack, the width of a dent. */
   lengthCm?: number;
   /** Dent depth measured by the surveyor, in mm. Photos cannot show depth, so it stays empty until measured. */
@@ -102,6 +106,8 @@ export interface CameraCapture {
 }
 
 export interface InspectionRecord {
+  /** The rates that applied when the scan was saved. */
+  rateVersionId?: string;
   id: string;
   reportNumber: string;
   containerId: string;
@@ -150,11 +156,24 @@ export interface AlertEvent {
   read: boolean;
 }
 
+/** Area limits in cm² that decide how bad a dent or rust patch is. Up to and including the major limit is moderate. */
+export interface AreaLimits {
+  dentModerateCm2: number;
+  dentMajorCm2: number;
+  rustModerateCm2: number;
+  rustMajorCm2: number;
+}
+
 export interface RateCard {
   currency: CurrencyCode;
   /** Base cost per cm2 in IDR (converted dynamically for display) */
   ratesPerCm2Idr: Record<DefectType, number>;
   severityMultiplier: Record<SeverityLevel, number>;
+  areaLimits: AreaLimits;
+  /** Lowest price for one finding priced by area; 0 means no minimum. */
+  minimumIdr: number;
+  /** The depot's own tariff, not example prices. */
+  official: boolean;
   /** Length and depth price lists; these replace the per-cm² price once a size is known. */
   measure: MeasureRules;
 }

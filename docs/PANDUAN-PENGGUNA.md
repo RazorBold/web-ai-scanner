@@ -72,6 +72,10 @@ Nomor kontainer harus 4 huruf dan 7 angka. Tulisan **Check digit matches** berar
 
 Agar **Entry vs exit** bisa membandingkan, scan kontainer yang sama dua kali: sekali dengan stage **At entry**, sekali dengan **At exit**. Urutannya bebas: scan yang lebih lama menjadi **Before**, yang lebih baru menjadi **After**.
 
+Untuk mencari kerusakan yang terjadi di luar depo, scan **At exit** dulu saat kontainer berangkat, lalu **At entry** saat pulang. Setelah nomor kontainernya terisi, tulisan di bawah pilihan **Stage** memberi tahu scan mana yang akan jadi pembandingnya, atau mengingatkan kalau belum ada.
+
+Pastikan kode ISO benar, misalnya `22G1` untuk 20 kaki dan `45G1` untuk 40 kaki. Kode ini dipakai untuk menghitung luas kerusakan.
+
 Setelah scan kedua disimpan, aplikasi langsung menulis kesimpulannya di **Gate inspection**, **Entry vs exit**, dan laporan:
 
 | Tulisan | Artinya |
@@ -120,7 +124,8 @@ flowchart LR
 1. Buka **Messages**. Ketik nama di **Search by name**, lalu pilih orangnya. Dari **Gate inspection**, tombol **Message about this scan** langsung menyertakan scan yang sedang dibuka.
 2. Tulis pesannya, lalu tekan **Enter**. Untuk baris baru, tekan **Shift + Enter**.
 3. Untuk mengirim file, klik ikon penjepit kertas, lalu pilih **Photo** atau **Document**. File juga bisa diseret ke percakapan, dan gambar bisa ditempel dengan **Ctrl + V**. Maksimal 10 file sekali kirim.
-4. Klik gambar di percakapan untuk memperbesarnya. Klik dokumen untuk mengunduhnya.
+4. Untuk membalas satu pesan, klik tanda panah di sampingnya atau klik pesannya dua kali. Klik **X** untuk batal. Klik kutipan di pesan balasan untuk melihat pesan aslinya.
+5. Klik gambar di percakapan untuk memperbesarnya. Klik dokumen untuk mengunduhnya.
 
 | Yang bisa dikirim | Jenis |
 |---|---|
@@ -150,14 +155,22 @@ Semua perubahan berikut **langsung tersimpan** ke database, tanpa tombol simpan 
 
 Nama petugas dan waktunya tercatat di setiap perubahan.
 
-**Yang belum tersimpan:** perubahan harga di **Repair rates**. Harganya kembali ke contoh saat halaman di-refresh.
+### Mengubah harga
+
+Hanya supervisor dan admin yang bisa mengubah harga.
+
+1. Buka **Repair rates**, lalu ubah harganya. Lihat contoh hasilnya di **Try a calculation**.
+2. Centang **These are the depot's official prices** kalau itu memang tarif resmi. Selama belum dicentang, laporan menulis bahwa harganya contoh.
+3. Klik **Save rates**.
+
+Harga baru berlaku untuk scan berikutnya. **Scan lama tetap memakai harga saat scan itu disimpan.**
 
 ## 5. Cara membaca hasil
 
 - **Kerusakan** adalah temuan AI, jadi tetap perlu diperiksa orang. Temuan dengan keyakinan di bawah 50% tidak ditampilkan.
 - **Tiang pintu** hanya info tambahan. Model masih sering menilai tiang bengkok sebagai lurus, jadi selalu periksa langsung.
-- **Luas dan panjang** diperkirakan dari ukuran kotak di foto, bukan hasil pengukuran.
-- **Biaya** memakai harga contoh, bukan tarif depo yang resmi.
+- **Luas dan panjang** diperkirakan dari ukuran kotak di foto. Kalau sudah diukur langsung, isi luasnya dalam cm² di **Entry vs exit**, kolom **Size**. Keparahan dan harganya ikut dihitung ulang. Kosongkan untuk kembali ke perkiraan.
+- **Biaya** adalah luas × harga per cm² × faktor keparahan. Rumusnya ditulis di bawah setiap harga. Selama tertulis **example prices**, jangan dipakai untuk menagih.
 - **Label "New"** adalah saran: di foto Before tidak ada kerusakan sejenis di tempat yang kira-kira sama. Sudut foto yang berbeda bisa membuatnya keliru, jadi betulkan di kolom **Since** kalau perlu. **Not compared** berarti belum ada scan pembanding.
 - **Tingkat keparahan** penyok dan karat dihitung dari perkiraan luas. Jenis lain selalu mulai dari Minor. Scan lama tetap memakai tingkat yang dulu.
 - **Not checked** pada segel dan plakat bahan berbahaya berarti belum ada data pemeriksaannya.

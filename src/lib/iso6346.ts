@@ -98,19 +98,33 @@ export const DEFAULT_RATE_CARD: RateCard = {
     MODERATE: 1.45,
     MAJOR: 2.1,
   },
+  areaLimits: { dentModerateCm2: 600, dentMajorCm2: 2500, rustModerateCm2: 800, rustMajorCm2: 3000 },
+  minimumIdr: 0,
+  official: false,
   measure: DEFAULT_MEASURE_RULES,
 };
 
-export function calculateDefectCost(defect: DefectItem, rateCard: RateCard): number {
-  const measured = assessMeasured(defect, rateCard.measure);
-  const baseIdr = measured
-    ? measured.costIdr
-    : defect.type === 'SEAL_ANOMALY'
-      ? rateCard.ratesPerCm2Idr.SEAL_ANOMALY
-      : defect.areaCm2 * rateCard.ratesPerCm2Idr[defect.type] * rateCard.severityMultiplier[defect.severity];
+type Priced = Pick<DefectItem, 'type' | 'severity' | 'areaCm2' | 'lengthCm' | 'depthMm' | 'toMetal'>;
 
-  return baseIdr * CURRENCY_RATES_FROM_IDR[rateCard.currency].factor;
+/** Harga satu kerusakan, dan cara menghitungnya untuk ditampilkan. */
+export function priceDefect(d: Priced, rateCard: RateCard): { cost: number; how: string } {
+  const measured = assessMeasured(d, rateCard.measure);
+  const { factor } = CURRENCY_RATES_FROM_IDR[rateCard.currency];
+  // Dibulatkan per kerusakan, supaya jumlah barisnya selalu sama dengan totalnya
+  const price = (idr: number) => (rateCard.currency === 'IDR' ? Math.round(idr) : idr * factor);
+  if (measured) {
+    return { cost: price(measured.costIdr), how: `By ${measured.basis}, ${measured.belowMinimum ? `normal wear, ${measured.reason}` : measured.reason}` };
+  }
+  const rate = rateCard.ratesPerCm2Idr[d.type];
+  if (d.type === 'SEAL_ANOMALY') return { cost: price(rate), how: 'Fixed charge' };
+  const multiplier = rateCard.severityMultiplier[d.severity];
+  const byArea = d.areaCm2 * rate * multiplier;
+  if (byArea > 0 && byArea < rateCard.minimumIdr) return { cost: price(rateCard.minimumIdr), how: 'Minimum price' };
+  const number = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+  return { cost: price(byArea), how: `${number(d.areaCm2)} cm² × Rp ${number(rate)} × ${number(multiplier)}` };
 }
+
+export const calculateDefectCost = (d: Priced, rateCard: RateCard) => priceDefect(d, rateCard).cost;
 
 export function formatCurrency(amount: number, currency: CurrencyCode): string {
   const { symbol } = CURRENCY_RATES_FROM_IDR[currency];

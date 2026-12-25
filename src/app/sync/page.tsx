@@ -1,9 +1,13 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useScanner } from '@/context/ScannerContext';
-import { DefectType, MeasureRules, SeverityLevel } from '@/types/cdd';
-import { PageHeader, panel } from '@/components/ui';
+import type { DefectType, MeasureRules, RateCard, SeverityLevel } from '@/types/cdd';
+import { SaveError } from '@/lib/inspections';
+import { formatCurrency, priceDefect } from '@/lib/iso6346';
+import { severityFromArea } from '@/lib/measure';
+import { saveRates } from '@/lib/rates';
+import { PageHeader, btn, panel } from '@/components/ui';
 
 const DEFECT_TYPES: { type: DefectType; label: string }[] = [
   { type: 'DENT', label: 'Dent' },
@@ -16,60 +20,72 @@ const DEFECT_TYPES: { type: DefectType; label: string }[] = [
   { type: 'SEAL_ANOMALY', label: 'Seal problem' },
 ];
 
-export default function RepairRatesPage() {
-  const { rateCard, updateRatePerCm2, updateMeasureRules } = useScanner();
-
-  return (
-    <div className="space-y-6">
-      <PageHeader title="Repair rates" description="The repair prices used for estimates. These are example prices, not the depot tariff, and changes here are not saved to the database yet." />
-
-        <section className={`max-w-2xl ${panel} overflow-hidden`}>
-          <div className="px-4 py-3 border-b border-line">
-            <h2 className="font-display text-xl font-semibold">Repair rate card</h2>
-            <p className="text-sm text-ink-3">Prices in rupiah per cm² of damage, used until a scratch length or dent depth is known.</p>
-          </div>
-          <ul className="divide-y divide-line">
-            {DEFECT_TYPES.map(({ type, label }) => (
-              <li key={type} className="px-4 py-2 flex items-center justify-between gap-3">
-                <label htmlFor={`rate-${type}`} className="text-sm text-ink">
-                  {label}
-                  {type === 'SEAL_ANOMALY' && <span className="block text-xs text-ink-3">Fixed charge per container</span>}
-                </label>
-                <div className="flex items-center gap-2">
-                  <span className="text-sm text-ink-3">Rp</span>
-                  <input
-                    id={`rate-${type}`}
-                    type="number"
-                    min={0}
-                    value={rateCard.ratesPerCm2Idr[type]}
-                    onChange={(e) => updateRatePerCm2(type, Number(e.target.value))}
-                    className="w-28 h-8 px-2 rounded-md border border-line-strong text-right text-sm focus:outline-none focus:border-harbor focus:ring-2 focus:ring-harbor-100"
-                  />
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
-
-      <SizePrices rules={rateCard.measure} onChange={updateMeasureRules} />
-    </div>
-  );
-}
-
 const SEVERITY_NAME: Record<SeverityLevel, string> = { SLIGHTLY: 'Light', MINOR: 'Minor', MODERATE: 'Moderate', MAJOR: 'Major' };
-const numField =
-  'h-8 px-2 rounded-md border border-line-strong text-right text-sm tabular-nums focus:outline-none focus:border-harbor focus:ring-2 focus:ring-harbor-100';
+const SEVERITIES = Object.keys(SEVERITY_NAME) as SeverityLevel[];
 
-function Num({ value, onChange, label, width = 'w-24' }: { value: number; onChange: (v: number) => void; label: string; width?: string }) {
+const numField =
+  'h-8 px-2 rounded-md border border-line-strong bg-paper text-right text-sm tabular-nums focus:outline-none focus:border-harbor focus:ring-2 focus:ring-harbor-100 disabled:bg-yard disabled:text-ink-2';
+
+function Num({ value, onChange, label, width = 'w-24', step }: { value: number; onChange: (v: number) => void; label: string; width?: string; step?: number }) {
   return (
     <input
       type="number"
       min={0}
+      step={step ?? 'any'}
       aria-label={label}
       value={value}
       onChange={(e) => onChange(Math.max(0, Number(e.target.value)))}
       className={`${numField} ${width}`}
     />
+  );
+}
+
+function Row({ label, note, children }: { label: string; note?: string; children: React.ReactNode }) {
+  return (
+    <li className="flex items-center justify-between gap-3 px-4 py-2">
+      <span className="text-sm text-ink">
+        {label}
+        {note && <span className="block text-xs text-ink-3">{note}</span>}
+      </span>
+      <span className="flex shrink-0 items-center gap-2 text-sm text-ink-3">{children}</span>
+    </li>
+  );
+}
+
+function Card({ title, note, children }: { title: string; note: string; children: React.ReactNode }) {
+  return (
+    <section className={`${panel} overflow-hidden`}>
+      <div className="border-b border-line px-4 py-3">
+        <h2 className="font-display text-xl font-semibold">{title}</h2>
+        <p className="text-sm text-ink-3">{note}</p>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** Contoh hitungan dengan harga yang sedang diisi, supaya akibatnya terlihat sebelum disimpan. */
+function TryIt({ card }: { card: RateCard }) {
+  const [type, setType] = useState<DefectType>('DENT');
+  const [area, setArea] = useState(406.4);
+  const severity = severityFromArea(type, area, card.areaLimits) ?? 'MINOR';
+  const { cost, how } = priceDefect({ type, areaCm2: area, severity }, card);
+  return (
+    <Card title="Try a calculation" note="Uses the prices on this page, including changes you have not saved.">
+      <div className="space-y-3 p-4">
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <select aria-label="Damage type" value={type} onChange={(e) => setType(e.target.value as DefectType)} className={`${numField} text-left`}>
+            {DEFECT_TYPES.filter((d) => d.type !== 'SEAL_ANOMALY').map((d) => <option key={d.type} value={d.type}>{d.label}</option>)}
+          </select>
+          <span className="flex items-center gap-2 text-ink-3"><Num value={area} onChange={setArea} label="Example area, cm²" /> cm²</span>
+          <span className="text-ink">{SEVERITY_NAME[severity]}</span>
+        </div>
+        <p>
+          <span className="font-display text-2xl font-semibold text-harbor">{formatCurrency(cost, card.currency)}</span>
+          <span className="block text-sm text-ink-3">{how}</span>
+        </p>
+      </div>
+    </Card>
   );
 }
 
@@ -188,7 +204,7 @@ function SizePrices({ rules, onChange }: { rules: MeasureRules; onChange: (r: Me
                       aria-label={`Dent tier ${i + 1} repair`}
                       value={t.action}
                       onChange={(e) => setDent(i, { action: e.target.value })}
-                      className="h-8 w-full min-w-36 px-2 rounded-md border border-line-strong text-sm focus:outline-none focus:border-harbor focus:ring-2 focus:ring-harbor-100"
+                      className="h-8 w-full min-w-36 px-2 rounded-md border border-line-strong bg-paper text-sm disabled:bg-yard focus:outline-none focus:border-harbor focus:ring-2 focus:ring-harbor-100"
                     />
                   </td>
                   <td className="py-2 px-4 text-right">
@@ -200,7 +216,152 @@ function SizePrices({ rules, onChange }: { rules: MeasureRules; onChange: (r: Me
           </table>
         </div>
       </div>
-      <p className="mt-2 text-xs text-ink-3">These prices are examples. Replace them with the depot tariff.</p>
     </section>
+  );
+}
+
+export default function RepairRatesPage() {
+  const { rates, setRates } = useScanner();
+  const active = rates?.versions.find((v) => v.active);
+  // Perubahan ditahan di sini sampai disimpan; tarif lama tetap dipakai di halaman lain
+  const [draft, setDraft] = useState<{ baseId: string; card: RateCard } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!draft) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [draft]);
+
+  if (!rates || !active) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="Repair rates" description="The prices used for repair estimates." />
+        <p className="text-sm text-ink-3">{rates ? 'This site has no rates yet. Ask an admin to add them.' : 'Loading the rates…'}</p>
+      </div>
+    );
+  }
+
+  const card = draft?.card ?? active.card;
+  const change = (patch: Partial<RateCard>) => setDraft((d) => ({ baseId: d?.baseId ?? active.id, card: { ...(d?.card ?? active.card), ...patch } }));
+  const limits = card.areaLimits;
+  const setLimit = (patch: Partial<RateCard['areaLimits']>) => change({ areaLimits: { ...limits, ...patch } });
+  const discard = () => {
+    setDraft(null);
+    setError('');
+  };
+  const save = async () => {
+    if (!draft) return;
+    setSaving(true);
+    setError('');
+    try {
+      setRates(await saveRates(draft.baseId, draft.card));
+      setDraft(null);
+    } catch (err) {
+      setError(`Not saved. ${err instanceof SaveError ? err.message : 'Something went wrong.'}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Repair rates" description="The prices used for repair estimates. Saved changes apply to new scans; earlier scans keep the prices they were saved with." />
+
+      <div className={`${panel} sticky top-20 z-10 flex flex-wrap items-center justify-between gap-3 px-4 py-3 lg:top-26`}>
+        <div className="text-sm">
+          <p className="font-semibold">
+            Version {active.revision}{active.card.official ? ', depot tariff' : ', example prices'}
+          </p>
+          <p className="text-ink-3">Since {new Date(active.since).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}, by {active.by}</p>
+        </div>
+        {rates.canEdit ? (
+          <div className="flex items-center gap-2">
+            {draft && <button type="button" onClick={discard} disabled={saving} className={btn.secondary}>Discard changes</button>}
+            <button type="button" onClick={save} disabled={!draft || saving} className={btn.primary}>{saving ? 'Saving…' : 'Save rates'}</button>
+          </div>
+        ) : (
+          <p className="text-sm text-ink-3">Only a supervisor or admin can change these.</p>
+        )}
+        {error && <p role="alert" className="w-full text-sm text-stop">{error}</p>}
+      </div>
+
+      <fieldset disabled={!rates.canEdit || saving} className="min-w-0 space-y-6">
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" checked={card.official} onChange={(e) => change({ official: e.target.checked })} className="mt-0.5 h-4 w-4 accent-harbor" />
+          <span>
+            These are the depot&apos;s official prices
+            <span className="block text-ink-3">Until this is ticked, reports say that the prices are examples.</span>
+          </span>
+        </label>
+
+        <p className={`${panel} px-4 py-3 text-sm`}>
+          Estimate = <strong>area in cm²</strong> × <strong>price per cm²</strong> × <strong>severity factor</strong>
+          <span className="block text-ink-3">A scratch with a length or a dent with a measured depth uses the price lists by size below instead.</span>
+        </p>
+
+        <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
+          <Card title="Price per cm²" note="In rupiah, for each type of damage.">
+            <ul className="divide-y divide-line">
+              {DEFECT_TYPES.map(({ type, label }) => (
+                <Row key={type} label={label} note={type === 'SEAL_ANOMALY' ? 'Fixed charge for each finding' : undefined}>
+                  Rp
+                  <Num value={card.ratesPerCm2Idr[type]} onChange={(v) => change({ ratesPerCm2Idr: { ...card.ratesPerCm2Idr, [type]: v } })} label={`${label} price`} width="w-28" />
+                </Row>
+              ))}
+              <Row label="Minimum price" note="Lowest price for one finding priced by area. 0 means no minimum.">
+                Rp
+                <Num value={card.minimumIdr} onChange={(v) => change({ minimumIdr: v })} label="Minimum price" width="w-28" />
+              </Row>
+            </ul>
+          </Card>
+
+          <div className="space-y-5">
+            <Card title="Severity factor" note="Worse damage costs more per cm².">
+              <ul className="divide-y divide-line">
+                {SEVERITIES.map((s) => (
+                  <Row key={s} label={SEVERITY_NAME[s]}>
+                    ×
+                    <Num value={card.severityMultiplier[s]} onChange={(v) => change({ severityMultiplier: { ...card.severityMultiplier, [s]: v } })} label={`${SEVERITY_NAME[s]} factor`} step={0.05} />
+                  </Row>
+                ))}
+              </ul>
+            </Card>
+            <Card title="How bad it is, by area" note="Other types start as minor until someone changes them.">
+              <ul className="divide-y divide-line">
+                <Row label="Dent" note={`Minor below ${limits.dentModerateCm2} cm², major above ${limits.dentMajorCm2} cm²`}>
+                  <Num value={limits.dentModerateCm2} onChange={(v) => setLimit({ dentModerateCm2: v })} label="Dent is moderate from, cm²" width="w-20" />
+                  to
+                  <Num value={limits.dentMajorCm2} onChange={(v) => setLimit({ dentMajorCm2: v })} label="Dent is moderate up to, cm²" width="w-20" />
+                </Row>
+                <Row label="Rust" note={`Light below ${limits.rustModerateCm2} cm², major above ${limits.rustMajorCm2} cm²`}>
+                  <Num value={limits.rustModerateCm2} onChange={(v) => setLimit({ rustModerateCm2: v })} label="Rust is moderate from, cm²" width="w-20" />
+                  to
+                  <Num value={limits.rustMajorCm2} onChange={(v) => setLimit({ rustMajorCm2: v })} label="Rust is moderate up to, cm²" width="w-20" />
+                </Row>
+              </ul>
+            </Card>
+          </div>
+        </div>
+
+        <SizePrices rules={card.measure} onChange={(measure) => change({ measure })} />
+      </fieldset>
+
+      <TryIt card={card} />
+
+      {rates.versions.length > 1 && (
+        <Card title="Earlier versions" note="Scans saved during these periods keep these prices.">
+          <ul className="divide-y divide-line">
+            {rates.versions.map((v) => (
+              <Row key={v.id} label={`Version ${v.revision}${v.active ? ', in use' : ''}`} note={`Dent Rp ${v.card.ratesPerCm2Idr.DENT}, rust Rp ${v.card.ratesPerCm2Idr.RUST} per cm²`}>
+                {new Date(v.since).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}, {v.by}
+              </Row>
+            ))}
+          </ul>
+        </Card>
+      )}
+    </div>
   );
 }

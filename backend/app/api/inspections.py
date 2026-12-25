@@ -151,7 +151,7 @@ async def create(body: InspectionIn, request: Request, user: dict = Depends(get_
                         """INSERT INTO defects (id, inspection_id, capture_id, marker_number,
                             damage_type, severity, source, confidence, bbox_x, bbox_y, bbox_w, bbox_h,
                             estimated_area_cm2, estimated_length_cm, measurement_formula_version, created_by)
-                        VALUES (%s, %s, %s, %s, %s, %s, 'AI', %s, %s, %s, %s, %s, %s, %s, 'demo-v1', %s)""",
+                        VALUES (%s, %s, %s, %s, %s, %s, 'AI', %s, %s, %s, %s, %s, %s, %s, 'iso-length-v1', %s)""",
                         (uuid.uuid4(), inspection_id, capture_id, marker, d.type, d.severity,
                          d.confidence, x, y, w, h, d.area_cm2, d.length_cm, user["id"]),
                     )
@@ -168,7 +168,7 @@ async def list_inspections(request: Request, user: dict = Depends(get_current_us
         cursor = await conn.execute(
             """
             SELECT i.id, i.container_number, i.iso_code, i.trailer_plate, i.stage, i.source,
-                i.status, i.seal_status, i.hazmat_status, i.surveyed_at,
+                i.status, i.seal_status, i.hazmat_status, i.surveyed_at, i.rate_version_id,
                 g.name AS gate_name, u.display_name AS captured_by, u.id AS captured_by_id,
                 s.display_name AS reviewed_by, i.submitted_at AS reviewed_at,
                 COALESCE((
@@ -184,6 +184,8 @@ async def list_inspections(request: Request, user: dict = Depends(get_current_us
                                 'damage_age', d.damage_age,
                                 'x', d.bbox_x, 'y', d.bbox_y, 'w', d.bbox_w, 'h', d.bbox_h,
                                 'area_cm2', COALESCE(d.manual_area_cm2, d.estimated_area_cm2),
+                                'estimated_area_cm2', d.estimated_area_cm2,
+                                'area_measured', d.manual_area_cm2 IS NOT NULL,
                                 'length_cm', COALESCE(d.manual_length_cm, d.estimated_length_cm),
                                 'depth_mm', d.manual_depth_mm, 'to_metal', d.to_metal,
                                 'tolerated', r.tolerated, 'billable', r.billable

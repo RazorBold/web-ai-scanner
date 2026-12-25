@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { Check, CheckCheck, Download, FileText, X } from 'lucide-react';
+import { Check, CheckCheck, Download, FileText, Image as ImageIcon, Reply, X } from 'lucide-react';
 import { attachmentUrl, type Attachment, type Message } from '@/lib/messages';
 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
@@ -42,15 +42,44 @@ function FileCard({ file }: { file: Attachment }) {
   );
 }
 
-export function ChatBubble({ message: m, onOpenScan, onOpenImage }: {
+/** Kutipan pesan yang dibalas, di gelembung dan di atas kotak tulis. */
+export function Quote({ name, body, mediaType }: { name: string; body: string; mediaType: string | null }) {
+  const Icon = mediaType?.startsWith('image/') ? ImageIcon : FileText;
+  return (
+    <>
+      <span className="block truncate text-sm font-semibold text-harbor">{name}</span>
+      <span className="flex items-center gap-1 text-sm text-ink-2">
+        {mediaType && <Icon className="h-3.5 w-3.5 shrink-0" />}
+        <span className="line-clamp-2 break-words">{body}</span>
+      </span>
+    </>
+  );
+}
+
+export function ChatBubble({ message: m, otherName, onReply, onOpenReplied, onOpenScan, onOpenImage }: {
   message: Message;
+  otherName: string;
+  onReply: (message: Message) => void;
+  /** Kosong kalau pesan yang dibalas sudah terlalu lama untuk ditampilkan. */
+  onOpenReplied?: () => void;
   onOpenScan: (id: string) => void;
   onOpenImage: (file: Attachment) => void;
 }) {
   const file = m.attachment;
   return (
-    <div className={`flex ${m.mine ? 'justify-end' : 'justify-start'}`}>
+    <div id={`message-${m.id}`} onDoubleClick={() => onReply(m)} className={`group flex items-center gap-1 rounded-lg ${m.mine ? 'flex-row-reverse' : ''}`}>
       <div className={`max-w-[85%] rounded-lg p-1.5 text-[15px] shadow-sm sm:max-w-[70%] ${m.mine ? 'rounded-tr-none bg-harbor-50 text-ink' : 'rounded-tl-none border border-line bg-paper text-ink'}`}>
+        {m.reply_to && (
+          <button
+            type="button"
+            onClick={onOpenReplied}
+            disabled={!onOpenReplied}
+            title={onOpenReplied && 'Go to this message'}
+            className="mb-1.5 block w-full min-w-0 rounded border-l-4 border-harbor bg-yard px-2.5 py-1.5 text-left"
+          >
+            <Quote name={m.reply_to.mine ? 'You' : otherName} body={m.reply_to.body} mediaType={m.reply_to.media_type} />
+          </button>
+        )}
         {m.inspection_id && (
           <button
             type="button"
@@ -84,6 +113,16 @@ export function ChatBubble({ message: m, onOpenScan, onOpenImage }: {
           </span>
         </div>
       </div>
+      {/* Di layar sentuh selalu terlihat, karena tidak ada kursor untuk memunculkannya */}
+      <button
+        type="button"
+        onClick={() => onReply(m)}
+        aria-label="Reply to this message"
+        title="Reply"
+        className="shrink-0 rounded-full p-2 text-ink-3 hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 pointer-fine:opacity-0"
+      >
+        <Reply className="h-4 w-4" />
+      </button>
     </div>
   );
 }

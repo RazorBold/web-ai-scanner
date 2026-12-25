@@ -24,6 +24,14 @@ export interface Message {
   inspection_id: string | null;
   container_number: string | null;
   attachment: Attachment | null;
+  /** Pesan yang dibalas. Isinya dipotong. */
+  reply_to: { id: string; mine: boolean; body: string; media_type: string | null } | null;
+}
+
+/** Yang ikut pesan: scan yang dibicarakan dan pesan yang dibalas. */
+export interface About {
+  inspectionId: string | null;
+  replyToId: string | null;
 }
 
 export interface Attachment {
@@ -41,6 +49,8 @@ export interface Attachment {
 export interface Updates {
   /** Nilainya berganti setiap ada scan yang ditambah atau diubah. */
   scans: string;
+  /** Nilainya berganti setiap ada tarif baru. */
+  rates: string | null;
   /** Nilainya berganti setiap ada pesan baru atau pesan dibaca. */
   messages: string;
   unread: number;
@@ -70,6 +80,7 @@ const failure = (status: number) => {
   switch (status) {
     case 0: return "The server could not be reached.";
     case 401: return "Your session has ended. Sign in again.";
+    case 404: return "The scan or the message you are replying to was not found.";
     case 403: return "You cannot send messages to this person.";
     case 413: return "The file is larger than 15 MB.";
     case 415: return "This file type is not accepted, or the file is damaged. Documents with macros are refused too.";
@@ -78,11 +89,11 @@ const failure = (status: number) => {
   }
 };
 
-export async function sendMessage(contactId: string, body: string, inspectionId: string | null) {
+export async function sendMessage(contactId: string, body: string, about: About) {
   const res = await fetch(`/api/data/messages/${contactId}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ body, inspection_id: inspectionId }),
+    body: JSON.stringify({ body, inspection_id: about.inspectionId, reply_to_id: about.replyToId }),
   }).catch(() => null);
   if (!res?.ok) throw new SaveError(failure(res?.status ?? 0));
 }
@@ -105,11 +116,12 @@ export function fileProblem(file: File): string | null {
 export const attachmentUrl = (id: string) => `/api/data/messages/files/${id}`;
 
 /** Memakai XMLHttpRequest karena fetch tidak bisa melaporkan berapa persen yang sudah terkirim. */
-export function sendFile(contactId: string, file: File, caption: string, inspectionId: string | null, onProgress: (percent: number) => void): Promise<void> {
+export function sendFile(contactId: string, file: File, caption: string, about: About, onProgress: (percent: number) => void): Promise<void> {
   const form = new FormData();
   form.append("file", file, file.name);
   form.append("caption", caption);
-  if (inspectionId) form.append("inspection_id", inspectionId);
+  if (about.inspectionId) form.append("inspection_id", about.inspectionId);
+  if (about.replyToId) form.append("reply_to_id", about.replyToId);
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `/api/data/messages/${contactId}/files`);
