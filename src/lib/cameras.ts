@@ -17,7 +17,45 @@ export const CLIP_SECONDS = 60;
 
 export interface CameraStatus {
   connected: boolean;
-  cameras: { id: CameraId; online: boolean }[];
+  cameras: CameraInfo[];
+}
+
+export interface CameraInfo {
+  id: CameraId;
+  online: boolean;
+  /** unstable: sempat putus. down: mati padahal terpasang. off: belum pernah dipasang. */
+  state: "live" | "unstable" | "down" | "off";
+  /** Berapa kali putus dalam 10 menit terakhir. */
+  drops: number;
+  width: number | null;
+  height: number | null;
+  /** Kapan terakhir mengirim video, untuk kamera yang mati. */
+  last_video: string | null;
+}
+
+/** Akun ini tidak boleh menonton CCTV. */
+export class NoCctvAccess extends Error {}
+
+/** Masalah kamera yang masih berlangsung. Hilang sendiri setelah kameranya pulih. */
+export interface CameraProblem {
+  id: string;
+  title: string;
+  detail: string;
+}
+
+export const shortTime = (value: string) =>
+  new Date(value).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+export function cameraProblems(status: CameraStatus | null): CameraProblem[] {
+  if (!status) return [];
+  if (!status.connected) {
+    return [{ id: "camera-server", title: "The CCTV server cannot be reached", detail: "Live video and recording are not available." }];
+  }
+  return status.cameras.filter((c) => c.state === "down").map((c) => ({
+    id: `camera-${c.id}`,
+    title: `${CAMERAS.find((k) => k.id === c.id)?.label} camera is down`,
+    detail: c.last_video ? `No video since ${shortTime(c.last_video)}.` : "No video in the last 24 hours.",
+  }));
 }
 
 /** Rentang waktu yang ada rekamannya, dalam milidetik. */
@@ -36,6 +74,7 @@ export const liveUrl = (id: CameraId) => `/api/data/cameras/${id}/live/index.m3u
 
 export async function fetchCameras(): Promise<CameraStatus> {
   const res = await get("", { headers: BACKGROUND });
+  if (res.status === 403) throw new NoCctvAccess();
   if (!res.ok) throw new Error(`Status kamera gagal dimuat (${res.status})`);
   return res.json();
 }

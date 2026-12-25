@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type Hls from 'hls.js';
 import { Maximize2, VideoOff } from 'lucide-react';
-import { CameraId, fetchClip, liveUrl } from '@/lib/cameras';
+import { CameraId, CameraInfo, fetchClip, liveUrl, shortTime } from '@/lib/cameras';
 
 /** Cara halaman mengambil gambar dan mengatur video sebuah kamera. */
 export interface PlayerHandle {
@@ -50,7 +50,24 @@ const RETRY_MS = 3000;
 /** Kalau gambar berhenti bergerak selama ini, jangan dianggap live lagi. */
 const STALE_MS = 6000;
 
-export function LivePlayer({ id, label, online, register }: { id: CameraId; label: string; online: boolean; register: Register }) {
+/** Frame rate dihitung ulang setiap video berjalan selama ini. */
+const RATE_SECONDS = 5;
+
+const offMessage = (camera: CameraInfo | undefined) =>
+  camera?.state === 'off' ? 'This camera is not connected yet.'
+    : camera?.last_video ? `No video since ${shortTime(camera.last_video)}.`
+      : 'This camera is not sending video.';
+
+export function LivePlayer({ id, label, camera, register, onFrameRate }: {
+  id: CameraId;
+  label: string;
+  camera: CameraInfo | undefined;
+  register: Register;
+  /** Jumlah gambar per detik yang benar-benar diterima, atau null selama belum terukur. */
+  onFrameRate: (id: CameraId, rate: number | null) => void;
+}) {
+  const online = camera?.online ?? false;
+  const unstable = camera?.state === 'unstable';
   const videoRef = useRef<HTMLVideoElement>(null);
   const movedAt = useRef(0);
   const [moving, setMoving] = useState(false);
@@ -88,7 +105,21 @@ export function LivePlayer({ id, label, online, register }: { id: CameraId; labe
       video,
       shownAt: () => (Date.now() - movedAt.current < STALE_MS ? (hls?.playingDate ?? new Date()) : null),
     });
-    const watch = setInterval(() => Date.now() - movedAt.current > STALE_MS && again(), 1000);
+    // Dihitung per detik video, bukan per detik jam, jadi internet penonton yang lambat tidak mengubah angkanya
+    let from: { frames: number; time: number } | null = null;
+    const measure = () => {
+      const now = { frames: video.getVideoPlaybackQuality?.().totalVideoFrames ?? 0, time: video.currentTime };
+      if (document.hidden || !now.frames || (from && (now.time < from.time || now.time - from.time > RATE_SECONDS * 2))) from = null;
+      else if (!from) from = now;
+      else if (now.time - from.time >= RATE_SECONDS) {
+        onFrameRate(id, (now.frames - from.frames) / (now.time - from.time));
+        from = now;
+      }
+    };
+    const watch = setInterval(() => {
+      if (Date.now() - movedAt.current > STALE_MS) again();
+      measure();
+    }, 1000);
 
     return () => {
       closed = true;
@@ -99,15 +130,21 @@ export function LivePlayer({ id, label, online, register }: { id: CameraId; labe
       video.removeAttribute('src');
       video.load();
       setMoving(false);
+      onFrameRate(id, null);
     };
-  }, [id, online, attempt, register]);
+  }, [id, online, attempt, register, onFrameRate]);
 
   return (
     <Frame
       label={label}
       videoRef={videoRef}
-      message={!online ? 'This camera is not sending video.' : moving ? null : 'Connecting…'}
-      badge={<span className="inline-flex items-center gap-1.5 text-xs font-medium"><span className="live-dot h-2 w-2 rounded-full bg-stop text-stop" />Live</span>}
+      message={!online ? offMessage(camera) : moving ? null : 'Connecting…'}
+      badge={(
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium">
+          <span className={`live-dot h-2 w-2 rounded-full ${unstable ? 'bg-signal text-signal' : 'bg-ok text-ok'}`} />
+          {unstable ? 'Unstable' : 'Live'}
+        </span>
+      )}
       onTimeUpdate={() => {
         if (!videoRef.current?.currentTime) return;
         movedAt.current = Date.now();

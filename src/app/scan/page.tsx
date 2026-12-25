@@ -21,14 +21,17 @@ import type {
 	DefectType,
 	InspectionRecord,
 	InspectionStage,
+	LockingBar,
+	LockingBarStatus,
 } from "@/types/cdd";
 
 import { ImageFrame } from "@/components/ImageFrame";
 import { getShots, setShots, subscribeShots, type Shots } from "@/lib/cameras";
 import { estimateAreaCm2 } from "@/lib/damage-review";
 import { mapIsoCodeMeta, validateIso6346 } from "@/lib/iso6346";
+import { BAR_STATUS, toLockingBars, type DetectedBar } from "@/lib/locking-bars";
 import { severityFromArea } from "@/lib/pairing";
-import { ContainerMark, PageHeader, btn, field, panel } from "@/components/ui";
+import { ContainerMark, PageHeader, btn, field, fieldInline, panel } from "@/components/ui";
 
 /* ================================================================== */
 /* 1. Konfigurasi                                                      */
@@ -82,18 +85,7 @@ const MIN_DAMAGE_CONFIDENCE = 0.5;
 /* 2. Tipe                                                             */
 /* ================================================================== */
 
-type LockingBarStatus = "LURUS" | "BENGKOK" | "CEK MANUAL";
-
-type LockingBarResult = {
-	status: LockingBarStatus;
-	bars: {
-		no: number;
-		status: LockingBarStatus;
-		alasan: string;
-		lengkungan_persen: number | null;
-		confidence: number;
-	}[];
-};
+type LockingBarResult = { status: LockingBarStatus; bars: DetectedBar[] };
 
 type ScanResult = {
 	ok: boolean;
@@ -414,47 +406,66 @@ function DamageResultCard({
 	);
 }
 
-const LOCKING_BAR_STYLE: Record<
-	LockingBarStatus,
-	{ label: string; className: string }
-> = {
-	LURUS: { label: "Straight", className: "text-ok" },
-	BENGKOK: { label: "Bent", className: "text-signal-700" },
-	"CEK MANUAL": { label: "Check manually", className: "text-ink" },
-};
-
-function LockingBarCard({ result }: { result: LockingBarResult }) {
+function LockingBarCard({
+	bars,
+	reasons,
+	onChange,
+}: {
+	bars: LockingBar[];
+	/** Alasan dari model, menurut nomor di foto. */
+	reasons: Map<number, string>;
+	onChange: (bars: LockingBar[]) => void;
+}) {
 	return (
 		<div className='rounded-lg border border-line-strong bg-yard p-3 text-sm text-ink space-y-2'>
-			<b className='block'>Door locking bars</b>
+			<b className='block'>Door locking bars, from the left</b>
 
-			{result.bars.length === 0 ? (
+			{bars.length === 0 ? (
 				<p>No locking bar found in this photo. Check it manually.</p>
 			) : (
-				<ul className='space-y-1'>
-					{result.bars.map((bar) => (
-						<li key={bar.no}>
-							Bar {bar.no}:{" "}
-							<b className={LOCKING_BAR_STYLE[bar.status].className}>
-								{LOCKING_BAR_STYLE[bar.status].label}
-							</b>
-							{bar.lengkungan_persen !== null && (
-								<span className='text-ink-3'>
-									{" "}
-									· curve {bar.lengkungan_persen.toFixed(1)}%
-								</span>
-							)}
-							{bar.alasan && (
-								<span className='text-ink-3'> · {bar.alasan}</span>
-							)}
+				<ul className='space-y-2'>
+					{bars.map((bar, i) => (
+						<li key={bar.photoNo} className='flex flex-wrap items-center gap-x-2 gap-y-1'>
+							<span>
+								Bar {i + 1}{" "}
+								<span className='text-ink-3'>(no. {bar.photoNo} on the photo)</span>
+							</span>
+							<select
+								aria-label={`Condition of bar ${i + 1}`}
+								value={bar.status}
+								onChange={(e) =>
+									onChange(
+										bars.map((b) =>
+											b === bar
+												? { ...b, status: e.target.value as LockingBarStatus }
+												: b,
+										),
+									)
+								}
+								className={`${fieldInline} h-8 font-semibold ${BAR_STATUS[bar.status].className}`}>
+								{Object.entries(BAR_STATUS).map(([status, { label }]) => (
+									<option key={status} value={status}>
+										{label}
+									</option>
+								))}
+							</select>
+							<span className='text-ink-3'>
+								{[
+									bar.curvePercent !== null &&
+										`curve ${bar.curvePercent.toFixed(1)}%`,
+									reasons.get(bar.photoNo),
+								]
+									.filter(Boolean)
+									.join(", ")}
+							</span>
 						</li>
 					))}
 				</ul>
 			)}
 
 			<p className='text-xs text-ink-3'>
-				Bars are marked on the photo above. The model can miss bent bars, so
-				always check them yourself.
+				The model can miss bent bars. Look at each one and correct it here before
+				saving. The result is stored as proof.
 			</p>
 		</div>
 	);
@@ -495,6 +506,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 	const [saving, setSaving] = useState(false);
 	const [ocr, setOcr] = useState<ScanResult | null>(null);
 	const [damage, setDamage] = useState<DamageResult | null>(null);
+	const [bars, setBars] = useState<LockingBar[] | null>(null);
 	const [ocrError, setOcrError] = useState<string | null>(null);
 	const [damageError, setDamageError] = useState<string | null>(null);
 
@@ -535,6 +547,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 
 	const clearResults = () => {
 		setOcr(null);
+		setBars(null);
 		setDamage(null);
 		setOcrError(null);
 		setDamageError(null);
@@ -658,6 +671,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 			if (ocrOutcome.status === "done") {
 				ocrResult = ocrOutcome.data;
 				setOcr(ocrResult);
+				setBars(ocrResult.locking_bar && toLockingBars(ocrResult.locking_bar.bars));
 
 				// Auto-fill field dari OCR. Hanya update jika ini sisi REAR.
 				if (side === "REAR") {
@@ -746,7 +760,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 		// Simpan capture sisi ini ke state allCaptures
 		setAllCaptures((prev) => ({
 			...prev,
-			[side]: capture,
+			[side]: side === "REAR" && bars ? { ...capture, lockingBars: bars } : capture,
 		}));
 
 		// Tandai sisi ini sebagai selesai
@@ -848,7 +862,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 			capturedBy: accountName,
 			capturedById: "",
 			reviewedBy: "",
-			reviewedAt: "",
+			reviewedAt: "", reviewedOn: "",
 			entryDate: dateLabel,
 			surveyDate: dateLabel,
 			surveyedAt: now.toISOString(),
@@ -1003,7 +1017,13 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 					{damage && (
 						<DamageResultCard result={damage} mappedCount={mappedCount} />
 					)}
-					{ocr?.locking_bar && <LockingBarCard result={ocr.locking_bar} />}
+					{ocr?.locking_bar && bars && (
+						<LockingBarCard
+							bars={bars}
+							reasons={new Map(ocr.locking_bar.bars.map((b) => [b.no, b.alasan]))}
+							onChange={setBars}
+						/>
+					)}
 					{ocr && !ocr.locking_bar && (
 						<ErrorNotice message='Door locking bars could not be checked. Look at them yourself.' />
 					)}

@@ -16,6 +16,8 @@ import {
 	ShieldAlert,
 } from "lucide-react";
 import { useScanner } from "@/context/ScannerContext";
+import { ConditionSummary } from "@/components/Condition";
+import { findPreviousScan } from "@/lib/pairing";
 import { ContainerViewport } from "@/components/ContainerViewport";
 import { CountUp } from "@/components/CountUp";
 import {
@@ -268,6 +270,7 @@ export default function GateInspectionPage() {
 	// Setelah Approve, scan jadi bukti dan database menolak perubahan
 	const locked = activeInspection?.status === "Approved";
 	const editing = hitlMode && !locked;
+	const previousScan = findPreviousScan(activeInspection, inspections);
 	// All four memakai panel yang lebih lebar supaya keempat gambarnya besar
 	const quad = activeViewMode === "quad";
 	const wideCapture =
@@ -425,7 +428,7 @@ export default function GateInspectionPage() {
 						href={`/compare?id=${activeInspection.id}`}
 						className={btn.secondary}>
 						<GitCompare className='w-4 h-4' />
-						Compare with entry
+						Compare scans
 					</Link>
 					<Link
 						href={`/messages?to=${activeInspection.capturedById}&scan=${activeInspection.id}`}
@@ -441,6 +444,8 @@ export default function GateInspectionPage() {
 					</Link>
 				</div>
 			</section>
+
+			{previousScan && <ConditionSummary before={previousScan} after={activeInspection} />}
 
 			<div className='grid grid-cols-1 stagger xl:grid-cols-12 gap-5 [&>*]:min-w-0'>
 				{/* LEFT — identity, condition, decision */}

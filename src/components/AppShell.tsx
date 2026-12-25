@@ -17,6 +17,7 @@ import {
   Tag,
   Upload,
   User,
+  VideoOff,
   X,
 } from 'lucide-react';
 import { useScanner, type Notice } from '@/context/ScannerContext';
@@ -160,6 +161,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const {
     alerts,
+    cameraAlerts,
     unreadAlertsCount,
     markAlertRead,
     markAllAlertsRead,
@@ -379,7 +381,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 Alerts
               </h2>
               <div className="flex items-center gap-1">
-                {unreadAlertsCount > 0 && (
+                {alerts.some((a) => !a.read) && (
                   <button type="button" onClick={markAllAlertsRead} className="px-2.5 h-8 rounded-md text-sm font-medium text-harbor hover:bg-harbor-50">
                     Mark all as read
                   </button>
@@ -396,8 +398,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
 
             <ul className="flex-1 overflow-y-auto divide-y divide-line">
-              {alerts.length === 0 && (
-                <li className="px-5 py-10 text-center text-sm text-ink-2">No scans are waiting for review.</li>
+              {cameraAlerts.map((p) => (
+                <li key={p.id}>
+                  <button
+                    type="button"
+                    onClick={() => { setAlertsOpen(false); router.push('/streams'); }}
+                    className="flex w-full items-start gap-3 bg-stop-50 px-5 py-4 text-left"
+                  >
+                    <VideoOff className="mt-0.5 h-5 w-5 shrink-0 text-stop" />
+                    <span>
+                      <span className="block text-[15px] font-semibold text-ink">{p.title}</span>
+                      <span className="block text-sm text-ink-2">{p.detail} This stays here until it is fixed.</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+              {alerts.length + cameraAlerts.length === 0 && (
+                <li className="px-5 py-10 text-center text-sm text-ink-2">Nothing needs your attention.</li>
               )}
               {alerts.map((alert) => (
                 <li key={alert.id}>
@@ -411,14 +428,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     )}
                     <div className="flex items-center justify-between gap-3">
                       <ContainerMark id={alert.containerId} size="sm" />
-                      <RiskChip risk={alert.riskLevel} short />
+                      {alert.kind === 'REVIEW' && <RiskChip risk={alert.riskLevel} short />}
                     </div>
                     <div className={`mt-1.5 text-[15px] ${alert.read ? 'text-ink-2' : 'font-semibold text-ink'}`}>
                       {alert.title}
                     </div>
                     <p className="mt-0.5 text-sm text-ink-2 leading-relaxed">{alert.description}</p>
                     <div className="mt-2 flex items-center justify-between text-xs text-ink-3">
-                      <span>{alert.gateName}</span>
+                      <span>Photos by {alert.by}</span>
                       <span>{alert.timestamp}</span>
                     </div>
                   </button>

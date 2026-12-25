@@ -1,18 +1,15 @@
 import hashlib
 import uuid
-from io import BytesIO
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
-from PIL import Image
 from starlette.concurrency import run_in_threadpool
 
 from app.api.auth import get_current_user
 from app.core.config import settings
+from app.core.uploads import IMAGE_TYPES, MAX_BYTES, check_image
 
 router = APIRouter(prefix="/api/files", tags=["files"])
-MAX_BYTES = 15 * 1024 * 1024
-MEDIA_TYPES = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
 
 
 def scan_site(user: dict) -> uuid.UUID:
@@ -24,13 +21,10 @@ def scan_site(user: dict) -> uuid.UUID:
 
 def read_image(data: bytes) -> tuple[str, int, int]:
     try:
-        image = Image.open(BytesIO(data), formats=list(MEDIA_TYPES))
-        width, height = image.size
-        if max(width, height) > 12000 or width * height > 40_000_000:
-            raise ValueError("Dimensi gambar terlalu besar")
-        media_type = MEDIA_TYPES[image.format]
+        image, kind = check_image(data)
+        size = image.size
         image.verify()
-        return media_type, width, height
+        return IMAGE_TYPES[kind], *size
     except Exception as exc:
         raise HTTPException(status_code=400, detail="Gambar tidak valid") from exc
 

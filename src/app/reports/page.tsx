@@ -9,9 +9,9 @@ import { useScanner } from "@/context/ScannerContext";
 import {
 	CameraCapture,
 	ContainerSide,
-	DefectItem,
 	InspectionRecord,
 	InspectionStage,
+	RateCard,
 } from "@/types/cdd";
 import {
 	calculateDefectCost,
@@ -22,7 +22,9 @@ import {
 import { ImageFrame } from "@/components/ImageFrame";
 import { showsLength, takesDepth } from "@/lib/measure";
 import { reviewOf, reviewTotals } from "@/lib/damage-review";
+import { describeBars } from "@/lib/locking-bars";
 import { findPreviousScan } from "@/lib/pairing";
+import { ConditionSummary, LockingBarTable } from "@/components/Condition";
 import {
 	ContainerMark,
 	NoScans,
@@ -48,6 +50,7 @@ const PAIR_ROWS: [string, (scan: InspectionRecord) => React.ReactNode][] = [
 	["Trailer plate", (s) => s.trailerPlate || "Not recorded"],
 	["Captured by", (s) => s.capturedBy],
 	["Status", (s) => s.status],
+	["Locking bars", (s) => describeBars(s.captures.REAR.lockingBars)],
 	["Findings", (s) => SIDES.reduce((n, side) => n + s.captures[side].defects.length, 0)],
 ];
 
@@ -90,6 +93,160 @@ function MarkedPhoto({ capture, label }: { capture: CameraCapture; label: string
 	);
 }
 
+/** Semua kerusakan di satu scan. */
+function DamageLog({
+	scan,
+	title,
+	first,
+	current,
+	rateCard,
+	totals,
+}: {
+	scan: InspectionRecord;
+	title: string;
+	/** Scan yang lebih lama dari pasangannya, jadi memang belum ada pembandingnya. */
+	first: boolean;
+	/** Scan yang dibuka di Entry vs exit. */
+	current: string;
+	rateCard: RateCard;
+	totals: { totalAreaCm2: number; totalCost: number };
+}) {
+	const review = reviewTotals(scan, rateCard);
+	const allDefects = SIDES.flatMap((side) => scan.captures[side].defects);
+
+	return (
+		<section>
+			<div className='flex flex-wrap items-baseline justify-between gap-3 mb-2'>
+				<h2 className='font-display text-xl font-semibold'>{title}</h2>
+				<span className='text-sm text-ink-3'>
+					{review.decided === review.total
+						? "Every finding has been decided."
+						: `${review.decided} of ${review.total} findings decided; the rest use suggested values.`}
+					<Link
+						href={`/compare?id=${current}`}
+						className='no-print ml-2 inline-flex items-center gap-1 text-harbor font-medium hover:underline'>
+						<GitCompare className='w-3.5 h-3.5' />
+						Decide in Entry vs exit
+					</Link>
+				</span>
+			</div>
+			<table className='w-full text-left text-sm'>
+				<thead>
+					<tr className='border-y-2 border-ink text-ink'>
+						<th className='py-2 pr-3 font-semibold w-10'>No.</th>
+						<th className='py-2 pr-3 font-semibold'>Finding</th>
+						<th className='py-2 pr-3 font-semibold'>Where</th>
+						<th className='py-2 pr-3 font-semibold'>Since</th>
+						<th className='py-2 pr-3 font-semibold text-right'>
+							Area, cm²
+						</th>
+						<th className='py-2 pr-3 font-semibold'>Condition</th>
+						<th className='py-2 pr-3 font-semibold text-right'>Estimate</th>
+						<th className='py-2 font-semibold text-right'>Charged</th>
+					</tr>
+				</thead>
+				<tbody className='divide-y divide-line'>
+					{allDefects.length === 0 ? (
+						<tr>
+							<td colSpan={8} className='py-6 text-center text-ink-2'>
+								No damage recorded in this scan.
+							</td>
+						</tr>
+					) : (
+						allDefects.map((d, idx) => {
+							const r = reviewOf(d, rateCard.measure);
+							const cost = calculateDefectCost(d, rateCard);
+							return (
+								<tr key={d.id}>
+									<td className='py-2 pr-3'>
+										<span
+											className='inline-flex w-6 h-6 rounded text-xs font-bold items-center justify-center text-black'
+											style={{
+												backgroundColor: getDefectColor(d.type, d.severity)
+													.stroke,
+											}}>
+											{d.markerNumber || idx + 1}
+										</span>
+									</td>
+									<td className='py-2 pr-3 font-medium'>{d.label}</td>
+									<td className='py-2 pr-3 text-ink-2 whitespace-nowrap'>
+										{SIDE_LABEL[d.side]}, panel {d.panelSection}
+									</td>
+									<td className='py-2 pr-3'>
+										{d.isNewDamage ? (
+											<span className='font-semibold text-signal-700'>
+												New
+											</span>
+										) : (
+											<span className='text-ink-3'>
+												{!d.ageUnknown ? "Already there" : first ? "First scan" : "Not compared"}
+											</span>
+										)}
+									</td>
+									<td className='py-2 pr-3 text-right'>
+										{d.areaCm2.toFixed(1)}
+										{showsLength(d.type) && d.lengthCm != null && (
+											<span className='block text-xs text-ink-3 whitespace-nowrap'>
+												{d.lengthCm.toFixed(0)} cm long
+												{d.toMetal ? ", bare metal" : ""}
+											</span>
+										)}
+										{takesDepth(d.type) && d.depthMm != null && (
+											<span className='block text-xs text-ink-3 whitespace-nowrap'>
+												{d.depthMm} mm deep
+											</span>
+										)}
+									</td>
+									<td className='py-2 pr-3 whitespace-nowrap'>
+										{r.tolerated ? (
+											<span className='text-ok'>Normal wear</span>
+										) : (
+											<span className='font-medium'>Needs repair</span>
+										)}
+									</td>
+									<td className='py-2 pr-3 text-right text-ink-2 whitespace-nowrap'>
+										{formatCurrency(cost, rateCard.currency)}
+									</td>
+									<td className='py-2 text-right whitespace-nowrap'>
+										{r.billable ? (
+											<span className='font-semibold'>
+												{formatCurrency(cost, rateCard.currency)}
+											</span>
+										) : (
+											<span className='text-ink-3'>No charge</span>
+										)}
+									</td>
+								</tr>
+							);
+						})
+					)}
+				</tbody>
+				{allDefects.length > 0 && (
+					<tfoot>
+						<tr className='border-t-2 border-ink'>
+							<td colSpan={4} className='py-2 font-semibold'>
+								Total
+							</td>
+							<td className='py-2 pr-3 text-right font-semibold'>
+								{totals.totalAreaCm2.toFixed(1)}
+							</td>
+							<td className='py-2 pr-3 text-ink-2'>
+								{review.tolerated} normal wear
+							</td>
+							<td className='py-2 pr-3 text-right font-semibold whitespace-nowrap'>
+								{formatCurrency(totals.totalCost, rateCard.currency)}
+							</td>
+							<td className='py-2 text-right font-bold text-harbor whitespace-nowrap'>
+								{formatCurrency(review.billableCost, rateCard.currency)}
+							</td>
+						</tr>
+					</tfoot>
+				)}
+			</table>
+		</section>
+	);
+}
+
 function ReportContent() {
 	const searchParams = useSearchParams();
 	const {
@@ -124,7 +281,7 @@ function ReportContent() {
 		);
 		if (later) return [of(report), of(later)];
 		if (report.stage === "At Entry") return [of(report), { stage: "At Exit" }];
-		if (report.stage === "At Exit") return [{ stage: "At Entry" }, of(report)];
+		if (report.stage === "At Exit") return [of(report), { stage: "At Entry" }];
 		return [of(report)];
 	}, [report, inspections]);
 	const other = pair.find((p) => p.scan && p.scan.id !== report?.id)?.scan;
@@ -132,15 +289,6 @@ function ReportContent() {
 
 	const totals = getInspectionTotals(report);
 	const review = reviewTotals(report, rateCard);
-
-	const allDefects = useMemo(() => {
-		const items: DefectItem[] = [];
-		for (const s of SIDES) {
-			const cap = report?.captures[s];
-			if (cap?.defects) items.push(...cap.defects);
-		}
-		return items;
-	}, [report]);
 
 	const sidesWithPhotos = useMemo(() => {
 		if (!report) return [];
@@ -165,6 +313,9 @@ function ReportContent() {
 					report.hazmatStatus === "N/A" ? "Not checked" : report.hazmatStatus,
 				],
 				["Captured by", report.capturedBy],
+				...(pair.length === 1
+					? ([["Locking bars", describeBars(report.captures.REAR.lockingBars)]] as [string, React.ReactNode][])
+					: []),
 				...(report.reviewedBy
 					? ([[
 							report.status === "Approved" ? "Approved by" : "Flagged by",
@@ -259,6 +410,12 @@ function ReportContent() {
 						<h2 className='font-display text-xl font-semibold mb-2'>
 							Entry and exit
 						</h2>
+						{pair[0].scan && pair[1].scan && (
+							<div className='mb-4 space-y-4'>
+								<ConditionSummary before={pair[0].scan} after={pair[1].scan} />
+								<LockingBarTable before={pair[0].scan} after={pair[1].scan} />
+							</div>
+						)}
 						<table className='w-full table-fixed text-left text-sm'>
 							<thead>
 								<tr className='border-y-2 border-ink text-ink'>
@@ -361,149 +518,36 @@ function ReportContent() {
 					</div>
 				</section>
 
-				<section>
-					<div className='flex flex-wrap items-baseline justify-between gap-3 mb-2'>
-						<h2 className='font-display text-xl font-semibold'>Damage log</h2>
-						<span className='text-sm text-ink-3'>
-							{review.decided === review.total
-								? "Every finding has been decided."
-								: `${review.decided} of ${review.total} findings decided; the rest use suggested values.`}
-							<Link
-								href={`/compare?id=${report.id}`}
-								className='no-print ml-2 inline-flex items-center gap-1 text-harbor font-medium hover:underline'>
-								<GitCompare className='w-3.5 h-3.5' />
-								Decide in Entry vs exit
-							</Link>
-						</span>
-					</div>
-					<table className='w-full text-left text-sm'>
-						<thead>
-							<tr className='border-y-2 border-ink text-ink'>
-								<th className='py-2 pr-3 font-semibold w-10'>No.</th>
-								<th className='py-2 pr-3 font-semibold'>Finding</th>
-								<th className='py-2 pr-3 font-semibold'>Where</th>
-								<th className='py-2 pr-3 font-semibold'>Since</th>
-								<th className='py-2 pr-3 font-semibold text-right'>
-									Area, cm²
-								</th>
-								<th className='py-2 pr-3 font-semibold'>Condition</th>
-								<th className='py-2 pr-3 font-semibold text-right'>Estimate</th>
-								<th className='py-2 font-semibold text-right'>Charged</th>
-							</tr>
-						</thead>
-						<tbody className='divide-y divide-line'>
-							{allDefects.length === 0 ? (
-								<tr>
-									<td colSpan={8} className='py-6 text-center text-ink-2'>
-										No damage recorded in this survey.
-									</td>
-								</tr>
-							) : (
-								allDefects.map((d, idx) => {
-									const r = reviewOf(d, rateCard.measure);
-									const cost = calculateDefectCost(d, rateCard);
-									return (
-										<tr key={d.id}>
-											<td className='py-2 pr-3'>
-												<span
-													className='inline-flex w-6 h-6 rounded text-xs font-bold items-center justify-center text-black'
-													style={{
-														backgroundColor: getDefectColor(d.type, d.severity)
-															.stroke,
-													}}>
-													{d.markerNumber || idx + 1}
-												</span>
-											</td>
-											<td className='py-2 pr-3 font-medium'>{d.label}</td>
-											<td className='py-2 pr-3 text-ink-2 whitespace-nowrap'>
-												{SIDE_LABEL[d.side]}, panel {d.panelSection}
-											</td>
-											<td className='py-2 pr-3'>
-												{d.isNewDamage ? (
-													<span className='font-semibold text-signal-700'>
-														New
-													</span>
-												) : (
-													<span className='text-ink-3'>
-														{d.ageUnknown ? "Not compared" : "Already there"}
-													</span>
-												)}
-											</td>
-											<td className='py-2 pr-3 text-right'>
-												{d.areaCm2.toFixed(1)}
-												{showsLength(d.type) && d.lengthCm != null && (
-													<span className='block text-xs text-ink-3 whitespace-nowrap'>
-														{d.lengthCm.toFixed(0)} cm long
-														{d.toMetal ? ", bare metal" : ""}
-													</span>
-												)}
-												{takesDepth(d.type) && d.depthMm != null && (
-													<span className='block text-xs text-ink-3 whitespace-nowrap'>
-														{d.depthMm} mm deep
-													</span>
-												)}
-											</td>
-											<td className='py-2 pr-3 whitespace-nowrap'>
-												{r.tolerated ? (
-													<span className='text-ok'>Normal wear</span>
-												) : (
-													<span className='font-medium'>Needs repair</span>
-												)}
-											</td>
-											<td className='py-2 pr-3 text-right text-ink-2 whitespace-nowrap'>
-												{formatCurrency(cost, rateCard.currency)}
-											</td>
-											<td className='py-2 text-right whitespace-nowrap'>
-												{r.billable ? (
-													<span className='font-semibold'>
-														{formatCurrency(cost, rateCard.currency)}
-													</span>
-												) : (
-													<span className='text-ink-3'>No charge</span>
-												)}
-											</td>
-										</tr>
-									);
-								})
-							)}
-						</tbody>
-						{allDefects.length > 0 && (
-							<tfoot>
-								<tr className='border-t-2 border-ink'>
-									<td colSpan={4} className='py-2 font-semibold'>
-										Total
-									</td>
-									<td className='py-2 pr-3 text-right font-semibold'>
-										{totals.totalAreaCm2.toFixed(1)}
-									</td>
-									<td className='py-2 pr-3 text-ink-2'>
-										{review.tolerated} normal wear
-									</td>
-									<td className='py-2 pr-3 text-right font-semibold whitespace-nowrap'>
-										{formatCurrency(totals.totalCost, rateCard.currency)}
-									</td>
-									<td className='py-2 text-right font-bold text-harbor whitespace-nowrap'>
-										{formatCurrency(review.billableCost, rateCard.currency)}
-									</td>
-								</tr>
-							</tfoot>
-						)}
-					</table>
-				</section>
+				{pair.map(({ stage, scan }, i) =>
+					scan ? (
+						<DamageLog
+							key={stage}
+							scan={scan}
+							title={pair.length === 2 ? `Damage log, ${stage.toLowerCase()}` : "Damage log"}
+							first={i === 0 && Boolean(pair[1]?.scan)}
+							current={pair[1]?.scan?.id ?? scan.id}
+							rateCard={rateCard}
+							totals={getInspectionTotals(scan)}
+						/>
+					) : (
+						<section key={stage}>
+							<h2 className='font-display text-xl font-semibold mb-2'>
+								Damage log, {stage.toLowerCase()}
+							</h2>
+							<p className='rounded-md border border-dashed border-line-strong p-4 text-center text-sm text-ink-3'>
+								Not scanned {stage.toLowerCase()} yet.
+							</p>
+						</section>
+					),
+				)}
 
 				<section className='space-y-6'>
 					<div>
 						<h2 className='font-display text-xl font-semibold'>
 							{pair.length === 2 ? "Photographs, entry and exit" : "Photographs"}
 						</h2>
-						{other && (
-							<p className='mt-1 text-sm text-ink-3'>
-								The damage log above belongs to the {report.stage.toLowerCase()} photos.
-							</p>
-						)}
 					</div>
 					{sidesWithPhotos.map((side) => {
-						const cap = report.captures[side];
 						// Foto samping sangat lebar, jadi ditumpuk supaya kerusakannya tetap terbaca
 						const wide = pair.some(({ scan }) => {
 							const c = scan?.captures[side];
@@ -514,47 +558,53 @@ function ReportContent() {
 								<figcaption className='font-semibold'>{SIDE_LABEL[side]}</figcaption>
 								<div
 									className={`grid grid-cols-1 gap-3 ${pair.length === 2 && !wide ? "md:grid-cols-2 print:grid-cols-2" : ""}`}>
-									{pair.map(({ stage, scan }) =>
-										scan?.captures[side].imageUrl ? (
-											<MarkedPhoto
-												key={stage}
-												capture={scan.captures[side]}
-												label={`${stage}, ${scan.surveyDate}`}
-											/>
-										) : (
-											<p
-												key={stage}
-												className='min-h-24 rounded-md border border-dashed border-line-strong p-4 flex items-center justify-center text-center text-sm text-ink-3'>
-												{scan
-													? `No photo of this side in the ${stage.toLowerCase()} scan.`
-													: `Not scanned ${stage.toLowerCase()} yet.`}
-											</p>
-										),
-									)}
+									{pair.map(({ stage, scan }) => (
+										<div key={stage} className='space-y-2'>
+											{scan?.captures[side].imageUrl ? (
+												<MarkedPhoto
+													capture={scan.captures[side]}
+													label={`${stage}, ${scan.surveyDate}`}
+												/>
+											) : (
+												<p className='min-h-24 rounded-md border border-dashed border-line-strong p-4 flex items-center justify-center text-center text-sm text-ink-3'>
+													{scan
+														? `No photo of this side in the ${stage.toLowerCase()} scan.`
+														: `Not scanned ${stage.toLowerCase()} yet.`}
+												</p>
+											)}
+											{scan && scan.captures[side].defects.length > 0 && (
+												<ul className='flex flex-wrap gap-x-5 gap-y-1 text-sm text-ink-2'>
+													{scan.captures[side].defects.map((d) => (
+														<li key={d.id}>
+															<strong className='text-ink'>{d.markerNumber}</strong>{" "}
+															{d.label}
+														</li>
+													))}
+												</ul>
+											)}
+										</div>
+									))}
 								</div>
-								{cap.defects.length > 0 && (
-									<ul className='flex flex-wrap gap-x-5 gap-y-1 text-sm text-ink-2'>
-										{cap.defects.map((d) => (
-											<li key={d.id}>
-												<strong className='text-ink'>{d.markerNumber}</strong>{" "}
-												{d.label}
-											</li>
-										))}
-									</ul>
-								)}
 							</figure>
 						);
 					})}
 				</section>
 
-				<footer className='pt-8 grid grid-cols-2 gap-10 text-sm text-ink-3'>
-					<div className='pt-2 border-t border-ink-3'>
-						Surveyor, {report.capturedBy}
-					</div>
-					<div className='pt-2 border-t border-ink-3'>
-						Approved by
-						{report.status === "Approved" && `, ${report.reviewedBy}`}
-					</div>
+				<footer className='space-y-8 pt-8 text-sm text-ink-3'>
+					{pair.map(({ stage, scan }) => (
+						<div key={stage} className='break-inside-avoid grid grid-cols-2 gap-10'>
+							<div className='pt-2 border-t border-ink-3'>
+								{pair.length === 2 && `${stage}, `}
+								{pair.length === 2 ? "surveyor" : "Surveyor"}
+								{scan ? `, ${scan.capturedBy}` : ""}
+							</div>
+							<div className='pt-2 border-t border-ink-3'>
+								{pair.length === 2 && `${stage}, `}
+								{pair.length === 2 ? "approved by" : "Approved by"}
+								{scan?.status === "Approved" && ` ${scan.reviewedBy}, ${scan.reviewedAt}`}
+							</div>
+						</div>
+					))}
 				</footer>
 			</article>
 		</div>

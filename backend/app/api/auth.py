@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
+from app.core.limits import login_guard
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 COOKIE_NAME = "scanner_session"
@@ -40,13 +41,20 @@ class LoginRequest(BaseModel):
 
 @router.post("/login")
 async def login(body: LoginRequest, request: Request, response: Response):
+    login_key = body.login.strip().lower()
+    wait = login_guard.wait(login_key)
+    if wait:
+        raise HTTPException(status_code=429, detail="Terlalu banyak percobaan. Coba lagi beberapa menit lagi.",
+                            headers={"Retry-After": str(wait)})
+    # Dihitung sebelum password diperiksa, supaya permintaan serentak tidak lolos dari batas
+    login_guard.fail(login_key)
     pool = request.app.state.db_pool
     async with pool.connection() as conn:
         cursor = await conn.execute(
             """SELECT u.id, u.display_name, u.status, u.security_version, c.password_hash
             FROM users u JOIN local_credentials c ON c.user_id = u.id
             WHERE u.login_key = %s""",
-            (body.login.strip().lower(),),
+            (login_key,),
         )
         user = await cursor.fetchone()
 
@@ -54,6 +62,7 @@ async def login(body: LoginRequest, request: Request, response: Response):
     valid = await run_in_threadpool(verify_password, password_hash, body.password)
     if user is None or not valid or user["status"] != "ACTIVE":
         raise HTTPException(status_code=401, detail="Login atau password salah")
+    login_guard.clear(login_key)
 
     token = secrets.token_urlsafe(32)
     idle = IDLE_REMEMBER if body.remember_me else IDLE

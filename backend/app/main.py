@@ -1,17 +1,21 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, UploadFile, File, HTTPException, Request
+from fastapi import Depends, FastAPI, UploadFile, File, HTTPException, Request
+from starlette.concurrency import run_in_threadpool
 import httpx
 import psycopg
 
-from app.api.auth import router as auth_router
+from app.api.alerts import router as alerts_router
+from app.api.auth import get_current_user, router as auth_router
 from app.api.cameras import client as video_client, router as cameras_router
-from app.api.files import router as files_router
+from app.api.files import read_image, router as files_router, scan_site
 from app.api.inspections import router as inspections_router
 from app.api.messages import router as messages_router
 from app.api.reviews import router as reviews_router
 from app.core.database import check_database, create_pool
+from app.core.limits import LimitBody
+from app.core.uploads import MAX_BYTES
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -33,13 +37,18 @@ app = FastAPI(
     description="Backend API untuk Web AI Scanner",
     version="1.0.0",
     lifespan=lifespan,
+    # Daftar alamat API tidak perlu bisa dibaca orang luar
+    docs_url=None, redoc_url=None, openapi_url=None,
 )
+
+app.add_middleware(LimitBody)
 
 app.include_router(auth_router)
 app.include_router(files_router)
 app.include_router(inspections_router)
 app.include_router(reviews_router)
 app.include_router(messages_router)
+app.include_router(alerts_router)
 app.include_router(cameras_router)
 
 OCR_API_URL = "http://kontainer-ocr-api:4444"
@@ -81,19 +90,11 @@ async def forward_image(
     target_url: str,
     service_name: str,
 ):
-    if not upload.content_type or not upload.content_type.startswith("image/"):
-        raise HTTPException(
-            status_code=400,
-            detail="File harus berupa gambar",
-        )
-
-    image_bytes = await upload.read()
-
-    if not image_bytes:
-        raise HTTPException(
-            status_code=400,
-            detail="File gambar kosong",
-        )
+    image_bytes = await upload.read(MAX_BYTES + 1)
+    if len(image_bytes) > MAX_BYTES:
+        raise HTTPException(status_code=413, detail="Ukuran gambar maksimal 15 MB")
+    # Hanya gambar yang benar-benar valid yang diteruskan ke model
+    media_type, _, _ = await run_in_threadpool(read_image, image_bytes)
 
     try:
         async with httpx.AsyncClient(timeout=120.0) as client:
@@ -101,9 +102,9 @@ async def forward_image(
                 target_url,
                 files={
                     "file": (
-                        upload.filename or "image.jpg",
+                        "image.jpg",
                         image_bytes,
-                        upload.content_type,
+                        media_type,
                     )
                 },
             )
@@ -129,7 +130,12 @@ async def forward_image(
         )
 
 
-@app.post("/api/ai/scan")
+def may_scan(user: dict = Depends(get_current_user)) -> None:
+    """AI hanya untuk akun yang boleh melakukan scan."""
+    scan_site(user)
+
+
+@app.post("/api/ai/scan", dependencies=[Depends(may_scan)])
 async def scan_ocr(file: UploadFile = File(...)):
     return await forward_image(
         upload=file,
@@ -138,7 +144,7 @@ async def scan_ocr(file: UploadFile = File(...)):
     )
 
 
-@app.post("/api/ai/detect")
+@app.post("/api/ai/detect", dependencies=[Depends(may_scan)])
 async def detect_damage(file: UploadFile = File(...)):
     return await forward_image(
         upload=file,
@@ -147,7 +153,7 @@ async def detect_damage(file: UploadFile = File(...)):
     )
 
 
-@app.post("/api/ai/locking-bar")
+@app.post("/api/ai/locking-bar", dependencies=[Depends(may_scan)])
 async def check_locking_bar(file: UploadFile = File(...)):
     return await forward_image(
         upload=file,

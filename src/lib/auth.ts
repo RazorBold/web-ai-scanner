@@ -40,7 +40,7 @@ export async function signIn(
   username: string,
   password: string,
   remember: boolean,
-): Promise<'ok' | 'invalid' | 'error'> {
+): Promise<'ok' | 'invalid' | 'wait' | 'error'> {
   try {
     const res = await fetch('/api/auth/login', {
       method: 'POST',
@@ -48,6 +48,7 @@ export async function signIn(
       body: JSON.stringify({ login: username, password, remember_me: remember }),
     });
     if (res.status === 401) return 'invalid';
+    if (res.status === 429) return 'wait';
     if (!res.ok) return 'error';
   } catch {
     return 'error';

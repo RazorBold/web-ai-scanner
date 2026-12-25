@@ -2,8 +2,9 @@ import uuid
 from typing import Literal
 
 import psycopg
+from psycopg.types.json import Jsonb
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import AwareDatetime, BaseModel, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, Field, field_validator, model_validator
 
 from app.api.auth import get_current_user
 from app.api.files import scan_site
@@ -32,11 +33,26 @@ class DefectIn(BaseModel):
     length_cm: float | None = Field(default=None, ge=0, le=5000)
 
 
+# Hasil cek satu tiang pintu, diurutkan dari kiri ke kanan
+class LockingBarIn(BaseModel):
+    photo_no: int = Field(ge=1, le=99)
+    status: Literal["LURUS", "BENGKOK", "CEK MANUAL"]
+    ai_status: Literal["LURUS", "BENGKOK", "CEK MANUAL"]
+    curve_percent: float | None = Field(default=None, ge=0, le=100)
+
+
 # Bentuk data satu foto
 class CaptureIn(BaseModel):
     side: Literal["LEFT", "TOP", "RIGHT", "REAR"]
     asset_id: uuid.UUID
     defects: list[DefectIn] = Field(default=[], max_length=500)
+    locking_bars: list[LockingBarIn] | None = Field(default=None, max_length=20)
+
+    @model_validator(mode="after")
+    def bars_only_at_rear(self):
+        if self.locking_bars is not None and self.side != "REAR":
+            raise ValueError("Tiang pintu hanya ada di foto belakang")
+        return self
 
 
 # Angka terakhir nomor kontainer dihitung dari 10 karakter sebelumnya (ISO 6346)
@@ -118,10 +134,13 @@ async def create(body: InspectionIn, request: Request, user: dict = Depends(get_
                 capture_id = uuid.uuid4()
                 await conn.execute(
                     """INSERT INTO captures (id, inspection_id, site_id, side, original_asset_id,
-                        canonical_asset_id, canonical_profile, uploaded_by, captured_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, 'original-v1', %s, %s)""",
+                        canonical_asset_id, canonical_profile, uploaded_by, captured_at,
+                        locking_bars)
+                    VALUES (%s, %s, %s, %s, %s, %s, 'original-v1', %s, %s, %s)""",
                     (capture_id, inspection_id, site_id, capture.side, capture.asset_id,
-                     capture.asset_id, user["id"], body.taken_at),
+                     capture.asset_id, user["id"], body.taken_at,
+                     None if capture.locking_bars is None
+                     else Jsonb([bar.model_dump() for bar in capture.locking_bars])),
                 )
 
                 # 4. Simpan kerusakan yang ditemukan AI di foto itu
@@ -156,6 +175,7 @@ async def list_inspections(request: Request, user: dict = Depends(get_current_us
                     SELECT json_agg(json_build_object(
                         'side', c.side, 'asset_id', c.canonical_asset_id,
                         'uploaded_at', c.uploaded_at, 'width', f.width_px, 'height', f.height_px,
+                        'locking_bars', c.locking_bars,
                         'defects', COALESCE((
                             SELECT json_agg(json_build_object(
                                 'id', d.id, 'marker_number', d.marker_number,

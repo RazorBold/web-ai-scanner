@@ -1,4 +1,4 @@
-import type { CameraCapture, ContainerSide, DefectItem, InspectionRecord, ReviewStatus } from "@/types/cdd";
+import type { CameraCapture, ContainerSide, DefectItem, InspectionRecord, LockingBarStatus, ReviewStatus } from "@/types/cdd";
 import { mapIsoCodeMeta } from "@/lib/iso6346";
 import { estimateLengthCm } from "@/lib/measure";
 
@@ -48,6 +48,7 @@ interface InspectionRow {
     width: number;
     height: number;
     defects: DefectRow[];
+    locking_bars: { photo_no: number; status: LockingBarStatus; ai_status: LockingBarStatus; curve_percent: number | null }[] | null;
   }[];
 }
 
@@ -65,7 +66,7 @@ export const EMPTY_INSPECTION: InspectionRecord = {
   id: "", reportNumber: "", containerId: "", isoCode: "", capacity: "", containerType: "",
   stage: "At Entry", source: "Mobile Camera", gateName: "", trailerPlate: "",
   hazmatStatus: "N/A", sealStatus: "N/A", riskLevel: "LOW", status: "To Be Reviewed",
-  capturedBy: "", capturedById: "", reviewedBy: "", reviewedAt: "", entryDate: "", surveyDate: "", surveyedAt: "",
+  capturedBy: "", capturedById: "", reviewedBy: "", reviewedAt: "", reviewedOn: "", entryDate: "", surveyDate: "", surveyedAt: "",
   ocrConfidence: 0, captures: emptyCaptures(),
 };
 
@@ -106,6 +107,9 @@ function toRecord(row: InspectionRow): InspectionRecord {
       width: c.width,
       height: c.height,
       defects: c.defects.map((d) => toDefect(d, c.side)),
+      lockingBars: c.locking_bars?.map((b) => ({
+        photoNo: b.photo_no, status: b.status, aiStatus: b.ai_status, curvePercent: b.curve_percent,
+      })),
     };
   }
   const date = formatDate(row.surveyed_at);
@@ -127,6 +131,7 @@ function toRecord(row: InspectionRow): InspectionRecord {
     capturedById: row.captured_by_id,
     reviewedBy: row.reviewed_by ?? "",
     reviewedAt: formatDate(row.reviewed_at),
+    reviewedOn: row.reviewed_at ?? "",
     entryDate: date,
     surveyDate: date,
     surveyedAt: row.surveyed_at ?? "",
@@ -159,6 +164,9 @@ export async function saveInspection(insp: InspectionRecord): Promise<string> {
     captures.push({
       side,
       asset_id: await uploadPhoto(capture.imageUrl),
+      locking_bars: capture.lockingBars?.map((b) => ({
+        photo_no: b.photoNo, status: b.status, ai_status: b.aiStatus, curve_percent: b.curvePercent,
+      })) ?? null,
       defects: capture.defects
         .filter((d) => d.bbox.w > 0 && d.bbox.h > 0)
         .map((d) => ({

@@ -19,6 +19,7 @@ import {
 } from '@/lib/damage-review';
 import { findPreviousScan, findSimilarNumbers } from '@/lib/pairing';
 import { assessMeasured, showsLength, takesDepth } from '@/lib/measure';
+import { ConditionSummary, LockingBarTable } from '@/components/Condition';
 import { ImageFrame } from '@/components/ImageFrame';
 import { Box, ContainerMark, NoScans, PageHeader, btn, fieldInline, panel } from '@/components/ui';
 
@@ -247,6 +248,7 @@ function CompareContent() {
         </div>
       </section>
 
+      {before && <ConditionSummary before={before} after={current} />}
       {before && !typeDiffers && (
         <p className="text-sm text-ink-2">
           Both scans have container number <b className="text-ink">{current.containerId}</b>. Compare the number in the rear photos before you decide who pays.
@@ -327,6 +329,9 @@ function CompareContent() {
           <span className="inline-flex items-center gap-2"><span className="w-4 h-3 border-[3px] border-mark bg-mark/20 rounded-[2px]" />Selected</span>
           <span className="text-ink-3">Click a box to jump to its row.</span>
         </div>
+        {side === 'REAR' && before && (
+          <div className="mt-4"><LockingBarTable before={before} after={current} /></div>
+        )}
       </Box>
 
       <Box

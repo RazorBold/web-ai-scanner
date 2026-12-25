@@ -36,6 +36,7 @@ export default function LoginPage() {
     const result = await signIn(username, password, remember);
     setBusy(false);
     if (result === 'invalid') setError('That username and password do not match. Check them and try again.');
+    else if (result === 'wait') setError('Too many failed attempts for this account. Wait five minutes, then try again.');
     if (result === 'error') setError('Sign-in is unavailable right now. Try again in a moment.');
   };
 

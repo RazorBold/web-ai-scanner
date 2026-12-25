@@ -8,12 +8,11 @@ import { useScanner } from '@/context/ScannerContext';
 import { ImageFrame } from '@/components/ImageFrame';
 import { LivePlayer, PlayerHandle, ReplayPlayer } from '@/components/CameraPlayer';
 import { SIDES } from '@/lib/damage-review';
-import { CAMERAS, CLIP_SECONDS, CameraId, CameraStatus, Recording, fetchCameras, fetchRecordings, grabFrame, setShots } from '@/lib/cameras';
-import { SessionEnded } from '@/lib/messages';
+import type { ContainerSide } from '@/types/cdd';
+import { CAMERAS, CLIP_SECONDS, CameraId, Recording, fetchRecordings, grabFrame, setShots } from '@/lib/cameras';
 import { ContainerMark, PageHeader, RiskChip, StatusTag, btn, field, panel } from '@/components/ui';
 
 const SIDE_LABEL = { LEFT: 'Left side', TOP: 'Roof', RIGHT: 'Right side', REAR: 'Rear end' };
-const STATUS_MS = 5000;
 const RECORDINGS_MS = 30_000;
 const DAY_MS = 86_400_000;
 /** Putar ulang dari sebuah scan dimulai sedikit sebelum gambarnya diambil. */
@@ -42,10 +41,9 @@ function FromUrl() {
 
 function Cctv({ at }: { at: number | null }) {
   const router = useRouter();
-  const { inspections, setActiveInspectionId } = useScanner();
+  const { cameras: status, inspections, setActiveInspectionId, setActiveSide, activeViewMode, setActiveViewMode } = useScanner();
   const scans = inspections.filter((i) => i.source === 'Gate CCTV').slice(0, 10);
 
-  const [status, setStatus] = useState<CameraStatus | null>(null);
   const [mode, setMode] = useState<'live' | 'replay'>(at === null ? 'live' : 'replay');
   const [start, setStart] = useState(() => (at ?? Date.now() - CLIP_SECONDS * 1000) - LEAD_MS);
   const [taking, setTaking] = useState(false);
@@ -55,26 +53,6 @@ function Cctv({ at }: { at: number | null }) {
   const register = useCallback((id: CameraId, handle: PlayerHandle | null) => {
     if (handle) players.current.set(id, handle);
     else players.current.delete(id);
-  }, []);
-
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>;
-    let closed = false;
-    const check = async () => {
-      try {
-        const next = await fetchCameras();
-        if (!closed) setStatus(next);
-      } catch (error) {
-        if (closed || error instanceof SessionEnded) return;
-        setStatus({ connected: false, cameras: [] });
-      }
-      if (!closed) timer = setTimeout(check, STATUS_MS);
-    };
-    void check();
-    return () => {
-      closed = true;
-      clearTimeout(timer);
-    };
   }, []);
 
   const replay = (time: number) => {
@@ -109,7 +87,14 @@ function Cctv({ at }: { at: number | null }) {
     }
   };
 
-  const online = (id: CameraId) => status?.cameras.some((c) => c.id === id && c.online) ?? false;
+  const [rates, setRates] = useState<Partial<Record<CameraId, number | null>>>({});
+  const onFrameRate = useCallback((id: CameraId, rate: number | null) => setRates((prev) => ({ ...prev, [id]: rate })), []);
+
+  const inspect = (side: ContainerSide) => {
+    setActiveSide(side);
+    if (activeViewMode === 'quad') setActiveViewMode('markers'); // tampilan empat sisi tidak menonjolkan satu sisi
+    router.push('/');
+  };
 
   return (
     <div className="space-y-5">
@@ -144,7 +129,32 @@ function Cctv({ at }: { at: number | null }) {
       )}
       {status?.connected && mode === 'live' && (
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-          {CAMERAS.map((c) => <LivePlayer key={c.id} id={c.id} label={c.label} online={online(c.id)} register={register} />)}
+          {CAMERAS.map((c) => {
+            const camera = status.cameras.find((s) => s.id === c.id);
+            const rate = rates[c.id];
+            return (
+              <div key={c.id} className="space-y-2">
+                <LivePlayer id={c.id} label={c.label} camera={camera} register={register} onFrameRate={onFrameRate} />
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
+                  <span className="text-ink-2 tabular-nums">
+                    {camera?.online && camera.width
+                      ? `${camera.width} × ${camera.height}, ${rate ? `${Math.round(rate)} fps` : 'measuring frame rate'}`
+                      : 'No signal'}
+                    {camera?.state === 'unstable' && (
+                      <span className="block text-signal-700">
+                        {camera.online
+                          ? `Lost the video ${camera.drops === 1 ? 'once' : `${camera.drops} times`} in the last 10 minutes`
+                          : 'The video just stopped'}
+                      </span>
+                    )}
+                  </span>
+                  <button type="button" onClick={() => inspect(c.side)} className={btn.ghost}>
+                    View this angle in the inspection
+                  </button>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
       {status?.connected && mode === 'replay' && <Replay start={start} setStart={(time) => { setStart(time); setProblem(null); }} register={register} />}

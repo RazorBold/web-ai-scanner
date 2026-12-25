@@ -1,6 +1,6 @@
 # Dokumentasi Teknis Web AI Scanner
 
-Catatan pekerjaan sampai 24 Desember 2026. Cara memakai aplikasinya ada di [Panduan Pengguna](PANDUAN-PENGGUNA.md).
+Catatan pekerjaan sampai 25 Desember 2026. Cara memakai aplikasinya ada di [Panduan Pengguna](PANDUAN-PENGGUNA.md).
 
 ## Ringkasan
 
@@ -21,7 +21,7 @@ flowchart LR
     U[Browser] --> N[Next.js<br/>port 3000]
     N --> F[FastAPI<br/>port 8001]
     F --> P[(PostgreSQL)]
-    F --> S[Penyimpanan foto]
+    F --> S[Penyimpanan foto<br/>dan lampiran pesan]
     F --> O[OCR dan tiang pintu<br/>port 4444]
     F --> D[Deteksi kerusakan<br/>port 4445]
     F --> V[Server video CCTV]
@@ -40,7 +40,7 @@ Model berjalan di container terpisah. Kode dan file modelnya **belum ada di repo
 | `best_batang.pt` | `kontainer-ocr-api`, ikut dalam `/scan`, atau `/locking-bar` untuk tiang saja | Mencari tiang pintu dan mengukur lengkungannya |
 | Model kerusakan | `damage-ocr`, alamat `/detect` | Mencari kerusakan |
 
-Tiang pintu dinilai **BENGKOK** kalau lengkungannya lebih dari 1% panjang tiang, dan **CEK MANUAL** kalau 0,6% sampai 1%. Dataset-nya baru punya 5 foto tiang bengkok, dan belum satu pun dinilai BENGKOK. Karena itu hasilnya hanya info: tandanya ikut tersimpan di foto REAR, tetapi statusnya tidak punya kolom sendiri di database.
+Tiang pintu dinilai **BENGKOK** kalau lengkungannya lebih dari 1% panjang tiang, dan **CEK MANUAL** kalau 0,6% sampai 1%. Dataset-nya baru punya 5 foto tiang bengkok, dan belum satu pun dinilai BENGKOK. Karena itu petugas memeriksa dan bisa membetulkannya sebelum disimpan.
 
 ## Yang terjadi saat scan
 
@@ -68,6 +68,57 @@ sequenceDiagram
 
 Data inspeksi disimpan dalam satu transaksi. Kalau satu bagian gagal, semuanya dibatalkan, jadi tidak ada scan yang tersimpan setengah.
 
+## Yang terjadi saat mengirim pesan
+
+```mermaid
+sequenceDiagram
+    actor A as Pengirim
+    participant W as Next.js
+    participant B as FastAPI
+    participant S as Penyimpanan
+    participant DB as PostgreSQL
+    actor C as Penerima
+    A->>W: Teks, gambar, atau dokumen
+    W->>W: Tolak kiriman dari situs lain atau terlalu besar
+    W->>B: Teruskan bersama cookie login
+    B->>DB: Boleh mengirim ke orang ini?
+    alt Ada lampiran
+        B->>B: Periksa isi file, simpan ulang gambar
+        B->>S: Simpan dengan nama acak
+    end
+    B->>DB: Simpan pesan dan data lampiran sekaligus
+    C->>B: Ada yang baru? (setiap 3 detik)
+    C->>B: Buka percakapan
+    B->>DB: Tandai sudah dibaca
+    DB-->>A: Centang satu menjadi centang dua biru
+```
+
+Kalau pesannya gagal dicatat, filenya ikut dihapus.
+
+## Keamanan
+
+| Risiko | Yang dilakukan |
+|---|---|
+| Orang luar memakai aplikasi | Semua data, foto, CCTV, dan AI wajib login. AI hanya untuk akun yang boleh melakukan scan |
+| Menebak password | Setelah 8 kali salah, akun itu harus menunggu sampai 5 menit. Hitungannya di memori, jadi kembali nol saat backend dinyalakan ulang |
+| Situs lain mengirim perubahan atas nama pengguna | Next.js menolak permintaan yang `Origin`-nya berbeda dari alamat aplikasi |
+| File berbahaya | Jenis file diperiksa dari isinya, bukan namanya. HTML, SVG, program, dan dokumen ber-macro ditolak |
+| File memenuhi memori atau disk | Maksimal 15 MB per file, diperiksa di Next.js dan di backend. Maksimal 30 pesan per menit per orang |
+| Lokasi pengambilan foto bocor lewat chat | Gambar chat disimpan ulang, jadi GPS dan data kameranya terbuang |
+| Lampiran dibuka orang lain | Hanya pengirim dan penerima yang bisa membukanya |
+| Dokumen berjalan sebagai halaman web | Dokumen selalu diunduh, tidak pernah dibuka di alamat aplikasi |
+| Skrip dari luar, atau halaman ditempel di situs lain | Header `Content-Security-Policy` dan `X-Frame-Options` di `next.config.ts` |
+| Daftar alamat API terbaca | `/docs` dan `/openapi.json` dimatikan. Next.js hanya meneruskan alamat yang terdaftar |
+| Bukti diubah | Akun database aplikasi tidak punya hak mengubah atau menghapus lampiran dan isi pesan |
+
+**Batasnya.** File diperiksa jenisnya, tetapi **tidak dipindai antivirus**. Siapa pun yang tahu sebuah username bisa sengaja salah login supaya akun itu harus menunggu.
+
+**Yang masih harus dilakukan di server:**
+
+1. Pasang HTTPS, lalu isi `COOKIE_SECURE=true`. Selama masih `http`, password dan cookie bisa disadap di jaringan. Reverse proxy-nya harus meneruskan header `Host` yang asli, kalau tidak semua penyimpanan ditolak.
+2. Tutup port 4444 dan 4445 dari luar. Model AI di sana masih bisa dipakai tanpa login.
+3. Putuskan apakah petugas boleh menyetujui scan miliknya sendiri. Sekarang masih boleh.
+
 ## Yang sudah dikerjakan
 
 1. **Koneksi database.** Backend tersambung ke PostgreSQL memakai akun database dengan izin terbatas.
@@ -87,6 +138,24 @@ Dua perubahan ini dibuat langsung di database. **Skrip SQL-nya belum ada di repo
 ### Tabel `messages`
 
 SQL-nya ada di `backend/migrations/002_messages.sql`. Jalankan **sebelum** memasang backend yang memakai pesan. Skrip ini hanya menambah tabel baru.
+
+### Kolom `captures.locking_bars`
+
+SQL-nya ada di `backend/migrations/003_locking_bars.sql`. Jalankan **sebelum** memasang backend yang memakainya. Skrip ini hanya menambah satu kolom kosong.
+
+Isinya daftar tiang dari kiri ke kanan: `photo_no` (nomor di foto), `status` (setelah diperiksa petugas), `ai_status` (jawaban asli model), dan `curve_percent`. `NULL` berarti tidak diperiksa. Aplikasi tidak punya hak mengubahnya setelah tersimpan.
+
+Model menomori tiang menurut tingkat keyakinan, bukan posisi. Karena itu tiang diurutkan dulu menurut letaknya sebelum dibandingkan.
+
+### Tabel `alert_reads`
+
+SQL-nya ada di `backend/migrations/004_alert_reads.sql`. Jalankan **sebelum** memasang backend yang memakainya. Isi alert dihitung dari data scan; tabel ini hanya mencatat alert mana yang sudah dibaca setiap akun.
+
+### Tabel `message_attachments`
+
+SQL-nya ada di `backend/migrations/005_message_attachments.sql`. Jalankan **setelah** `002` dan **sebelum** memasang backend yang memakainya. Skrip ini hanya menambah satu tabel; `messages` tidak diubah.
+
+Isi pesan tidak boleh kosong. Karena itu lampiran tanpa keterangan memakai nama filenya sebagai isi pesan, dan `has_caption` bernilai `false`.
 
 ### Menambah akun
 
@@ -108,9 +177,12 @@ SQL-nya ada di `backend/migrations/002_messages.sql`. Jalankan **sebelum** memas
 | PATCH, DELETE | `/api/inspections/{id}/defects/{defect_id}` | Ubah atau hapus kerusakan, simpan keputusan |
 | POST | `/api/inspections/{id}/status` | Approve atau Flag |
 | GET | `/api/updates` | Tanda ada data atau pesan baru, ditanya browser setiap 3 detik |
-| GET | `/api/messages` | Daftar orang yang bisa dikirimi pesan |
+| GET | `/api/messages` | Daftar orang yang bisa dikirimi pesan, dan pesan terakhirnya |
 | GET, POST | `/api/messages/{user_id}` | Baca atau kirim pesan |
+| POST | `/api/messages/{user_id}/files` | Kirim gambar atau dokumen, dengan keterangan kalau ada |
+| GET | `/api/messages/files/{id}` | Buka lampiran |
 | POST | `/api/messages/{user_id}/read` | Tandai sudah dibaca |
+| GET, POST | `/api/alerts` | Baca atau simpan tanda alert sudah dibaca |
 | POST | `/api/ai/scan` | Baca nomor, tipe, dan plat |
 | POST | `/api/ai/detect` | Deteksi kerusakan |
 | POST | `/api/ai/locking-bar` | Cek tiang pintu |
@@ -129,6 +201,8 @@ SQL-nya ada di `backend/migrations/002_messages.sql`. Jalankan **sebelum** memas
 | `defects` | Kerusakan. Yang dihapus hanya disembunyikan |
 | `defect_reviews` | Keputusan wajar atau ditagih |
 | `messages` | Pesan petugas dan supervisor |
+| `message_attachments` | Gambar dan dokumen di pesan |
+| `alert_reads` | Alert yang sudah dibaca setiap akun |
 | `audit_events` | Catatan siapa mengubah apa dan kapan |
 | `rate_versions` | Tarif |
 
@@ -144,9 +218,11 @@ Semua tabel ada di skema `scanner`.
 | `src/lib/inspections.ts` | Mengambil dan menyimpan scan |
 | `src/lib/pairing.ts` | Memasangkan scan before dan after, menandai kerusakan baru, keparahan, dan risiko |
 | `src/lib/auth.ts` | Login di sisi browser |
+| `src/lib/backend.ts` | Meneruskan permintaan ke backend, dan menolak yang mencurigakan |
+| `src/lib/messages.ts`, `src/components/ChatBubble.tsx` | Pesan dan lampiran |
 | `backend/app/main.py` | Awal program backend, OCR, dan deteksi |
 | `backend/app/api/` | Login, foto, dan scan. `reviews.py` menyimpan koreksi, keputusan, dan persetujuan |
-| `backend/app/core/` | Pengaturan dan koneksi database |
+| `backend/app/core/` | Pengaturan dan koneksi database. `uploads.py` memeriksa file, `limits.py` membatasi ukuran dan percobaan login |
 | `backend/app/create_admin.py` | Membuat akun admin pertama |
 
 ## Pengaturan backend
@@ -157,7 +233,7 @@ Semua tabel ada di skema `scanner`.
 | `DB_NAME`, `DB_USER` | `scanner`, `scanner_runtime` | Nama database dan akunnya |
 | `DB_PASSWORD_FILE` | `/run/secrets/scanner_runtime_password` | File berisi password database |
 | `COOKIE_SECURE` | `true` | Isi `false` hanya kalau aplikasi dibuka lewat `http` |
-| `FILE_DIR` | `/data/files` | Tempat menyimpan foto, harus berupa volume |
+| `FILE_DIR` | `/data/files` | Tempat menyimpan foto dan lampiran pesan, harus berupa volume |
 | `VIDEO_HOST` | `cctv-video` | Nama container server video CCTV |
 
 **Jangan pernah menyimpan password, token, atau file backup di repository ini.**
@@ -188,7 +264,7 @@ Container lama tetap tersimpan sebagai cadangan. Hapus setelah versi baru terbuk
 |---|---|
 | Menyimpan perubahan harga | Harga di Repair rates kembali ke contoh saat refresh |
 | Backup rutin database dan foto | Belum ada jadwalnya |
-| Skrip perubahan tabel | Baru `messages` yang ada di repository |
+| Skrip perubahan tabel | Perubahan `defects` belum ada di repository |
 | Tarif resmi | Masih harga contoh dari kode frontend |
 | Tiang pintu bengkok | Perlu lebih banyak foto tiang bengkok, lalu latih ulang modelnya |
 | Umur kerusakan | Disarankan di browser dengan membandingkan scan sebelumnya. Baru tercatat di database setelah diputuskan atau disetujui |
@@ -214,7 +290,7 @@ Server video memakai [MediaMTX](https://github.com/bluenviron/mediamtx) dengan p
 
 | Alamat backend | Kegunaan |
 |---|---|
-| `GET /api/cameras` | Kamera mana yang sedang hidup |
+| `GET /api/cameras` | Status setiap kamera: `live`, `unstable`, `down`, atau `off`, beserta resolusinya |
 | `GET /api/cameras/{kamera}/live/index.m3u8` | Video live |
 | `GET /api/cameras/{kamera}/recordings` | Rentang waktu yang ada rekamannya |
 | `GET /api/cameras/{kamera}/clip` | Potongan rekaman, paling lama 120 detik |
@@ -223,5 +299,6 @@ Server video memakai [MediaMTX](https://github.com/bluenviron/mediamtx) dengan p
 
 - **Alamat kamera** diisi lewat environment container server video, misalnya `MTX_PATHS_REAR_SOURCE`. Alamat itu berisi password, jadi jangan ditulis di repository.
 - **Format video** harus H.264. Banyak browser tidak bisa memutar H.265.
+- **Status kamera** dihitung dari server video. `unstable` berarti ada jeda di rekaman 10 menit terakhir. `down` berarti mati padahal alamatnya sudah diisi, atau ada rekamannya dalam 24 jam terakhir. Selain itu `off`.
 - **Waktu scan CCTV** diambil dari jam gambarnya (`taken_at`), bukan jam disimpan, supaya urutan masuk dan keluar benar meski gambarnya dari rekaman.
 - **Rekaman** disimpan 24 jam. Ubah `recordDeleteAfter` sesuai sisa disk server.

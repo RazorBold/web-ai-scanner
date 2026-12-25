@@ -36,6 +36,8 @@ import {
 	saveNumber,
 	saveStatus,
 } from "@/lib/inspections";
+import { buildAlerts, fetchReadAlerts, saveReadAlerts } from "@/lib/alerts";
+import { CameraProblem, CameraStatus, NoCctvAccess, cameraProblems, fetchCameras } from "@/lib/cameras";
 import { withComparison } from "@/lib/pairing";
 
 /* ================================================================== */
@@ -54,6 +56,9 @@ export interface Notice {
 	/** Scan yang dibuka saat diklik. */
 	scanId?: string;
 }
+
+/** Jeda antar pengecekan kamera. */
+const CAMERA_MS = 5000;
 
 /** Jeda antar pengecekan data baru. */
 const REFRESH_MS = 3000;
@@ -80,6 +85,9 @@ interface ScannerContextValue {
 	setActiveSide: (side: ContainerSide) => void;
 	activeViewMode: ViewMode;
 	setActiveViewMode: (mode: ViewMode) => void;
+	/** Null selama belum diketahui, atau kalau akun ini tidak boleh menonton CCTV. */
+	cameras: CameraStatus | null;
+	cameraAlerts: CameraProblem[];
 	alerts: AlertEvent[];
 	unreadAlertsCount: number;
 	markAlertRead: (id: string) => void;
@@ -188,6 +196,8 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 	const [notices, setNotices] = useState<Notice[]>([]);
 	const [unreadMessages, setUnreadMessages] = useState(0);
 	const [messagesVersion, setMessagesVersion] = useState("");
+	/** Null selama belum dimuat, supaya alert lama tidak sempat tampil sebagai baru. */
+	const [readAlerts, setReadAlerts] = useState<Set<string> | null>(null);
 	const dismissNotice = useCallback(
 		(id: string) => setNotices((prev) => prev.filter((n) => n.id !== id)),
 		[],
@@ -208,6 +218,7 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 		let running = false;
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		let scansVersion: string | null = null;
+		let readCount: number | null = null;
 		let latestMessage: string | null | undefined;
 		let known: Map<string, ReviewStatus> | null = null;
 
@@ -265,6 +276,13 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 				}
 				latestMessage = latest?.id ?? latestMessage ?? null;
 
+				if (now.read_alerts !== readCount) {
+					const read = await fetchReadAlerts();
+					if (stopped) return;
+					readCount = now.read_alerts;
+					setReadAlerts(read);
+				}
+
 				if (now.scans !== scansVersion && unsaved.current === 0) {
 					const editsBefore = edits.current;
 					const data = await fetchInspections(BACKGROUND);
@@ -308,50 +326,63 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 			setNotices([]);
 			setUnreadMessages(0);
 			setMessagesVersion("");
+			setReadAlerts(null);
 			setLoadState("loading");
 		};
 	}, [username, name]);
 
-	// --- Alerts: dihitung dari scan di database; yang disimpan hanya tanda sudah dibaca ---
-	const [readAlertIds, setReadAlertIds] = useState<string[]>(() => {
-		if (typeof window === "undefined") return [];
-		try {
-			const saved = JSON.parse(localStorage.getItem("readAlertIds") ?? "[]");
-			return Array.isArray(saved) ? saved : [];
-		} catch {
-			return [];
-		}
-	});
-
+	// --- Kamera: diperiksa di semua halaman, supaya kamera mati cepat ketahuan ---
+	const [cameras, setCameras] = useState<CameraStatus | null>(null);
 	useEffect(() => {
-		localStorage.setItem("readAlertIds", JSON.stringify(readAlertIds));
-		// Sisa alert contoh dari versi lama
-		localStorage.removeItem("alerts");
-	}, [readAlertIds]);
+		if (!username) return;
+		let stopped = false;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		let known: Map<string, CameraProblem> | null = null;
 
-	const alerts = useMemo<AlertEvent[]>(() => {
-		const read = new Set(readAlertIds);
-		return inspections.flatMap((item) => {
-			const count = Object.values(item.captures).reduce(
-				(sum, cap) => sum + cap.defects.length,
-				0,
-			);
-			if (item.status !== "To Be Reviewed" || count === 0) return [];
-			return [
-				{
-					id: item.id,
-					inspectionId: item.id,
-					containerId: item.containerId,
-					title: "Damage waiting for review",
-					description: `${count} ${count === 1 ? "finding" : "findings"} on this scan (${item.stage.toLowerCase()}).`,
-					riskLevel: item.riskLevel,
-					timestamp: item.surveyDate,
-					gateName: item.gateName,
-					read: read.has(item.id),
-				},
-			];
-		});
-	}, [inspections, readAlertIds]);
+		const check = async () => {
+			try {
+				const next = await fetchCameras();
+				if (stopped) return;
+				const now = new Map(cameraProblems(next).map((p) => [p.id, p]));
+				const news: Notice[] = [];
+				if (known) {
+					for (const [id, p] of now) {
+						if (!known.has(id)) news.push({ ...p, href: "/streams" });
+					}
+					for (const [id, p] of known) {
+						// Selama server video mati, keadaan setiap kamera tidak diketahui
+						if (now.has(id) || !next.connected) continue;
+						const camera = next.cameras.find((k) => id === `camera-${k.id}`);
+						if (camera && !camera.online) continue;
+						news.push({ id, title: "CCTV is back", detail: `Solved: ${p.title}.`, href: "/streams" });
+					}
+				}
+				known = now;
+				setCameras(next);
+				if (news.length > 0) {
+					const ids = news.map((n) => n.id);
+					setNotices((prev) => [...prev.filter((n) => !ids.includes(n.id)), ...news].slice(-3));
+				}
+			} catch (err) {
+				// Backend yang tidak terjangkau sudah diberitahukan oleh pembaruan data
+				if (err instanceof SessionEnded || err instanceof NoCctvAccess) return;
+			}
+			if (!stopped) timer = setTimeout(check, CAMERA_MS);
+		};
+		void check();
+		return () => {
+			stopped = true;
+			clearTimeout(timer);
+			setCameras(null);
+		};
+	}, [username]);
+	const cameraAlerts = useMemo(() => cameraProblems(cameras), [cameras]);
+
+	// --- Alerts: dihitung dari scan di database; tanda sudah dibaca disimpan per akun ---
+	const alerts = useMemo(
+		() => (readAlerts ? buildAlerts(inspections, name, readAlerts) : []),
+		[inspections, name, readAlerts],
+	);
 
 	// --- State lain ---
 	const [activeSide, setActiveSide] = useState<ContainerSide>("REAR");
@@ -367,21 +398,25 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 	}, [inspections, activeInspectionId]);
 
 	const unreadAlertsCount = useMemo(
-		() => alerts.filter((a) => !a.read).length,
-		[alerts],
+		() => alerts.filter((a) => !a.read).length + cameraAlerts.length,
+		[alerts, cameraAlerts],
 	);
 
 	/* ---------------- Alerts ---------------- */
 
-	const markAlertRead = (id: string) => {
-		setReadAlertIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+	const markRead = (items: AlertEvent[]) => {
+		const unread = items.filter((a) => !a.read);
+		if (unread.length === 0) return;
+		const ids = unread.map((a) => a.id);
+		setReadAlerts((prev) => new Set([...(prev ?? []), ...ids]));
+		void saveReadAlerts(unread).then((ok) => {
+			if (ok) return;
+			setReadAlerts((prev) => new Set([...(prev ?? [])].filter((id) => !ids.includes(id))));
+			setSaveError("The alerts could not be marked as read.");
+		});
 	};
-
-	const markAllAlertsRead = () => {
-		setReadAlertIds((prev) => [
-			...new Set([...prev, ...alerts.map((a) => a.id)]),
-		]);
-	};
+	const markAlertRead = (id: string) => markRead(alerts.filter((a) => a.id === id));
+	const markAllAlertsRead = () => markRead(alerts);
 
 	/* ---------------- Rate card ---------------- */
 
@@ -724,6 +759,8 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 				setActiveSide,
 				activeViewMode,
 				setActiveViewMode,
+				cameras,
+				cameraAlerts,
 				alerts,
 				unreadAlertsCount,
 				markAlertRead,

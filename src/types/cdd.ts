@@ -74,6 +74,17 @@ export interface DefectItem {
   };
 }
 
+export type LockingBarStatus = 'LURUS' | 'BENGKOK' | 'CEK MANUAL';
+
+export interface LockingBar {
+  /** Number drawn on the photo by the model; not a position. */
+  photoNo: number;
+  status: LockingBarStatus;
+  /** What the model said, kept when a person corrects the status. */
+  aiStatus: LockingBarStatus;
+  curvePercent: number | null;
+}
+
 export interface CameraCapture {
   side: ContainerSide;
   cameraId: string;
@@ -83,6 +94,8 @@ export interface CameraCapture {
   width?: number;
   height?: number;
   defects: DefectItem[];
+  /** Rear end only, left to right. Missing when the bars were not checked. */
+  lockingBars?: LockingBar[];
   ocrBbox?: { x: number; y: number; w: number; h: number };
   isoBbox?: { x: number; y: number; w: number; h: number };
   plateBbox?: { x: number; y: number; w: number; h: number };
@@ -108,6 +121,8 @@ export interface InspectionRecord {
   /** Who approved or flagged this scan, and when; empty until then. */
   reviewedBy: string;
   reviewedAt: string;
+  /** Same moment as reviewedAt, in ISO form so it can be sorted. */
+  reviewedOn: string;
   entryDate: string;
   surveyDate: string;
   /** Survey time as sent by the backend, used to order scans. */
@@ -116,15 +131,22 @@ export interface InspectionRecord {
   captures: Record<ContainerSide, CameraCapture>;
 }
 
+/** REVIEW waits for someone; the other two tell the person who took the photos what was decided. */
+export type AlertKind = 'REVIEW' | 'APPROVED' | 'FLAGGED';
+
 export interface AlertEvent {
   id: string;
+  kind: AlertKind;
+  /** When it happened, in ISO form. */
+  at: string;
   inspectionId: string;
   containerId: string;
   title: string;
   description: string;
   riskLevel: RiskLevel;
   timestamp: string;
-  gateName: string;
+  /** Who took the photos. */
+  by: string;
   read: boolean;
 }
 

@@ -45,6 +45,7 @@ Siapkan empat foto: belakang (**REAR**), kiri (**LEFT**), kanan (**RIGHT**), dan
 3. Klik **Choose a photo**, pilih fotonya, lalu klik **Analyse photo**.
 4. Periksa kolom di sebelah kanan. Perbaiki kalau ada yang salah baca.
    Tiang pintu juga ditandai di foto: hijau untuk lurus, merah untuk bengkok, kuning untuk cek manual.
+   Di bawah foto, kondisi tiap tiang tertulis dari kiri ke kanan. Kalau AI salah, betulkan di situ **sebelum disimpan**, karena setelah itu tidak bisa diubah.
 5. Pilih **Stage** (masuk, keluar, atau di yard) dan **Taken with** (sumber foto).
 6. Klik **Save REAR side**. Aplikasi pindah ke sisi berikutnya.
 7. Ulangi untuk LEFT, RIGHT, dan TOP.
@@ -63,19 +64,32 @@ Nomor kontainer harus 4 huruf dan 7 angka. Tulisan **Check digit matches** berar
 | **Gate inspection** | Detail satu scan: foto, kotak kerusakan, luas, dan perkiraan biaya |
 | **History** | Mencari scan menurut nomor, plat, gate, risiko, atau status. Menampilkan 200 scan terbaru |
 | **Entry vs exit** | Membandingkan foto saat masuk dan saat keluar |
-| **Survey reports** | Laporan lengkap. Data dan foto saat masuk dan keluar ditampilkan bersama. Yang belum di-scan ditulis **Not scanned yet**. Klik **Print or save PDF** untuk mencetak |
+| **Survey reports** | Laporan lengkap. Data, daftar kerusakan, foto, dan tanda tangan saat masuk dan keluar ditampilkan bersama sebagai bukti. Yang belum di-scan ditulis **Not scanned yet**. Klik **Print or save PDF** untuk mencetak |
 | **Repair rates** | Harga yang dipakai untuk perkiraan biaya |
 | **CCTV** | Menonton gate, mengambil gambar untuk diperiksa, dan memutar ulang rekaman |
 | **Messages** | Pesan antara petugas dan supervisor |
-| Ikon lonceng | Scan yang punya kerusakan dan belum direview |
+| Ikon lonceng | Scan yang punya kerusakan atau tiang bengkok dan belum direview, termasuk yang bertambah rusak. Petugas juga diberi tahu saat scan miliknya di-approve atau di-flag. Tanda sudah dibaca mengikuti akun, jadi sama di semua perangkat |
 
 Agar **Entry vs exit** bisa membandingkan, scan kontainer yang sama dua kali: sekali dengan stage **At entry**, sekali dengan **At exit**. Urutannya bebas: scan yang lebih lama menjadi **Before**, yang lebih baru menjadi **After**.
+
+Setelah scan kedua disimpan, aplikasi langsung menulis kesimpulannya di **Gate inspection**, **Entry vs exit**, dan laporan:
+
+| Tulisan | Artinya |
+|---|---|
+| **More damage than at exit** | Ada kerusakan baru, atau ada tiang pintu yang baru bengkok |
+| **Same as at exit, no new damage** | Tidak ada yang bertambah |
+| **No new damage found, but part of it needs your check** | Ada bagian yang tidak bisa dibandingkan, misalnya sisinya tidak difoto atau tiangnya tidak terlihat jelas |
+
+Kalau scan pertamanya saat masuk, tulisannya menjadi **at entry**. Kesimpulan ini berasal dari hasil AI, jadi tetap cocokkan dengan fotonya.
 
 Pasangannya dicari dari nomor kontainer yang sama persis. Kalau muncul peringatan nomor mirip atau tipe berbeda, periksa fotonya dulu, karena bisa jadi salah satunya salah baca atau kontainernya berbeda.
 
 ### CCTV
 
-- **Live** menampilkan keempat kamera. Kamera yang mati ditandai, dan menyambung sendiri setelah hidup lagi.
+- **Live** menampilkan keempat kamera, beserta resolusi dan frame rate yang benar-benar diterima. Kamera yang mati menyambung sendiri setelah hidup lagi.
+- **Unstable** berarti videonya sempat putus dalam 10 menit terakhir.
+- **View this angle in the inspection** membuka sisi yang sama di **Gate inspection**, pada scan yang terakhir dibuka.
+- Kamera yang mati lebih dari 30 detik muncul di ikon lonceng, dan tetap di sana sampai hidup lagi. Kamera yang belum pernah dipasang tidak dianggap mati.
 - **Take pictures** mengambil gambar semua kamera sekaligus, lalu membuka halaman **Upload photos**. Setiap sisi langsung diperiksa. Pilih **Stage**, cocokkan hasilnya, lalu simpan seperti biasa.
 - **Replay** memutar ulang rekaman. Pilih waktunya di **Go to**, atau klik bagian berwarna pada garis waktu. **Take pictures** juga bisa dipakai di sini kalau kontainernya sudah lewat.
 - Tombol **Replay** di sebuah scan CCTV membuka rekaman beberapa detik sebelum gambarnya diambil.
@@ -91,10 +105,31 @@ Halaman tidak perlu di-refresh. Scan, keputusan, dan pesan baru muncul dalam beb
 
 ### Kirim pesan
 
-1. Buka **Messages**, lalu pilih orangnya. Dari **Gate inspection**, tombol **Message about this scan** langsung menyertakan scan yang sedang dibuka.
-2. Tulis pesannya, lalu tekan **Enter**. Untuk baris baru, tekan **Shift + Enter**.
+```mermaid
+flowchart LR
+    A[Buka Messages] --> B[Cari nama orangnya]
+    B --> C[Tulis pesan]
+    B --> D[Klik penjepit kertas,<br/>pilih gambar atau dokumen]
+    D --> E[Periksa pratinjau,<br/>tambah keterangan]
+    C --> F[Kirim]
+    E --> F
+    F --> G[Satu centang: terkirim]
+    G --> H[Dua centang biru: dibaca]
+```
 
-Petugas bisa berkirim pesan dengan supervisor, dan sesama supervisor. Sesama petugas tidak bisa. Pesan yang sudah terkirim tidak bisa diubah atau dihapus.
+1. Buka **Messages**. Ketik nama di **Search by name**, lalu pilih orangnya. Dari **Gate inspection**, tombol **Message about this scan** langsung menyertakan scan yang sedang dibuka.
+2. Tulis pesannya, lalu tekan **Enter**. Untuk baris baru, tekan **Shift + Enter**.
+3. Untuk mengirim file, klik ikon penjepit kertas, lalu pilih **Photo** atau **Document**. File juga bisa diseret ke percakapan, dan gambar bisa ditempel dengan **Ctrl + V**. Maksimal 10 file sekali kirim.
+4. Klik gambar di percakapan untuk memperbesarnya. Klik dokumen untuk mengunduhnya.
+
+| Yang bisa dikirim | Jenis |
+|---|---|
+| Gambar | JPG, PNG, WEBP |
+| Dokumen | PDF, DOCX, XLSX, PPTX, TXT, CSV |
+
+Ukurannya maksimal 15 MB per file. Dokumen yang berisi macro ditolak. Hanya Anda dan lawan bicara yang bisa membuka filenya. File tidak dipindai antivirus, jadi jangan buka dokumen yang tidak Anda kenali.
+
+Petugas bisa berkirim pesan dengan supervisor, dan sesama supervisor. Sesama petugas tidak bisa. Yang muncul di daftar hanya orang yang boleh Anda kirimi pesan. Pesan yang sudah terkirim tidak bisa diubah atau dihapus.
 
 ## 4. Periksa dan setujui
 
@@ -133,6 +168,9 @@ Nama petugas dan waktunya tercatat di setiap perubahan.
 |---|---|
 | Halaman tidak bisa dibuka | Pastikan perangkat terhubung ke jaringan atau VPN yang sama dengan server |
 | "That username and password do not match" | Periksa username dan password, atau minta bantuan admin |
+| "Too many failed attempts for this account" | Tunggu lima menit, lalu coba lagi. Kalau lupa password, minta bantuan admin |
+| "This file type is not accepted, or the file is damaged" | Simpan ulang sebagai PDF atau JPG, lalu kirim lagi |
+| "You are sending too fast" | Tunggu satu menit, lalu kirim lagi |
 | "OCR gagal" | Isi nomor, tipe, dan plat secara manual, atau ulangi dengan foto yang lebih jelas |
 | "Deteksi kerusakan gagal" | Kalau ada tombol **Re-analyse photo**, klik lalu pilih fotonya lagi. Kalau tidak ada, klik **Analyse photo** sekali lagi |
 | "Data scan ditolak" | Periksa nomor kontainer: 4 huruf, 7 angka, dan check digit harus cocok |
