@@ -72,8 +72,8 @@ export function AdminDashboard() {
                 ))}
               </dl>
             </Box>
-            <Box title="Accounts" action={<Chip tone="idle">On the server only</Chip>}>
-              <p className="text-sm text-ink-2">There is no page for accounts yet. Operators and supervisors are added with a script on the server.</p>
+            <Box title="Accounts" action={<Link href="/accounts" className={btn.ghost}>Manage</Link>}>
+              <p className="text-sm text-ink-2">Add operators and supervisors, reset a password, or stop someone from signing in.</p>
             </Box>
           </div>
         </div>

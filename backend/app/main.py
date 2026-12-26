@@ -6,6 +6,7 @@ from starlette.concurrency import run_in_threadpool
 import httpx
 import psycopg
 
+from app.api.accounts import router as accounts_router
 from app.api.alerts import router as alerts_router
 from app.api.auth import get_current_user, router as auth_router
 from app.api.cameras import client as video_client, router as cameras_router
@@ -53,6 +54,7 @@ app.include_router(rates_router)
 app.include_router(messages_router)
 app.include_router(alerts_router)
 app.include_router(cameras_router)
+app.include_router(accounts_router)
 
 OCR_API_URL = settings.ocr_api_url
 DAMAGE_API_URL = settings.damage_api_url

@@ -92,6 +92,7 @@ Kerusakan ditandai dengan **kotak**, karena model AI yang sekarang hanya mengiri
 | **Repair rates** | Harga yang dipakai untuk perkiraan biaya |
 | **Approvals** | Scan yang menunggu disetujui supervisor, dan yang di-flag |
 | **CCTV** | Menonton gate, mengambil gambar untuk diperiksa, dan memutar ulang rekaman |
+| **Accounts** | Khusus admin: menambah petugas dan supervisor, mengganti password, dan menonaktifkan akun |
 | **Messages** | Pesan antara petugas dan supervisor |
 | **Sync & rates** | Apa saja yang sedang tersambung (database dan CCTV), dan versi harga yang dipakai |
 | Ikon lonceng | Untuk semua akun: scan yang punya kerusakan atau tiang bengkok dan belum direview, termasuk yang bertambah rusak. Scan tanpa temuan tidak muncul di sini; semua yang menunggu ada di **Approvals**. Petugas juga diberi tahu saat scan miliknya di-approve atau di-flag. Tanda sudah dibaca mengikuti akun, jadi sama di semua perangkat |
@@ -216,9 +217,25 @@ Selain dashboard, halamannya sama untuk semua akun. Yang berbeda adalah haknya:
 | Memutuskan wajar atau ditagih | Tidak | Ya | Tidak |
 | Approve dan Flag | Tidak | Ya | Tidak |
 | Mengubah harga | Tidak, hanya melihat | Tidak, hanya melihat | Ya |
+| Mengelola akun | Tidak | Tidak | Ya |
 | Berkirim pesan | Ke supervisor | Ke petugas dan supervisor lain | Tidak |
 
 Satu akun bisa punya lebih dari satu peran, misalnya admin sekaligus supervisor. Haknya digabung.
+
+### Menambah akun (admin)
+
+1. Buka menu **Accounts**.
+2. Di **Add an account**, isi nama lengkap, username, dan peran: **Operator** atau **Supervisor**.
+3. Isi password, minimal 12 karakter. Klik **Show** untuk memeriksanya.
+4. Klik **Add account**, lalu berikan username dan password itu langsung ke orangnya.
+
+| Kebutuhan | Caranya |
+|---|---|
+| Lupa password | Klik **Reset password** di baris orangnya, isi yang baru, lalu **Save password** |
+| Orangnya tidak bertugas lagi | Klik **Disable**. Ia langsung keluar dan tidak bisa login. Scan dan pesannya tetap tersimpan |
+| Bertugas lagi | Klik **Enable** |
+
+Akun admin tidak bisa dibuat atau diubah dari halaman ini.
 
 Semua perubahan berikut **langsung tersimpan** ke database, tanpa tombol simpan tambahan:
 

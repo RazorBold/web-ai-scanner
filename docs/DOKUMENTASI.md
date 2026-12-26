@@ -174,7 +174,8 @@ Tarif disimpan di tabel `rate_versions`. Setiap perubahan menjadi versi baru, da
 10. **Frontend.** Supabase dilepas. Alert contoh, kamera contoh, antrean sync, integrasi, dan foto sampel dihapus.
 11. **Tampilan baru.** Semua halaman memakai satu gaya dan komponen bersama, halaman **Gate inspection** dibagi tiga, dan ada halaman **Sync & rates**. Backend, alamat API, dan tabel tidak berubah, jadi pemasangannya cukup mengganti frontend.
 12. **Dashboard per peran.** Halaman pertama berbeda untuk operator, supervisor, dan admin. Halaman **Gate inspection** pindah dari `/` ke `/inspection`.
-13. **Pemasangan.** Frontend, backend, server video, dan pemindai berjalan sebagai container Docker.
+13. **Kelola akun.** Admin menambah operator dan supervisor, mengganti password, dan menonaktifkan akun dari halaman **Accounts**.
+14. **Pemasangan.** Frontend, backend, server video, dan pemindai berjalan sebagai container Docker.
 
 ### Perubahan tabel `defects`
 
@@ -223,7 +224,22 @@ SQL-nya ada di `backend/migrations/008_cctv_account.sql`. Jalankan **sebelum** m
 
 ### Menambah akun
 
-`python -m app.create_user` menambah akun petugas atau supervisor. Skripnya perlu password pemilik database, sama seperti `create_admin`.
+Admin menambah operator dan supervisor di halaman **Accounts**. SQL-nya ada di `backend/migrations/009_accounts.sql`. Jalankan **sebelum** memasang backend yang memakainya. Skrip ini hanya menambah fungsi, tidak mengubah tabel atau data, dan aman dijalankan ulang.
+
+Akun database aplikasi tetap tidak punya hak menulis ke tabel akun. Yang boleh hanya menjalankan tiga fungsi:
+
+| Fungsi | Kegunaan |
+|---|---|
+| `create_account` | Menambah akun `OPERATOR` atau `SUPERVISOR` di lokasi admin |
+| `set_account_active` | Menonaktifkan atau mengaktifkan akun |
+| `reset_account_password` | Mengganti password |
+
+- Setiap fungsi memeriksa lagi bahwa pelakunya admin yang aktif, dan mencatatnya di `audit_events`.
+- Tidak satu pun bisa membuat atau mengubah akun `ADMIN`, akun sendiri, akun `cctv`, atau akun di lokasi lain.
+- Menonaktifkan akun atau mengganti password langsung mengakhiri semua sesi login akun itu.
+- Akun tidak bisa dihapus, karena namanya menjadi bukti di scan, pesan, dan catatan perubahan.
+
+Skrip `python -m app.create_user` masih ada sebagai cadangan. Skripnya perlu password pemilik database, sama seperti `create_admin`.
 
 ### Peran
 
@@ -231,7 +247,7 @@ SQL-nya ada di `backend/migrations/008_cctv_account.sql`. Jalankan **sebelum** m
 |---|---|
 | `OPERATOR` | Membuat scan. Mengoreksi scan miliknya sendiri dan scan otomatis dari CCTV, dan memutuskan kerusakan **tidak ditagih**. Berkirim pesan dengan supervisor |
 | `SUPERVISOR` | Seperti operator, untuk semua scan di lokasinya. Approve, Flag, dan memutuskan kerusakan yang ditagih |
-| `ADMIN` | Mengubah tarif. Tidak bisa membuat atau mengubah scan kecuali juga punya peran `SUPERVISOR` |
+| `ADMIN` | Mengubah tarif, dan mengelola akun operator dan supervisor. Tidak bisa membuat atau mengubah scan kecuali juga punya peran `SUPERVISOR` |
 
 Satu akun bisa punya lebih dari satu peran. Hak mengubah scan diperiksa fungsi `lock_inspection_grant` di database. Approve, Flag, dan tagihan diperiksa `is_supervisor` di `reviews.py`, dan tarif di `rates.py`. Tombol yang disembunyikan di halaman hanya untuk memudahkan, bukan pengamannya.
 
@@ -326,7 +342,7 @@ Semua tabel ada di skema `scanner`.
 | `src/lib/backend.ts` | Meneruskan permintaan ke backend, dan menolak yang mencurigakan |
 | `src/lib/messages.ts`, `src/components/ChatBubble.tsx` | Pesan dan lampiran |
 | `backend/app/main.py` | Awal program backend, OCR, dan deteksi |
-| `backend/app/api/` | Alamat API, satu file per bagian. `reviews.py` menyimpan koreksi, keputusan, dan persetujuan. `rates.py` menyimpan tarif |
+| `backend/app/api/` | Alamat API, satu file per bagian. `reviews.py` menyimpan koreksi, keputusan, dan persetujuan. `rates.py` menyimpan tarif, `accounts.py` mengelola akun |
 | `backend/app/gate_scanner.py` | Pemindai otomatis CCTV, dijalankan sebagai container terpisah |
 | `backend/migrations/` | Skrip SQL perubahan tabel, dijalankan berurutan |
 | `backend/app/core/` | Pengaturan dan koneksi database. `measure.py` menghitung luas dan keparahan, dan harus sama dengan `src/lib/measure.ts`. `uploads.py` memeriksa file, `limits.py` membatasi ukuran dan percobaan login |
@@ -392,7 +408,7 @@ Container lama tetap tersimpan sebagai cadangan. Hapus setelah versi baru terbuk
 | Tarif resmi | Masih harga contoh. Isi di Repair rates, lalu centang sebagai tarif resmi |
 | Tiang pintu bengkok | Perlu lebih banyak foto tiang bengkok, lalu latih ulang modelnya |
 | Umur kerusakan | Disarankan di browser dengan membandingkan scan sebelumnya. Baru tercatat di database setelah diputuskan atau disetujui |
-| Pengelolaan akun | Belum ada halamannya, masih lewat skrip `create_user` |
+| Ganti password sendiri | Belum ada. Password hanya bisa diganti admin, dan akun admin masih diurus di server |
 | Batas 200 scan | Halaman hanya memuat 200 scan terbaru. Scan lebih lama yang belum disetujui tidak muncul di **Approvals** |
 | HTTPS | Perlu dipasang sebelum dipakai umum |
 | Kirim ke sistem lain | Sambungan ke PMS/TOS, WMS, dan pelacakan logistik belum dibuat |

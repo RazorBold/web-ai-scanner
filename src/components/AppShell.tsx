@@ -22,6 +22,7 @@ import {
   Tag,
   Upload,
   User,
+  Users,
   VideoOff,
   X,
 } from 'lucide-react';
@@ -44,6 +45,7 @@ const NAV_ITEMS = [
   { href: '/reports', label: 'Survey reports', icon: FileText },
   { href: '/scan', label: 'Upload photos', icon: Upload },
   { href: '/sync', label: 'Repair rates', icon: Tag },
+  { href: '/accounts', label: 'Accounts', icon: Users },
   { href: '/messages', label: 'Messages', icon: MessageSquare },
   { href: '/connections', label: 'Sync & rates', icon: RefreshCw },
 ];
@@ -171,7 +173,8 @@ function NavLinks({ pathname, onNavigate, slim = false }: { pathname: string; on
   // What this person has to act on: decide as a supervisor, correct as an operator.
   const todo = session?.supervisor ? waiting.length : flagged.length + unread.length;
   const gate = session?.roles.some((r) => r !== 'Admin');
-  const items = NAV_ITEMS.filter((n) => gate || !GATE_ONLY.includes(n.href));
+  const admin = session?.roles.includes('Admin');
+  const items = NAV_ITEMS.filter((n) => (n.href === '/accounts' ? admin : gate || !GATE_ONLY.includes(n.href)));
   return (
     <ul className="space-y-0.5">
       {items.map((item) => {
