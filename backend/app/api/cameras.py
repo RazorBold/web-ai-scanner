@@ -44,6 +44,14 @@ def viewer(user: dict = Depends(get_current_user)) -> dict:
     return user
 
 
+def scanner_alive() -> bool:
+    """Pemindai otomatis memperbarui file ini setiap beberapa detik selama berjalan."""
+    try:
+        return time.time() - (settings.scanner_dir / "hidup").stat().st_mtime < 30
+    except OSError:
+        return False
+
+
 async def ask(port: int, path: str, params: dict | None = None, stream: bool = False) -> httpx.Response:
     url = f"http://{settings.video_host}:{port}{path}"
     try:
@@ -107,9 +115,9 @@ async def list_cameras(_: dict = Depends(viewer)):
                     check_camera(name, paths.get(name, {}),
                                  config.get(name, {}).get("source", "publisher") != "publisher")
                     for name in CAMERAS))
-                result = {"connected": True, "cameras": cameras}
+                result = {"connected": True, "cameras": cameras, "scanning": scanner_alive()}
             except (HTTPException, httpx.HTTPStatusError, KeyError, ValueError):
-                result = {"connected": False, "cameras": []}
+                result = {"connected": False, "cameras": [], "scanning": False}
             status_cache.update(at=time.monotonic(), result=result)
         return status_cache["result"]
 

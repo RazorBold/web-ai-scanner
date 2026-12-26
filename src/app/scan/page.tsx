@@ -895,6 +895,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 			status: "To Be Reviewed",
 			capturedBy: accountName,
 			capturedById: "",
+			automatic: false,
 			reviewedBy: "",
 			reviewedAt: "", reviewedOn: "",
 			entryDate: dateLabel,

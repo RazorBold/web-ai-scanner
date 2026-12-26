@@ -18,7 +18,7 @@ import {
 import { useScanner } from "@/context/ScannerContext";
 import { useSession } from "@/lib/auth";
 import { ConditionSummary } from "@/components/Condition";
-import { findPreviousScan } from "@/lib/pairing";
+import { findPreviousScan, scanName } from "@/lib/pairing";
 import { ContainerViewport } from "@/components/ContainerViewport";
 import { CountUp } from "@/components/CountUp";
 import {
@@ -420,10 +420,10 @@ export default function GateInspectionPage() {
 						id='insp-select'
 						value={activeInspection.id}
 						onChange={(e) => setActiveInspectionId(e.target.value)}
-						className={`${fieldInline} max-w-full sm:max-w-64`}>
+						className={`${fieldInline} w-full sm:w-64`}>
 						{inspections.map((insp) => (
 							<option key={insp.id} value={insp.id}>
-								{insp.containerId}, {insp.stage}
+								{scanName(insp)}, {insp.stage}, {insp.status === "To Be Reviewed" ? "Needs review" : insp.status}, {insp.surveyDate}
 							</option>
 						))}
 					</select>
@@ -434,7 +434,7 @@ export default function GateInspectionPage() {
 						Compare scans
 					</Link>
 					<Link
-						href={`/messages?to=${activeInspection.capturedById}&scan=${activeInspection.id}`}
+						href={`/messages?${activeInspection.automatic ? "" : `to=${activeInspection.capturedById}&`}scan=${activeInspection.id}`}
 						className={btn.secondary}>
 						<MessageSquare className='w-4 h-4' />
 						Message about this scan
@@ -1087,7 +1087,7 @@ export default function GateInspectionPage() {
 									<span className='flex-1 min-w-0'>
 										<span
 											className={`flex items-center gap-1.5 font-display font-bold ${isSelected ? "text-harbor" : "text-ink"}`}>
-											<span className='truncate'>{item.containerId}</span>
+											<span className='truncate'>{scanName(item)}</span>
 											{flagged && (
 												<span
 													className={`w-2 h-2 rounded-full shrink-0 ${item.riskLevel === "CRITICAL" ? "bg-stop" : "bg-signal"}`}

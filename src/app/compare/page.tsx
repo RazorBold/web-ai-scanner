@@ -18,7 +18,7 @@ import {
   reviewOf,
   reviewTotals,
 } from '@/lib/damage-review';
-import { findPreviousScan, findSimilarNumbers } from '@/lib/pairing';
+import { findPreviousScan, findSimilarNumbers, scanName } from '@/lib/pairing';
 import { assessMeasured, showsLength, takesDepth } from '@/lib/measure';
 import { ConditionSummary, LockingBarTable } from '@/components/Condition';
 import { RateNote } from '@/components/RateNote';
@@ -227,7 +227,7 @@ function CompareContent() {
           className={fieldInline}
         >
           {options.map((o) => (
-            <option key={o.id} value={o.id}>{o.containerId}, {o.stage}, {o.surveyDate}</option>
+            <option key={o.id} value={o.id}>{scanName(o)}, {o.stage}, {o.surveyDate}</option>
           ))}
         </select>
         <Link href={`/reports?id=${current.id}`} className={btn.primary}>
@@ -272,7 +272,9 @@ function CompareContent() {
       )}
       {!before && (
         <Notice>
-          No earlier entry or exit scan of {current.containerId} to compare with, so new damage cannot be told from old.
+          {current.containerId
+            ? <>No earlier entry or exit scan of {current.containerId} to compare with, so new damage cannot be told from old.</>
+            : <>The camera could not read the container number. Fill it in on Gate inspection, then the earlier scan is found by itself.</>}
           {similar.length > 0 && <> A very similar number is on file: <b>{similar.join(', ')}</b>. Check the photos in case one was read wrong.</>}
         </Notice>
       )}

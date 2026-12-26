@@ -4,6 +4,7 @@ import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, FileText, Image as ImageIcon, Paperclip, Search, Send, X } from 'lucide-react';
 import { useScanner } from '@/context/ScannerContext';
+import { scanName } from '@/lib/pairing';
 import {
   DOCUMENT_TYPES, PHOTO_TYPES, deleteMessage, fetchContacts, fetchConversation, fileProblem, markRead, sendFile, sendMessage,
   type Attachment, type Contact, type Message,
@@ -254,7 +255,7 @@ function Chat({ contact, scanId, onBack, onScanUsed, onChanged }: {
         )}
         {scan && (
           <div className="inline-flex h-8 items-center gap-2 rounded-md border border-line-strong pl-3 pr-1 text-sm">
-            About scan {scan.containerId}, {scan.stage.toLowerCase()}
+            About scan {scanName(scan)}, {scan.stage.toLowerCase()}
             <button type="button" onClick={onScanUsed} className="rounded p-1 text-ink-3 hover:text-ink" aria-label="Remove the scan from this message">
               <X className="h-4 w-4" />
             </button>

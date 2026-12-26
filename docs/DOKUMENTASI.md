@@ -26,6 +26,10 @@ flowchart LR
     F --> D[Deteksi kerusakan<br/>port 4445]
     F --> V[Server video CCTV]
     C[Kamera CCTV] --> V
+    V --> G[Pemindai otomatis]
+    G --> O
+    G --> D
+    G --> P
 ```
 
 Browser hanya berbicara dengan Next.js. Alamat dan password database hanya diketahui backend.
@@ -299,14 +303,15 @@ Semua tabel ada di skema `scanner`.
 | `src/app/api/` | Penghubung browser ke backend |
 | `src/context/ScannerContext.tsx` | Data scan yang dipakai semua halaman |
 | `src/lib/inspections.ts` | Mengambil dan menyimpan scan |
-| `src/lib/pairing.ts` | Memasangkan scan before dan after, menandai kerusakan baru, keparahan, dan risiko |
+| `src/lib/pairing.ts` | Memasangkan scan before dan after, menandai kerusakan baru, keparahan, dan risiko. `approvalQueue` menyusun daftar **Approvals** |
 | `src/lib/auth.ts` | Login di sisi browser |
 | `src/lib/backend.ts` | Meneruskan permintaan ke backend, dan menolak yang mencurigakan |
 | `src/lib/messages.ts`, `src/components/ChatBubble.tsx` | Pesan dan lampiran |
 | `backend/app/main.py` | Awal program backend, OCR, dan deteksi |
 | `backend/app/api/` | Alamat API, satu file per bagian. `reviews.py` menyimpan koreksi, keputusan, dan persetujuan. `rates.py` menyimpan tarif |
+| `backend/app/gate_scanner.py` | Pemindai otomatis CCTV, dijalankan sebagai container terpisah |
 | `backend/migrations/` | Skrip SQL perubahan tabel, dijalankan berurutan |
-| `backend/app/core/` | Pengaturan dan koneksi database. `uploads.py` memeriksa file, `limits.py` membatasi ukuran dan percobaan login |
+| `backend/app/core/` | Pengaturan dan koneksi database. `measure.py` menghitung luas dan keparahan, dan harus sama dengan `src/lib/measure.ts`. `uploads.py` memeriksa file, `limits.py` membatasi ukuran dan percobaan login |
 | `backend/app/create_admin.py`, `create_user.py` | Membuat akun admin pertama, dan akun petugas atau supervisor |
 
 ## Pengaturan backend
@@ -319,6 +324,8 @@ Semua tabel ada di skema `scanner`.
 | `COOKIE_SECURE` | `true` | Isi `false` hanya kalau aplikasi dibuka lewat `http` |
 | `FILE_DIR` | `/data/files` | Tempat menyimpan foto dan lampiran pesan, harus berupa volume |
 | `VIDEO_HOST` | `cctv-video` | Nama container server video CCTV |
+| `OCR_API_URL`, `DAMAGE_API_URL` | `http://kontainer-ocr-api:4444`, `http://damage-ocr:4445` | Alamat kedua model AI |
+| `GATE_LANES` | Jalur keluar dan masuk, masing-masing 4 kamera | Hanya untuk pemindai otomatis. Lihat bagian **Pemindai otomatis** |
 
 **Jangan pernah menyimpan password, token, atau file backup di repository ini.**
 
@@ -368,11 +375,13 @@ Container lama tetap tersimpan sebagai cadangan. Hapus setelah versi baru terbuk
 | Tiang pintu bengkok | Perlu lebih banyak foto tiang bengkok, lalu latih ulang modelnya |
 | Umur kerusakan | Disarankan di browser dengan membandingkan scan sebelumnya. Baru tercatat di database setelah diputuskan atau disetujui |
 | Pengelolaan akun | Belum ada halamannya, masih lewat skrip `create_user` |
+| Batas 200 scan | Halaman hanya memuat 200 scan terbaru. Scan lebih lama yang belum disetujui tidak muncul di **Approvals** |
 | HTTPS | Perlu dipasang sebelum dipakai umum |
 | Kirim ke sistem lain | Sambungan ke PMS/TOS, WMS, dan pelacakan logistik belum dibuat |
 | PDF Penjelasan Fitur | Masih menjelaskan prototipe: akun demo, nama menu lama, dan lebar foto 16 meter |
 | Kamera CCTV asli | Baru diuji dengan video contoh. Kamera direncanakan hidup Januari 2027 |
-| Ambil gambar otomatis | Sekarang petugas menekan **Take pictures**. Belum ada yang mendeteksi kontainer lewat |
+| Pemindai otomatis | Baru diuji dengan video contoh. Batas-batas di awal `gate_scanner.py` perlu dicocokkan lagi dengan kamera asli |
+| Kamera jalur masuk | Pemindai sudah membacanya, tetapi halaman CCTV baru menampilkan 4 kamera jalur keluar |
 
 ### Ada di desain database, belum dibuat
 
@@ -417,3 +426,31 @@ Server video memakai [MediaMTX](https://github.com/bluenviron/mediamtx) dengan p
 - **Status kamera** dihitung dari server video. `unstable` berarti ada jeda di rekaman 10 menit terakhir. `down` berarti mati padahal alamatnya sudah diisi, atau ada rekamannya dalam 24 jam terakhir. Selain itu `off`.
 - **Waktu scan CCTV** diambil dari jam gambarnya (`taken_at`), bukan jam disimpan, supaya urutan masuk dan keluar benar meski gambarnya dari rekaman.
 - **Rekaman** disimpan 24 jam. Ubah `recordDeleteAfter` sesuai sisa disk server.
+
+### Pemindai otomatis
+
+```mermaid
+flowchart TD
+    A[Kendaraan menutupi sebagian besar gambar] --> B[Kumpulkan gambar paling tajam<br/>dari setiap kamera]
+    B --> C[Jalur kosong lagi:<br/>simpan ke folder antrean]
+    C --> D{Ada tanda kontainer<br/>di kamera belakang?}
+    D -- Tidak --> X[Dilewati]
+    D -- Ya --> E[Baca nomor, tipe, plat, tiang<br/>dan cari kerusakan]
+    E --> F[Simpan sebagai At Exit atau At Entry]
+    F --> G[Dibandingkan dengan scan sebelumnya]
+```
+
+- **Arah** ditentukan oleh jalurnya. Bentuk `GATE_LANES`: `At Exit=REAR:rear,LEFT:left;At Entry=REAR:entry_rear`. Nama kameranya harus ada di `cctv/mediamtx.yml`.
+- **Nomor** baru dipercaya kalau lolos check digit **dan** terbaca sama di dua gambar. Kalau tidak, scan disimpan tanpa nomor untuk diisi petugas, supaya tidak dicocokkan dengan kontainer lain.
+- **Dua truk yang rapat** dipisah lewat nomornya. Nomor yang sama di jalur yang sama dalam 10 menit tidak disimpan dua kali.
+- **Kalau AI atau database mati**, gambarnya menunggu di folder `pemindai/antrean` pada volume foto dan diperiksa setelah hidup lagi. Yang gagal 5 kali dipindah ke `pemindai/gagal`.
+- **Kecepatan** mengikuti model OCR, sekitar 7 detik per gambar tanpa GPU, jadi kira-kira satu menit per truk. Kalau truk datang lebih cepat, antreannya bertambah.
+- **Akun** `cctv` menjadi pemilik scan otomatis. Akun ini tanpa password, jadi tidak bisa dipakai login, dan haknya hanya di gate CCTV.
+
+Sebelum memasang pemindai, jalankan `backend/migrations/008_cctv_account.sql`. Pemindai memakai image backend yang sama:
+
+```bash
+sudo docker run -d --name gate-scanner --restart unless-stopped --network scanner-network -v LOKASI_FILE_PASSWORD:/run/secrets/scanner_runtime_password:ro -v web-ai-scanner-files:/data/files web-ai-scanner-backend:vBARU python -m app.gate_scanner
+```
+
+Jalankan satu saja. Dua pemindai akan memeriksa kendaraan yang sama dua kali. Catatannya dibaca dengan `sudo docker logs gate-scanner`.

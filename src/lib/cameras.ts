@@ -17,6 +17,8 @@ export const CLIP_SECONDS = 60;
 
 export interface CameraStatus {
   connected: boolean;
+  /** Pemindai otomatis sedang berjalan. */
+  scanning: boolean;
   cameras: CameraInfo[];
 }
 

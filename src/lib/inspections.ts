@@ -42,6 +42,7 @@ interface InspectionRow {
   gate_name: string;
   captured_by: string;
   captured_by_id: string;
+  automatic: boolean;
   reviewed_by: string | null;
   reviewed_at: string | null;
   captures: {
@@ -69,7 +70,7 @@ export const EMPTY_INSPECTION: InspectionRecord = {
   id: "", reportNumber: "", containerId: "", isoCode: "", capacity: "", containerType: "",
   stage: "At Entry", source: "Mobile Camera", gateName: "", trailerPlate: "",
   hazmatStatus: "N/A", sealStatus: "N/A", riskLevel: "LOW", status: "To Be Reviewed",
-  capturedBy: "", capturedById: "", reviewedBy: "", reviewedAt: "", reviewedOn: "", entryDate: "", surveyDate: "", surveyedAt: "",
+  capturedBy: "", capturedById: "", automatic: false, reviewedBy: "", reviewedAt: "", reviewedOn: "", entryDate: "", surveyDate: "", surveyedAt: "",
   ocrConfidence: 0, captures: emptyCaptures(),
 };
 
@@ -135,6 +136,7 @@ function toRecord(row: InspectionRow): InspectionRecord {
     status: STATUS[row.status] ?? "To Be Reviewed",
     capturedBy: row.captured_by,
     capturedById: row.captured_by_id,
+    automatic: row.automatic,
     reviewedBy: row.reviewed_by ?? "",
     reviewedAt: formatDate(row.reviewed_at),
     reviewedOn: row.reviewed_at ?? "",

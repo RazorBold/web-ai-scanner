@@ -12,7 +12,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.api.auth import get_current_user
-from app.api.inspections import DefectIn, check_digit, fit
+from app.api.inspections import CCTV_LOGIN, DefectIn, check_digit, fit
 
 router = APIRouter(prefix="/api/inspections/{inspection_id}", tags=["reviews"])
 
@@ -85,11 +85,14 @@ async def editing(request: Request, user: dict, inspection_id: uuid.UUID):
     try:
         async with request.app.state.db_pool.connection() as conn:
             cursor = await conn.execute(
+                # Scan otomatis tidak punya pemilik, jadi semua petugas di lokasi itu boleh membetulkannya
                 """SELECT id, site_id, gate_id, status, container_number, iso_code, trailer_plate,
                     evidence_version, next_marker_no,
-                    lock_inspection_grant(%s, site_id, gate_id, captured_by_user_id) AS allowed
-                FROM inspections WHERE id = %s AND site_id = ANY(%s) FOR UPDATE""",
-                (user["id"], inspection_id, sites),
+                    lock_inspection_grant(%(me)s, site_id, gate_id,
+                        CASE WHEN captured_by_user_id = (SELECT id FROM users WHERE login_key = %(cctv)s)
+                        THEN %(me)s ELSE captured_by_user_id END) AS allowed
+                FROM inspections WHERE id = %(id)s AND site_id = ANY(%(sites)s) FOR UPDATE""",
+                {"me": user["id"], "cctv": CCTV_LOGIN, "id": inspection_id, "sites": sites},
             )
             scan = await cursor.fetchone()
             if scan is None:

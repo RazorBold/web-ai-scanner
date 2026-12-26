@@ -124,6 +124,8 @@ export interface InspectionRecord {
   status: ReviewStatus;
   capturedBy: string;
   capturedById: string;
+  /** Disimpan sendiri oleh pemindai CCTV, tanpa petugas. */
+  automatic: boolean;
   /** Who approved or flagged this scan, and when; empty until then. */
   reviewedBy: string;
   reviewedAt: string;

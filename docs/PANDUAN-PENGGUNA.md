@@ -66,9 +66,10 @@ Nomor kontainer harus 4 huruf dan 7 angka. Tulisan **Check digit matches** berar
 | **Entry vs exit** | Membandingkan foto saat masuk dan saat keluar |
 | **Survey reports** | Laporan lengkap. Data, daftar kerusakan, foto, dan tanda tangan saat masuk dan keluar ditampilkan bersama sebagai bukti. Yang belum di-scan ditulis **Not scanned yet**. Klik **Print or save PDF** untuk mencetak |
 | **Repair rates** | Harga yang dipakai untuk perkiraan biaya |
+| **Approvals** | Scan yang menunggu disetujui supervisor, dan yang di-flag |
 | **CCTV** | Menonton gate, mengambil gambar untuk diperiksa, dan memutar ulang rekaman |
 | **Messages** | Pesan antara petugas dan supervisor |
-| Ikon lonceng | Untuk semua akun: scan yang punya kerusakan atau tiang bengkok dan belum direview, termasuk yang bertambah rusak. Scan tanpa temuan tidak muncul di sini; cari di **History** dengan status **Needs review**. Petugas juga diberi tahu saat scan miliknya di-approve atau di-flag. Tanda sudah dibaca mengikuti akun, jadi sama di semua perangkat |
+| Ikon lonceng | Untuk semua akun: scan yang punya kerusakan atau tiang bengkok dan belum direview, termasuk yang bertambah rusak. Scan tanpa temuan tidak muncul di sini; semua yang menunggu ada di **Approvals**. Petugas juga diberi tahu saat scan miliknya di-approve atau di-flag. Tanda sudah dibaca mengikuti akun, jadi sama di semua perangkat |
 
 Agar **Entry vs exit** bisa membandingkan, scan kontainer yang sama dua kali: sekali dengan stage **At entry**, sekali dengan **At exit**. Urutannya bebas: scan yang lebih lama menjadi **Before**, yang lebih baru menjadi **After**.
 
@@ -89,6 +90,17 @@ Kalau scan pertamanya saat masuk, tulisannya menjadi **at entry**. Kesimpulan in
 Pasangannya dicari dari nomor kontainer yang sama persis. Kalau muncul peringatan nomor mirip atau tipe berbeda, periksa fotonya dulu, karena bisa jadi salah satunya salah baca atau kontainernya berbeda.
 
 ### CCTV
+
+**Pemindai otomatis.** Ini cara kerja utamanya. **Upload photos** dan **Take pictures** hanya untuk mencoba AI, atau kalau pemindainya mati.
+
+1. Kontainer lewat di jalur keluar. Kamera mengambil gambarnya, lalu AI memeriksa dan menyimpannya sendiri sebagai **At exit**.
+2. Saat kontainer yang sama kembali lewat jalur masuk, sistem menyimpannya sebagai **At entry** dan langsung membandingkannya dengan data waktu keluar.
+3. Hasilnya bisa dibuka di **Entry vs exit** dan **Survey reports**. Scan-nya menunggu di **Approvals**.
+
+- Tulisan di bagian atas halaman CCTV menunjukkan pemindainya sedang menyala atau mati.
+- Scan muncul sekitar satu sampai dua menit setelah truk lewat, karena AI membaca beberapa gambar.
+- **Number not read** berarti nomornya tidak terbaca dengan yakin. Buka scan-nya, klik **Correct**, lalu isi nomornya dari foto belakang. Scan tanpa nomor tidak bisa di-approve atau dibandingkan.
+- Semua petugas boleh membetulkan scan otomatis, bukan hanya satu orang.
 
 - **Live** menampilkan keempat kamera, beserta resolusi dan frame rate yang benar-benar diterima. Kamera yang mati menyambung sendiri setelah hidup lagi.
 - **Unstable** berarti videonya sempat putus dalam 10 menit terakhir.
@@ -151,7 +163,18 @@ flowchart LR
     D -- Sudah --> F[Approve, scan terkunci]
 ```
 
-Supervisor bisa mencari scan yang menunggu di **History**, dengan status **Needs review**.
+Semua scan yang belum disetujui ada di menu **Approvals**, yang paling lama di atas:
+
+| | Supervisor | Petugas |
+|---|---|---|
+| Isinya | Semua scan di deponya | Hanya scan miliknya |
+| Angka di menu | Scan yang menunggu disetujui | Scan yang di-flag dan perlu dibetulkan |
+
+1. Buka **Approvals**, lalu klik **Review** di scan yang mau diperiksa.
+2. Cocokkan foto, nomor, dan kerusakannya.
+3. Klik **Approve** atau **Flag** di kotak **Damage and repair**.
+
+Angkanya berkurang setelah scan diputuskan, bukan setelah dibuka. Admin yang bukan supervisor tidak punya menu ini.
 
 Semua akun memakai halaman yang sama. Yang berbeda adalah haknya:
 

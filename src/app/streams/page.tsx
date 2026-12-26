@@ -117,6 +117,13 @@ function Cctv({ at }: { at: number | null }) {
         )}
       </PageHeader>
 
+      {status?.connected && (
+        <p className="text-sm text-ink-2">
+          {status.scanning
+            ? 'Automatic scanning is on. Containers that pass are checked and saved by themselves, then wait in Approvals.'
+            : 'Automatic scanning is off. Use Take pictures when a container passes.'}
+        </p>
+      )}
       {problem && <p role="alert" className="text-sm text-stop">{problem}</p>}
 
       {status === null && <div className={`${panel} px-6 py-14 text-center text-sm text-ink-2`}>Looking for the cameras…</div>}

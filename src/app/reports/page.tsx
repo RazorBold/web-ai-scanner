@@ -24,7 +24,7 @@ import { ImageFrame } from "@/components/ImageFrame";
 import { showsLength, takesDepth } from "@/lib/measure";
 import { reviewOf, reviewTotals } from "@/lib/damage-review";
 import { describeBars } from "@/lib/locking-bars";
-import { findPreviousScan } from "@/lib/pairing";
+import { findPreviousScan, scanName } from "@/lib/pairing";
 import { ConditionSummary, LockingBarTable } from "@/components/Condition";
 import { RateNote } from "@/components/RateNote";
 import type { RateVersion } from "@/lib/rates";
@@ -358,7 +358,7 @@ function ReportContent() {
 						className={`${fieldInline}`}>
 						{inspections.map((item) => (
 							<option key={item.id} value={item.id}>
-								{item.containerId}, {item.stage}, {item.reportNumber}
+								{scanName(item)}, {item.stage}, {item.reportNumber}
 							</option>
 						))}
 					</select>
@@ -478,7 +478,7 @@ function ReportContent() {
 						</table>
 						{missing && (
 							<p className='mt-2 text-sm text-ink-3'>
-								There is no {missing.toLowerCase()} scan of {report.containerId} yet.
+								There is no {missing.toLowerCase()} scan of {report.containerId || "this container"} yet.
 								<Link
 									href='/scan'
 									className='no-print ml-1 text-harbor font-medium hover:underline'>

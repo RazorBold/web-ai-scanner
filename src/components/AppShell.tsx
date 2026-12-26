@@ -8,6 +8,7 @@ import {
   Bell,
   Cctv,
   ChevronDown,
+  ClipboardCheck,
   FileText,
   GitCompare,
   History,
@@ -23,10 +24,12 @@ import {
 import { useScanner, type Notice } from '@/context/ScannerContext';
 import { ContainerMark, RiskChip } from '@/components/ui';
 import { TelkomLogo, ThemeToggle } from '@/components/Theme';
+import { approvalQueue } from '@/lib/pairing';
 import { signOut, useSession, type Session } from '@/lib/auth';
 
 const NAV_ITEMS = [
   { href: '/', label: 'Gate inspection', icon: Activity },
+  { href: '/approvals', label: 'Approvals', icon: ClipboardCheck },
   { href: '/streams', label: 'CCTV', icon: Cctv },
   { href: '/compare', label: 'Entry vs exit', icon: GitCompare },
   { href: '/history', label: 'History', icon: History },
@@ -120,7 +123,13 @@ function Footer() {
 }
 
 function NavLinks({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {
-  const activeIndex = NAV_ITEMS.findIndex((n) => isActive(pathname, n.href));
+  const session = useSession();
+  const { inspections } = useScanner();
+  const { waiting, flagged } = approvalQueue(inspections, session);
+  // What this person has to act on: decide as a supervisor, correct as an operator.
+  const todo = session?.supervisor ? waiting.length : flagged.length;
+  const items = NAV_ITEMS.filter((n) => n.href !== '/approvals' || session?.supervisor || session?.role === 'Operator');
+  const activeIndex = items.findIndex((n) => isActive(pathname, n.href));
   return (
     <div className="relative">
       {/* One highlight that slides to the page you open. Rows are 3rem apart. */}
@@ -131,7 +140,7 @@ function NavLinks({ pathname, onNavigate }: { pathname: string; onNavigate?: () 
           style={{ transform: `translateY(${activeIndex * 3}rem)` }}
         />
       )}
-      {NAV_ITEMS.map((item, i) => {
+      {items.map((item, i) => {
         const Icon = item.icon;
         const active = i === activeIndex;
         return (
@@ -149,6 +158,15 @@ function NavLinks({ pathname, onNavigate }: { pathname: string; onNavigate?: () 
               strokeWidth={active ? 2.25 : 1.75}
             />
             <span className="transition-transform duration-300 ease-gate group-hover:translate-x-1">{item.label}</span>
+            {item.href === '/approvals' && todo > 0 && (
+              <span
+                key={todo}
+                className={`mark-in ml-auto min-w-5 h-5 px-1.5 rounded-full text-xs font-bold flex items-center justify-center ${active ? 'bg-white text-brand' : 'bg-brand text-white'}`}
+              >
+                {todo}
+                <span className="sr-only">{session?.supervisor ? ' waiting for approval' : ' to correct'}</span>
+              </span>
+            )}
           </Link>
         );
       })}

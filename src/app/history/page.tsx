@@ -87,7 +87,7 @@ function HistoryContent() {
           </span>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="text-ink-3 border-b border-line">

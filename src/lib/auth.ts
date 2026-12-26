@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from 'react';
 
 export interface Session {
+  id: string;
   username: string;
   name: string;
   role: string;
@@ -11,6 +12,7 @@ export interface Session {
 }
 
 interface MeResponse {
+  id: string;
   login_key: string;
   display_name: string;
   grants: { role_code: string }[];
@@ -32,7 +34,7 @@ async function load() {
     if (!res.ok) return update(null);
     const me = (await res.json()) as MeResponse;
     const role = ROLES.find(([code]) => me.grants.some((g) => g.role_code === code));
-    update({ username: me.login_key, name: me.display_name, role: role?.[1] ?? '', supervisor: me.grants.some((g) => g.role_code === 'SUPERVISOR') });
+    update({ id: me.id, username: me.login_key, name: me.display_name, role: role?.[1] ?? '', supervisor: me.grants.some((g) => g.role_code === 'SUPERVISOR') });
   } catch {
     update(null);
   }

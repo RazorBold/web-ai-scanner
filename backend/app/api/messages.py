@@ -22,6 +22,8 @@ CONTACTS = """SELECT DISTINCT ON (u.id) u.id, u.display_name, theirs.role_code, 
     JOIN access_grants theirs ON theirs.site_id = mine.site_id AND theirs.user_id <> mine.user_id
     JOIN sites t ON t.id = mine.site_id AND t.enabled
     JOIN users u ON u.id = theirs.user_id AND u.status = 'ACTIVE'
+    -- Akun tanpa password (pemindai CCTV) tidak bisa membaca pesan
+    JOIN local_credentials k ON k.user_id = u.id
     WHERE mine.user_id = %(me)s
       AND mine.role_code IN ('SUPERVISOR', 'OPERATOR')
       AND theirs.role_code IN ('SUPERVISOR', 'OPERATOR')

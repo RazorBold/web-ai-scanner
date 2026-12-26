@@ -42,11 +42,13 @@ async def upload(request: Request, file: UploadFile = File(...),
     data = await file.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise HTTPException(status_code=413, detail="Ukuran gambar maksimal 15 MB")
-    media_type, width, height = await run_in_threadpool(read_image, data)
+    return await store_photo(request.app.state.db_pool, site_id, data)
 
+
+async def store_photo(pool, site_id: uuid.UUID, data: bytes) -> dict:
+    media_type, width, height = await run_in_threadpool(read_image, data)
     asset_id = uuid.uuid4()
     key = f"{site_id}/{asset_id}"
-    pool = request.app.state.db_pool
     async with pool.connection() as conn:
         await conn.execute(
             """INSERT INTO file_assets (id, site_id, object_key, reservation_token)

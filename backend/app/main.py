@@ -14,6 +14,7 @@ from app.api.inspections import router as inspections_router
 from app.api.messages import router as messages_router
 from app.api.rates import router as rates_router
 from app.api.reviews import router as reviews_router
+from app.core.config import settings
 from app.core.database import check_database, create_pool
 from app.core.limits import LimitBody
 from app.core.uploads import MAX_BYTES
@@ -53,8 +54,8 @@ app.include_router(messages_router)
 app.include_router(alerts_router)
 app.include_router(cameras_router)
 
-OCR_API_URL = "http://kontainer-ocr-api:4444"
-DAMAGE_API_URL = "http://damage-ocr:4445"
+OCR_API_URL = settings.ocr_api_url
+DAMAGE_API_URL = settings.damage_api_url
 
 
 @app.get("/")

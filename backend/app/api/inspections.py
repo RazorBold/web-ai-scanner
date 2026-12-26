@@ -11,6 +11,9 @@ from app.api.files import scan_site
 
 router = APIRouter(prefix="/api/inspections", tags=["inspections"])
 
+# Akun milik pemindai otomatis. Tidak punya password, jadi tidak bisa dipakai login.
+CCTV_LOGIN = "cctv"
+
 # Setiap sumber foto punya gate sendiri di database
 GATE_BY_SOURCE = {
     "Mobile Camera": "Yard inspection bay",
@@ -65,7 +68,8 @@ def check_digit(number: str) -> int:
 
 # Bentuk data satu scan lengkap
 class InspectionIn(BaseModel):
-    container_number: str = Field(pattern=r"^[A-Z]{4}[0-9]{7}$")
+    # Kosong hanya dari pemindai otomatis, kalau nomornya tidak terbaca
+    container_number: str | None = Field(pattern=r"^[A-Z]{4}[0-9]{7}$")
     iso_code: str | None = Field(default=None, pattern=r"^[A-Z0-9]{4}$")
     trailer_plate: str | None = Field(default=None, max_length=24)
     stage: Literal["At Entry", "At Exit", "In Yard"]
@@ -76,8 +80,8 @@ class InspectionIn(BaseModel):
 
     @field_validator("container_number")
     @classmethod
-    def number_must_match_check_digit(cls, value: str) -> str:
-        if check_digit(value) != int(value[10]):
+    def number_must_match_check_digit(cls, value: str | None) -> str | None:
+        if value and check_digit(value) != int(value[10]):
             raise ValueError("Check digit nomor kontainer tidak cocok")
         return value
 
@@ -90,6 +94,12 @@ def fit(start: float, size: float) -> tuple[float, float]:
 
 @router.post("", status_code=201)
 async def create(body: InspectionIn, request: Request, user: dict = Depends(get_current_user)):
+    if body.container_number is None:
+        raise HTTPException(status_code=422, detail="Nomor kontainer wajib diisi")
+    return await save_inspection(request.app.state.db_pool, user, body)
+
+
+async def save_inspection(pool, user: dict, body: InspectionIn) -> dict:
     if len({c.side for c in body.captures}) != len(body.captures):
         raise HTTPException(status_code=400, detail="Sisi foto tidak boleh dobel")
     if body.taken_at and body.source != "Gate CCTV":
@@ -98,7 +108,7 @@ async def create(body: InspectionIn, request: Request, user: dict = Depends(get_
     inspection_id, lineage_id = uuid.uuid4(), uuid.uuid4()
     marker = 0
     try:
-        async with request.app.state.db_pool.connection() as conn:
+        async with pool.connection() as conn:
             # 1. Cari gate dan tarif, lalu cek hak pengguna
             cursor = await conn.execute(
                 """SELECT g.id AS gate_id, r.id AS rate_id,
@@ -170,6 +180,7 @@ async def list_inspections(request: Request, user: dict = Depends(get_current_us
             SELECT i.id, i.container_number, i.iso_code, i.trailer_plate, i.stage, i.source,
                 i.status, i.seal_status, i.hazmat_status, i.surveyed_at, i.rate_version_id,
                 g.name AS gate_name, u.display_name AS captured_by, u.id AS captured_by_id,
+                u.login_key = %s AS automatic,
                 s.display_name AS reviewed_by, i.submitted_at AS reviewed_at,
                 COALESCE((
                     SELECT json_agg(json_build_object(
@@ -206,6 +217,6 @@ async def list_inspections(request: Request, user: dict = Depends(get_current_us
             ORDER BY i.created_at DESC, i.id DESC
             LIMIT 200
             """,
-            (sites,),
+            (CCTV_LOGIN, sites),
         )
         return await cursor.fetchall()

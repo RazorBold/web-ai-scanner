@@ -37,7 +37,7 @@ import {
 import { fetchRates, type RateVersion, type Rates } from "@/lib/rates";
 import { buildAlerts, fetchReadAlerts, saveReadAlerts } from "@/lib/alerts";
 import { CameraProblem, CameraStatus, NoCctvAccess, cameraProblems, fetchCameras } from "@/lib/cameras";
-import { withComparison } from "@/lib/pairing";
+import { scanName, withComparison } from "@/lib/pairing";
 
 /* ================================================================== */
 /* 1. Interface                                                        */
@@ -241,7 +241,7 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 					const count = allDefects(scan).length;
 					notify({
 						id: scan.id,
-						title: `New scan ${scan.containerId}`,
+						title: `New scan ${scanName(scan)}`,
 						detail: `${scan.stage}, ${count} ${count === 1 ? "finding" : "findings"}, by ${scan.capturedBy}`,
 						...open,
 					});
@@ -252,7 +252,7 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 				) {
 					notify({
 						id: scan.id,
-						title: `${scan.containerId} was ${scan.status.toLowerCase()}`,
+						title: `${scanName(scan)} was ${scan.status.toLowerCase()}`,
 						detail: `By ${scan.reviewedBy}`,
 						...open,
 					});
@@ -530,6 +530,10 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 	const updateInspectionStatus = (id: string, status: ReviewStatus) => {
 		const scan = openScan(id);
 		if (!scan || scan.status === status) return;
+		if (status === "Approved" && !scan.containerId) {
+			window.alert("Fill in the container number first. The camera could not read it.");
+			return;
+		}
 		// Saran yang belum diputuskan ikut disimpan, supaya isi bukti tidak berubah lagi nanti
 		const undecided =
 			status === "Approved"

@@ -25,7 +25,7 @@ export function ContainerMark({
 
   if (!v.isValidFormat) {
     return (
-      <span className={`font-display font-bold tracking-wide text-ink ${sizes.text}`}>{id}</span>
+      <span className={`font-display font-bold tracking-wide text-ink ${sizes.text}`}>{id || 'Number not read'}</span>
     );
   }
 

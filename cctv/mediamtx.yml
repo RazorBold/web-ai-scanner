@@ -61,3 +61,13 @@ paths:
     source: publisher
   top:
     source: publisher
+
+  # Jalur masuk. Yang di atas dipakai jalur keluar.
+  entry_rear:
+    source: publisher
+  entry_left:
+    source: publisher
+  entry_right:
+    source: publisher
+  entry_top:
+    source: publisher
