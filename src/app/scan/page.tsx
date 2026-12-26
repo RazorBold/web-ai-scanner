@@ -6,7 +6,6 @@ import {
 	Loader2,
 	ScanLine,
 	Upload,
-	AlertTriangle,
 	CheckCircle2,
 	AlertCircle,
 } from "lucide-react";
@@ -31,9 +30,10 @@ import { getShots, setShots, subscribeShots, type Shots } from "@/lib/cameras";
 import { mapIsoCodeMeta, validateIso6346 } from "@/lib/iso6346";
 import { BAR_STATUS, toLockingBars, type DetectedBar } from "@/lib/locking-bars";
 import { estimateAreaCm2, severityFromArea } from "@/lib/measure";
+import { typeWord } from "@/lib/damage-review";
 import { EMPTY_INSPECTION } from "@/lib/inspections";
 import { findPreviousScan, lastGateScan } from "@/lib/pairing";
-import { ContainerMark, PageHeader, btn, field, fieldInline, panel } from "@/components/ui";
+import { ContainerMark, Notice, PageHeader, btn, field, fieldInline, panel } from "@/components/ui";
 
 /* ================================================================== */
 /* 1. Konfigurasi                                                      */
@@ -53,6 +53,7 @@ const SIDE_ANALYSIS: Record<ContainerSide, { ocr: boolean; damage: boolean }> =
 	};
 
 const SIDES: ContainerSide[] = ["LEFT", "RIGHT", "TOP", "REAR"];
+const SIDE_LABEL: Record<ContainerSide, string> = { LEFT: "Left side", RIGHT: "Right side", TOP: "Roof", REAR: "Rear end" };
 
 const CAMERA_ID_BY_SOURCE: Record<CaptureSource, string> = {
 	"Mobile Camera": "Handheld",
@@ -176,7 +177,7 @@ async function postImage<T>(
 	} catch (error) {
 		if (error instanceof DOMException && error.name === "AbortError") {
 			throw new Error(
-				`${serviceName} tidak merespons dalam ${REQUEST_TIMEOUT_MS / 1000} detik`,
+				`${serviceName} did not answer within ${REQUEST_TIMEOUT_MS / 1000} seconds`,
 			);
 		}
 		throw error;
@@ -197,7 +198,7 @@ async function runService<T>(
 		return {
 			status: "failed",
 			error:
-				error instanceof Error ? error.message : "Kesalahan tidak diketahui",
+				error instanceof Error ? error.message : "Something went wrong",
 		};
 	}
 }
@@ -264,7 +265,7 @@ function convertDetectionsToDefects(
 			id: `${inspectionId}-ai-${markerNumber}`,
 			markerNumber,
 			type,
-			label: type.replaceAll("_", " "),
+			label: typeWord(type),
 			severity: severityFromArea(type, areaCm2, limits) ?? "MINOR",
 			side,
 			panelSection: clamp(
@@ -320,19 +321,10 @@ const formatDateTime = (date: Date) =>
 /* 5. Komponen kecil                                                   */
 /* ================================================================== */
 
-function ErrorNotice({ message }: { message: string }) {
-	return (
-		<div
-			role='alert'
-			className='rounded-lg border border-signal/40 bg-signal/5 p-3 text-sm text-signal-700 flex items-center gap-2'>
-			<AlertTriangle className='w-4 h-4 shrink-0' />
-			{message}
-		</div>
-	);
-}
-
 function OcrResultCard({ result }: { result: ScanResult }) {
-	const { ok, status, confidence, waktu_proses_ms } = result;
+	const { status, confidence, waktu_proses_ms } = result;
+	// `ok` hanya berarti fotonya selesai diproses, bukan nomornya terbaca benar
+	const good = result.ok && Boolean(result.container_id) && result.id_valid;
 	const plateMissing =
 		result.plate_state === "absent" ? "Not visible" : "Not readable";
 	const rows = [
@@ -359,17 +351,17 @@ function OcrResultCard({ result }: { result: ScanResult }) {
 	return (
 		<div
 			className={`rounded-lg border p-3 text-sm ${
-				ok
+				good
 					? "border-ok/40 bg-ok/5 text-ok"
 					: "border-signal/40 bg-signal/5 text-signal-700"
 			}`}>
 			<div className='flex items-center gap-2 mb-1'>
-				{ok ? (
+				{good ? (
 					<CheckCircle2 className='w-4 h-4' />
 				) : (
 					<AlertCircle className='w-4 h-4' />
 				)}
-				<b>OCR result:</b> {status}
+				<span><b>OCR result:</b> {status}</span>
 			</div>
 			<dl className='my-2 space-y-1 text-ink'>
 				{rows.map((row) => (
@@ -391,11 +383,11 @@ function OcrResultCard({ result }: { result: ScanResult }) {
 				<p className='text-xs text-ink-2 mb-1'>Note: {result.catatan}</p>
 			)}
 			<div className='text-xs opacity-80'>
-				ID {confidence.id.toFixed(2)} · Type {confidence.tipe.toFixed(2)} ·
-				Plate {confidence.plat.toFixed(2)} · {waktu_proses_ms} ms
+				Confidence: number {Math.round(confidence.id * 100)}%, type {Math.round(confidence.tipe * 100)}%, plate{" "}
+				{Math.round(confidence.plat * 100)}%. Took {(waktu_proses_ms / 1000).toFixed(1)} s.
 			</div>
 			<div className='text-xs opacity-80 mt-1'>
-				Cek & koreksi field di kanan sebelum menyimpan.
+				Check the fields and correct them before saving.
 			</div>
 		</div>
 	);
@@ -415,8 +407,7 @@ function DamageResultCard({
 				<b>Damage detection result</b>
 			</div>
 			<div className='text-xs'>
-				Model {result.model} · Detected {result.total_detections} · Mapped{" "}
-				{mappedCount}
+				Model {result.model}. {result.total_detections} detected, {mappedCount} certain enough to keep.
 			</div>
 		</div>
 	);
@@ -534,6 +525,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 	// Status dan hasil analisis
 	const [scanning, setScanning] = useState(false);
 	const [saving, setSaving] = useState(false);
+	const [saveError, setSaveError] = useState("");
 	const [ocr, setOcr] = useState<ScanResult | null>(null);
 	const [damage, setDamage] = useState<DamageResult | null>(null);
 	const [bars, setBars] = useState<LockingBar[] | null>(null);
@@ -603,7 +595,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 		if (!file) return;
 
 		if (!file.type.startsWith("image/")) {
-			setOcrError("File harus berupa gambar.");
+			setOcrError("Choose a picture file: JPG, PNG or WEBP.");
 			return;
 		}
 
@@ -622,7 +614,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 
 		probe.onerror = () => {
 			URL.revokeObjectURL(url);
-			setOcrError("Gambar tidak dapat dibaca.");
+			setOcrError("This picture could not be read. Try another file.");
 		};
 
 		probe.src = url;
@@ -640,7 +632,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 		}
 
 		if (!photo) {
-			setOcrError("Pilih foto kontainer terlebih dahulu.");
+			setOcrError("Choose a photo first.");
 			return;
 		}
 
@@ -655,12 +647,12 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 		if (!SIDE_ANALYSIS[side].ocr) {
 			if (!containerId.trim()) {
 				setOcrError(
-					"Scan sisi REAR dulu agar nomor kontainer terisi otomatis, atau isi manual di sini.",
+					"Fill in the container number first. Analysing the rear end fills it in by itself.",
 				);
 				return;
 			}
 			if (!isoCode.trim()) {
-				setOcrError("Isi kode ISO terlebih dahulu (contoh: 22G1).");
+				setOcrError("Fill in the ISO code first, for example 22G1.");
 				return;
 			}
 		}
@@ -713,7 +705,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 						setTrailerPlate(ocrResult.trailer_plate);
 				}
 			} else if (ocrOutcome.status === "failed") {
-				setOcrError(`OCR gagal: ${ocrOutcome.error}`);
+				setOcrError(`The container number could not be read. ${ocrOutcome.error}`);
 			}
 
 			if (damageOutcome.status === "done") {
@@ -731,10 +723,10 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 						rateCard.areaLimits,
 					);
 				} else {
-					setDamageError("Deteksi kerusakan tidak berhasil memproses foto.");
+					setDamageError("The damage model could not process this photo.");
 				}
 			} else if (damageOutcome.status === "failed") {
-				setDamageError(`Deteksi kerusakan gagal: ${damageOutcome.error}`);
+				setDamageError(`Damage could not be checked. ${damageOutcome.error}`);
 			}
 
 			const attempted = [ocrOutcome, damageOutcome].filter(
@@ -763,7 +755,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 					const reader = new FileReader();
 					reader.onload = () => resolve(String(reader.result));
 					reader.onerror = () =>
-						reject(reader.error ?? new Error("Gagal menyimpan foto"));
+						reject(reader.error ?? new Error("The photo could not be read"));
 					reader.readAsDataURL(photo.file);
 				});
 				capture = { ...capture, imageUrl: dataUrl };
@@ -776,7 +768,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 			setOcrError(
 				error instanceof Error
 					? error.message
-					: "Terjadi kesalahan saat memproses foto.",
+					: "Something went wrong while analysing the photo.",
 			);
 		} finally {
 			setScanning(false);
@@ -854,8 +846,8 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 		if (!finalIsoCheck.isCheckDigitValid) {
 			setOcrError(
 				finalIsoCheck.isValidFormat
-					? `Nomor kontainer belum benar: angka terakhir seharusnya ${finalIsoCheck.expectedCheckDigit}. Cocokkan dengan foto, lalu betulkan sebelum menyimpan.`
-					: "Nomor kontainer harus 4 huruf dan 7 angka.",
+					? `The last digit of the container number should be ${finalIsoCheck.expectedCheckDigit}. Compare it with the photo and correct it before saving.`
+					: "The container number needs 4 letters and 7 digits.",
 			);
 			return;
 		}
@@ -907,13 +899,14 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 
 		setActiveSide(side);
 		setSaving(true);
+		setSaveError("");
 		try {
 			// Tunggu sampai benar-benar tersimpan, baru pindah halaman
 			await addInspection(inspection);
 			setShots(null);
 			router.push("/");
 		} catch (error) {
-			window.alert(error instanceof Error ? error.message : "Scan gagal disimpan");
+			setSaveError(`Not saved. ${error instanceof Error ? error.message : "Something went wrong."}`);
 		} finally {
 			setSaving(false);
 		}
@@ -922,10 +915,10 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 	/* ---------------- Render ---------------- */
 
 	return (
-		<div className='max-w-6xl mx-auto space-y-5'>
+		<div className='space-y-5'>
 			<PageHeader
 				title='Upload photos'
-				description='Scan all 4 sides of the container. Start with REAR for OCR auto-fill, then continue with LEFT, RIGHT, and TOP.'
+				description='Test the AI on photos, one side at a time. Start with the rear end: it fills in the container number, ISO code and plate.'
 			/>
 
 			{shots && (
@@ -935,7 +928,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 						Check the result, then save it.
 						{missingSides.length > 0 && (
 							<span className='block text-signal-700'>
-								No picture from: {missingSides.join(", ")}. Upload those by hand.
+								No picture from: {missingSides.map((s) => SIDE_LABEL[s].toLowerCase()).join(", ")}. Upload those by hand.
 							</span>
 						)}
 					</p>
@@ -969,7 +962,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 								) : (
 									<div className='w-4 h-4 rounded-full border-2 border-current shrink-0' />
 								)}
-								<span className='font-medium'>{s}</span>
+								<span className='font-medium'>{SIDE_LABEL[s]}</span>
 								{SIDE_ANALYSIS[s].ocr && (
 									<span className='text-xs opacity-70 ml-auto'>OCR</span>
 								)}
@@ -985,37 +978,28 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 				{/* Kolom kiri: foto */}
 				<div className={`lg:col-span-7 ${panel} p-4 space-y-4`}>
 					<div>
-						{!SIDE_ANALYSIS[side].ocr && containerId && (
-							<p className='mt-1 text-xs text-ok'>
-								✓ Menggunakan nomor kontainer dari scan REAR:{" "}
-								<b>{containerId}</b>
-							</p>
-						)}
-					</div>
-
-					<div>
 						<div className='text-sm font-semibold text-ink mb-2'>
 							Photo preview
 						</div>
 						{photo ? (
 							<ImageFrame
 								src={toImageUrl(ocr?.annotated_image) ?? photo.url}
-								alt={`Photo of container ${side}`}
+								alt={`Photo of the ${SIDE_LABEL[side].toLowerCase()}`}
 								width={photo.width}
 								height={photo.height}
 								rounded='rounded-lg'
 							/>
 						) : (
-							<div className='aspect-[4/3] bg-yard rounded-lg border-2 border-dashed border-line-strong flex flex-col items-center justify-center gap-3 text-center p-6'>
+							<div className='aspect-video bg-yard rounded-lg border-2 border-dashed border-line-strong flex flex-col items-center justify-center gap-3 text-center p-6'>
 								<div className='w-16 h-16 rounded-full bg-line flex items-center justify-center'>
 									<Upload className='w-8 h-8 text-ink-3' />
 								</div>
 								<div>
 									<div className='text-ink-2 font-medium mb-1'>
-										Belum ada foto untuk sisi {side}
+										No photo of the {SIDE_LABEL[side].toLowerCase()} yet
 									</div>
 									<div className='text-sm text-ink-3'>
-										Upload foto di bawah
+										Choose one below
 									</div>
 								</div>
 							</div>
@@ -1044,7 +1028,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 
 					{photo && (
 						<div className='text-xs text-ink-3'>
-							Selected: {photo.file.name} · {photo.width} × {photo.height} px
+							{photo.file.name}, {photo.width} × {photo.height} px
 						</div>
 					)}
 
@@ -1060,10 +1044,10 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 						/>
 					)}
 					{ocr && !ocr.locking_bar && (
-						<ErrorNotice message='Door locking bars could not be checked. Look at them yourself.' />
+						<Notice>Door locking bars could not be checked. Look at them yourself.</Notice>
 					)}
-					{ocrError && <ErrorNotice message={ocrError} />}
-					{damageError && <ErrorNotice message={damageError} />}
+					{ocrError && <Notice tone='error'>{ocrError}</Notice>}
+					{damageError && <Notice tone='error'>{damageError}</Notice>}
 				</div>
 
 				{/* Kolom kanan: detail inspeksi */}
@@ -1083,26 +1067,13 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 							placeholder='e.g. TLLU 308628 3'
 						/>
 
-						{!SIDE_ANALYSIS[side].ocr && !containerId && (
-							<p className='mt-1.5 text-sm text-signal-700'>
-								⚠ Scan sisi <b>REAR</b> dulu agar nomor kontainer terisi
-								otomatis via OCR, atau isi manual di sini.
-							</p>
-						)}
-
-						{SIDE_ANALYSIS[side].ocr && (
-							<p className='mt-1.5 text-sm text-ink-3'>
-								Sisi Rear: klik <b>Analyse photo</b> dulu → OCR akan auto-fill
-								nomor kontainer, kode ISO, dan plat trailer. Koreksi manual di
-								sini jika ada yang salah.
-							</p>
-						)}
-
-						{!SIDE_ANALYSIS[side].ocr && containerId && (
-							<p className='mt-1.5 text-sm text-ok'>
-								✓ Nomor kontainer dari scan REAR. Bisa dikoreksi jika perlu.
-							</p>
-						)}
+						<p className={`mt-1.5 text-sm ${!SIDE_ANALYSIS[side].ocr && !containerId ? "text-signal-700" : "text-ink-3"}`}>
+							{SIDE_ANALYSIS[side].ocr
+								? "Analyse the rear photo to fill this in, then correct it here if needed."
+								: containerId
+									? "From the rear end scan. Correct it here if needed."
+									: "Analyse the rear end first, or type the number here."}
+						</p>
 
 						<div className='mt-2 flex items-center justify-between gap-3 min-h-7'>
 							{isoCheck.isValidFormat ? (
@@ -1211,7 +1182,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 								type='submit'
 								className={`${btn.primary} w-full h-11 text-[15px]`}>
 								<CheckCircle2 className='w-4 h-4' />
-								Save {side} side
+								Save {SIDE_LABEL[side].toLowerCase()}
 							</button>
 							<button
 								type='button'
@@ -1219,7 +1190,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 									resetPhotoAndAnalysis();
 									void openShot(side);
 								}}
-								className='w-full h-10 text-sm rounded-md border border-line-strong text-ink-2 hover:bg-yard'>
+								className={`${btn.secondary} w-full`}>
 								Re-analyse photo
 							</button>
 						</div>
@@ -1248,20 +1219,22 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 							type='button'
 							onClick={handleFinishInspection}
 							disabled={saving}
-							className='w-full h-11 text-[15px] rounded-md btn-primary font-semibold disabled:opacity-70 flex items-center justify-center gap-2'>
+							className={`${btn.primary} w-full h-11 text-[15px]`}>
 							{saving ? (
 								<Loader2 className='w-4 h-4 animate-spin' />
 							) : (
 								<CheckCircle2 className='w-4 h-4' />
 							)}
-							{saving ? "Saving…" : "Finish inspection & submit"}
+							{saving ? "Saving…" : "Finish inspection"}
 						</button>
 					)}
 
+					{saveError && <Notice tone='error'>{saveError}</Notice>}
+
 					<p className='text-sm text-ink-3'>
 						{allSidesCompleted
-							? "✓ Semua sisi selesai di-scan. Klik 'Finish inspection' untuk menyimpan."
-							: "OCR reads container information while the damage model detects visible damage. Review and correct AI findings before saving each side."}
+							? "All four sides are done. Finish the inspection to save it."
+							: "The AI reads the number and marks visible damage. Check its result before saving each side."}
 					</p>
 				</div>
 			</form>

@@ -1,4 +1,4 @@
-import type { DefectItem, DefectType, InspectionRecord, RiskLevel, SeverityLevel } from '@/types/cdd';
+import type { DefectItem, DefectType, InspectionRecord, RiskLevel } from '@/types/cdd';
 import { SIDES, allDefects } from '@/lib/damage-review';
 import { validateIso6346 } from '@/lib/iso6346';
 

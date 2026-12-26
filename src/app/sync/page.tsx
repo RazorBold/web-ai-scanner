@@ -7,7 +7,7 @@ import { SaveError } from '@/lib/inspections';
 import { formatCurrency, priceDefect } from '@/lib/iso6346';
 import { severityFromArea } from '@/lib/measure';
 import { saveRates } from '@/lib/rates';
-import { PageHeader, btn, panel } from '@/components/ui';
+import { Empty, Loading, PageHeader, btn, panel } from '@/components/ui';
 
 const DEFECT_TYPES: { type: DefectType; label: string }[] = [
   { type: 'DENT', label: 'Dent' },
@@ -239,7 +239,7 @@ export default function RepairRatesPage() {
     return (
       <div className="space-y-6">
         <PageHeader title="Repair rates" description="The prices used for repair estimates." />
-        <p className="text-sm text-ink-3">{rates ? 'This site has no rates yet. Ask an admin to add them.' : 'Loading the rates…'}</p>
+        {rates ? <Empty title="No rates yet">Ask an admin to add them.</Empty> : <Loading label="Loading the rates" />}
       </div>
     );
   }
@@ -270,7 +270,7 @@ export default function RepairRatesPage() {
     <div className="space-y-6">
       <PageHeader title="Repair rates" description="The prices used for repair estimates. Saved changes apply to new scans; earlier scans keep the prices they were saved with." />
 
-      <div className={`${panel} sticky top-20 z-10 flex flex-wrap items-center justify-between gap-3 px-4 py-3 lg:top-26`}>
+      <div className={`${panel} sticky top-[4.5rem] z-10 flex flex-wrap items-center justify-between gap-3 px-4 py-3`}>
         <div className="text-sm">
           <p className="font-semibold">
             Version {active.revision}{active.card.official ? ', depot tariff' : ', example prices'}

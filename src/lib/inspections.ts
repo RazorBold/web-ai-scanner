@@ -1,3 +1,4 @@
+import { defectLabel } from "@/lib/damage-review";
 import type { CameraCapture, ContainerSide, DefectItem, InspectionRecord, LockingBarStatus, ReviewStatus } from "@/types/cdd";
 import { mapIsoCodeMeta } from "@/lib/iso6346";
 import { estimateLengthCm } from "@/lib/measure";
@@ -75,7 +76,7 @@ export const EMPTY_INSPECTION: InspectionRecord = {
 };
 
 const formatDate = (value: string | null) =>
-  value ? new Date(value).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" }) : "";
+  value ? new Date(value).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "";
 
 function toDefect(d: DefectRow, side: ContainerSide): DefectItem {
   const cx = d.x + d.w / 2;
@@ -83,7 +84,7 @@ function toDefect(d: DefectRow, side: ContainerSide): DefectItem {
     id: d.id,
     markerNumber: d.marker_number,
     type: d.type,
-    label: `${d.type.replace("_", " ")} - ${d.severity}`,
+    label: defectLabel(d.type, d.severity),
     severity: d.severity,
     side,
     panelSection: Math.min(6, Math.max(1, Math.ceil(cx / (100 / 6)))),

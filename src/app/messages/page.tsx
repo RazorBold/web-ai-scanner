@@ -11,7 +11,8 @@ import {
 } from '@/lib/messages';
 import { SaveError } from '@/lib/inspections';
 import { Avatar, ChatBubble, Deleted, ImageViewer, Quote, Ticks, fileSize } from '@/components/ChatBubble';
-import { field, panel } from '@/components/ui';
+import { ask } from '@/components/Dialog';
+import { Empty, Loading, field, panel } from '@/components/ui';
 
 const ROLE = { SUPERVISOR: 'Supervisor', OPERATOR: 'Operator' };
 const MAX_FILES = 10;
@@ -159,7 +160,12 @@ function Chat({ contact, scanId, onBack, onScanUsed, onChanged }: {
   };
 
   const remove = async (message: Message) => {
-    if (!window.confirm('Delete this message for both of you? This cannot be undone.')) return;
+    const yes = await ask({
+      title: 'Delete this message?',
+      body: 'It disappears for both of you. This cannot be undone.',
+      confirm: 'Delete message',
+    });
+    if (!yes) return;
     setError('');
     try {
       await deleteMessage(message.id);
@@ -405,10 +411,7 @@ function MessagesContent() {
     <div className="space-y-4">
       <h1 className="font-display text-2xl font-semibold">Messages</h1>
       {contacts?.length === 0 ? (
-        <div className={`${panel} px-6 py-14 text-center`}>
-          <p className="font-display text-xl font-semibold">Nobody to message yet</p>
-          <p className="mt-1 text-sm text-ink-2">People show up here once your site has both an operator and a supervisor account.</p>
-        </div>
+        <Empty title="Nobody to message yet">People show up here once your site has both an operator and a supervisor account.</Empty>
       ) : (
         <div className={`${panel} grid h-[calc(100dvh-12.5rem)] min-h-96 grid-cols-1 overflow-hidden md:grid-cols-[20rem_1fr]`}>
           <div className={`${selected ? 'hidden md:flex' : 'flex'} min-h-0 flex-col border-r border-line`}>
@@ -476,7 +479,7 @@ function MessagesContent() {
 
 export default function MessagesPage() {
   return (
-    <Suspense fallback={<p className="p-6 text-ink-3">Loading messages…</p>}>
+    <Suspense fallback={<Loading label="Loading messages" />}>
       <MessagesContent />
     </Suspense>
   );

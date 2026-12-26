@@ -4,16 +4,19 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
-  Activity,
   Bell,
   Cctv,
   ChevronDown,
+  ChevronsRight,
+  Database,
   ClipboardCheck,
   FileText,
   GitCompare,
   History,
   LogOut,
   Menu,
+  RefreshCw,
+  ScanSearch,
   MessageSquare,
   Tag,
   Upload,
@@ -23,12 +26,15 @@ import {
 } from 'lucide-react';
 import { useScanner, type Notice } from '@/context/ScannerContext';
 import { ContainerMark, RiskChip } from '@/components/ui';
+import { DialogHost } from '@/components/Dialog';
 import { TelkomLogo, ThemeToggle } from '@/components/Theme';
+import type { CameraStatus } from '@/lib/cameras';
+import { NAV_KEY } from '@/lib/theme';
 import { approvalQueue } from '@/lib/pairing';
 import { signOut, useSession, type Session } from '@/lib/auth';
 
 const NAV_ITEMS = [
-  { href: '/', label: 'Gate inspection', icon: Activity },
+  { href: '/', label: 'Gate inspection', icon: ScanSearch },
   { href: '/approvals', label: 'Approvals', icon: ClipboardCheck },
   { href: '/streams', label: 'CCTV', icon: Cctv },
   { href: '/compare', label: 'Entry vs exit', icon: GitCompare },
@@ -37,13 +43,14 @@ const NAV_ITEMS = [
   { href: '/scan', label: 'Upload photos', icon: Upload },
   { href: '/sync', label: 'Repair rates', icon: Tag },
   { href: '/messages', label: 'Messages', icon: MessageSquare },
+  { href: '/connections', label: 'Sync & rates', icon: RefreshCw },
 ];
 
 function isActive(pathname: string, href: string) {
   return href === '/' ? pathname === '/' : pathname.startsWith(href);
 }
 
-/** What the shell really knows about the data source; the gate cameras are not connected yet. */
+/** What the shell really knows about the data source. */
 const DATA_STATUS = {
   loading: { label: 'Loading scans', dot: 'bg-signal text-signal' },
   ready: { label: 'Database connected', dot: 'bg-ok text-ok' },
@@ -51,6 +58,36 @@ const DATA_STATUS = {
   error: { label: 'Reconnecting', dot: 'bg-stop text-stop' },
   ended: { label: 'Signed out', dot: 'bg-stop text-stop' },
 };
+
+function cameraState(cameras: CameraStatus) {
+  if (!cameras.connected) return { label: 'CCTV offline', dot: 'bg-stop text-stop' };
+  const live = cameras.cameras.filter((c) => c.online).length;
+  const total = cameras.cameras.length;
+  if (live === 0) return { label: 'No camera live', dot: cameras.cameras.some((c) => c.state === 'down') ? 'bg-stop text-stop' : 'bg-ink-3 text-ink-3' };
+  return { label: `${live} of ${total} cameras live`, dot: live === total ? 'bg-ok text-ok' : 'bg-signal text-signal' };
+}
+
+/** A state in the header. Below 1280 px only the icon and its dot remain; the words are still read out. */
+function StatusPill({ label, dot, icon: Icon }: { label: string; dot: string; icon: typeof Cctv }) {
+  return (
+    <span title={label} className="inline-flex h-9 items-center gap-2 rounded-md px-2 text-sm text-ink-2">
+      <Icon className="h-5 w-5 xl:hidden" strokeWidth={1.75} aria-hidden="true" />
+      <span className={`h-2 w-2 rounded-full ${dot}`} />
+      <span className="sr-only xl:not-sr-only">{label}</span>
+    </span>
+  );
+}
+
+function toggleNav() {
+  const root = document.documentElement;
+  const next = root.dataset.nav === 'wide' ? 'slim' : 'wide';
+  root.dataset.nav = next;
+  try {
+    localStorage.setItem(NAV_KEY, next);
+  } catch {
+    // Storage blocked: the choice lasts until the page is reloaded.
+  }
+}
 
 function UserMenu({ session, onSignOut }: { session: Session; onSignOut: () => void }) {
   const [open, setOpen] = useState(false);
@@ -65,10 +102,10 @@ function UserMenu({ session, onSignOut }: { session: Session; onSignOut: () => v
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-label={`Account, ${session.name}`}
-        className="flex items-center gap-3 rounded-md p-1 text-left btn-press transition"
+        className="flex items-center gap-2.5 rounded-md p-1 text-left btn-press transition"
       >
-        <span className="w-10 h-10 rounded-full border-2 border-harbor bg-paper flex items-center justify-center">
-          <User className="w-5 h-5" />
+        <span className="w-8 h-8 rounded-full bg-brand text-white flex items-center justify-center">
+          <User className="w-4 h-4" />
         </span>
         <span className="hidden md:block leading-tight">
           <span className="block text-sm font-semibold max-w-40 truncate">{session.name}</span>
@@ -115,62 +152,50 @@ function Toast({ notice, onOpen, onClose }: { notice: Notice; onOpen: () => void
 function Footer() {
   return (
     <footer className="no-print border-t border-line">
-      <div className="max-w-[1680px] mx-auto px-4 md:px-6 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div className="max-w-[1920px] mx-auto px-4 md:px-6 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <span className="text-xs text-ink-3">© 2026 Telkom Indonesia</span>
       </div>
     </footer>
   );
 }
 
-function NavLinks({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {
+function NavLinks({ pathname, onNavigate, slim = false }: { pathname: string; onNavigate?: () => void; /** The sidebar, which can shrink to icons. */ slim?: boolean }) {
   const session = useSession();
   const { inspections } = useScanner();
   const { waiting, flagged } = approvalQueue(inspections, session);
   // What this person has to act on: decide as a supervisor, correct as an operator.
   const todo = session?.supervisor ? waiting.length : flagged.length;
   const items = NAV_ITEMS.filter((n) => n.href !== '/approvals' || session?.supervisor || session?.role === 'Operator');
-  const activeIndex = items.findIndex((n) => isActive(pathname, n.href));
   return (
-    <div className="relative">
-      {/* One highlight that slides to the page you open. Rows are 3rem apart. */}
-      {activeIndex >= 0 && (
-        <span
-          aria-hidden="true"
-          className="btn-primary !absolute inset-x-0 top-0 h-11 rounded-md !transition-transform duration-500 ease-gate"
-          style={{ transform: `translateY(${activeIndex * 3}rem)` }}
-        />
-      )}
-      {items.map((item, i) => {
+    <ul className="space-y-0.5">
+      {items.map((item) => {
         const Icon = item.icon;
-        const active = i === activeIndex;
+        const active = isActive(pathname, item.href);
         return (
-          <Link
-            key={item.href}
-            href={item.href}
-            onClick={onNavigate}
-            aria-current={active ? 'page' : undefined}
-            className={`group relative flex items-center gap-3 h-11 mb-1 px-4 rounded-md text-[15px] transition-colors duration-300 ${
-              active ? 'text-white font-semibold' : 'text-ink-2 font-medium hover:bg-harbor-50 hover:text-harbor'
-            }`}
-          >
-            <Icon
-              className="w-5 h-5 shrink-0 transition-transform duration-300 ease-gate group-hover:scale-115"
-              strokeWidth={active ? 2.25 : 1.75}
-            />
-            <span className="transition-transform duration-300 ease-gate group-hover:translate-x-1">{item.label}</span>
-            {item.href === '/approvals' && todo > 0 && (
-              <span
-                key={todo}
-                className={`mark-in ml-auto min-w-5 h-5 px-1.5 rounded-full text-xs font-bold flex items-center justify-center ${active ? 'bg-white text-brand' : 'bg-brand text-white'}`}
-              >
-                {todo}
-                <span className="sr-only">{session?.supervisor ? ' waiting for approval' : ' to correct'}</span>
-              </span>
-            )}
-          </Link>
+          <li key={item.href}>
+            <Link
+              href={item.href}
+              onClick={onNavigate}
+              aria-current={active ? 'page' : undefined}
+              className={`relative flex h-10 items-center gap-3 rounded-md px-3.5 text-sm transition-colors ${
+                active
+                  ? 'bg-harbor-50 font-semibold text-ink before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-full before:bg-brand'
+                  : 'font-medium text-ink-2 hover:bg-line/50 hover:text-ink'
+              }`}
+            >
+              <Icon className={`h-5 w-5 shrink-0 ${active ? 'text-harbor' : ''}`} strokeWidth={1.75} />
+              <span className={slim ? 'side-label' : ''}>{item.label}</span>
+              {item.href === '/approvals' && todo > 0 && (
+                <span className={`${slim ? 'side-badge' : 'ml-auto'} flex h-5 min-w-5 items-center justify-center rounded bg-brand px-1 text-xs font-bold text-white`}>
+                  {todo}
+                  <span className="sr-only">{session?.supervisor ? ' waiting for approval' : ' to correct'}</span>
+                </span>
+              )}
+            </Link>
+          </li>
         );
       })}
-    </div>
+    </ul>
   );
 }
 
@@ -179,6 +204,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const {
     alerts,
+    cameras,
     cameraAlerts,
     unreadAlertsCount,
     markAlertRead,
@@ -251,14 +277,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen text-ink">
-      <header className="no-print sticky top-0 z-30 h-16 lg:h-22 bg-paper">
-        <div className="absolute inset-0 overflow-hidden" aria-hidden="true">
-          <div className="header-slashes hidden md:block" />
-          <div className="header-rail" />
-        </div>
-
+      <header className="no-print sticky top-0 z-30 h-16 border-b border-line bg-paper after:absolute after:-bottom-px after:left-0 after:h-px after:w-64 after:bg-brand">
         <div className="relative h-full px-4 md:px-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 lg:gap-7 min-w-0">
+          <div className="flex items-center gap-3 lg:gap-4 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
@@ -268,23 +289,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
-            <TelkomLogo className="h-9 lg:h-15 shrink-0" />
-            <div className="hidden sm:block border-l-2 border-harbor pl-4 lg:pl-7 leading-tight min-w-0">
-              <div className="font-display text-xl lg:text-3xl font-bold whitespace-nowrap">
+            <TelkomLogo className="h-10 shrink-0" />
+            <div className="hidden sm:block border-l border-line-strong pl-3 lg:pl-4 leading-tight min-w-0">
+              <div className="font-display text-xl font-bold whitespace-nowrap">
                 Web <span className="text-harbor">AI</span> Scanner
               </div>
-              <div className="hidden lg:block text-sm text-ink-2">Container damage detection</div>
+              <div className="hidden lg:block text-xs text-ink-2">Container damage detection</div>
             </div>
           </div>
 
           <div className="flex items-center gap-2 md:gap-3">
-            <span
-              role="status"
-              className="hidden xl:inline-flex items-center gap-2.5 h-10 px-4 rounded-md border border-line-strong bg-paper text-sm font-medium"
-            >
-              <span className={`w-2.5 h-2.5 rounded-full live-dot ${DATA_STATUS[dataState].dot}`} />
-              {DATA_STATUS[dataState].label}
-            </span>
+            <div role="status" className="hidden md:flex items-center">
+              <StatusPill {...DATA_STATUS[dataState]} icon={Database} />
+            </div>
+            {cameras && (
+              <Link href="/streams" className="hidden md:flex rounded-md hover:bg-line/50">
+                <StatusPill {...cameraState(cameras)} icon={Cctv} />
+              </Link>
+            )}
             <ThemeToggle />
             <button
               type="button"
@@ -328,17 +350,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </header>
 
       <div className="flex">
-        <aside className="no-print hidden lg:block w-60 shrink-0 sticky top-22 h-[calc(100vh-5.5rem)] p-3 pr-0">
-          <div className="panel relative h-full overflow-hidden">
-            <div className="side-slashes absolute inset-x-0 bottom-0 h-56" aria-hidden="true" />
-            <nav className="relative p-2" aria-label="Main">
-              <NavLinks pathname={pathname} />
-            </nav>
-          </div>
+        <aside className="side no-print sticky top-16 z-20 hidden h-[calc(100vh-4rem)] shrink-0 flex-col justify-between border-r border-line bg-paper p-2 lg:flex">
+          <nav aria-label="Main">
+            <NavLinks pathname={pathname} slim />
+          </nav>
+          <button
+            type="button"
+            onClick={toggleNav}
+            className="side-toggle relative flex h-10 items-center gap-3 rounded-md px-3.5 text-sm text-ink-3 hover:bg-line/50 hover:text-ink"
+          >
+            <ChevronsRight className="h-5 w-5 shrink-0" strokeWidth={1.75} />
+            <span className="side-label">Show or hide names</span>
+          </button>
         </aside>
 
-        <div className="flex-1 min-w-0 min-h-[calc(100vh-5.5rem)] flex flex-col">
-        <main className="flex-1 px-4 py-5 md:px-6 md:py-6 max-w-[1680px] w-full mx-auto">
+        <div className="flex-1 min-w-0 min-h-[calc(100vh-4rem)] flex flex-col">
+        <main className="flex-1 px-4 py-4 md:px-6 md:py-5 max-w-[1920px] w-full mx-auto">
           {loadState === 'error' && (
             <p role="alert" className="no-print mb-5 rounded-md border border-stop/30 bg-stop-50 px-4 py-2.5 text-sm text-stop">
               The server could not be reached. What you see may be out of date; the page keeps trying by itself.
@@ -351,7 +378,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </p>
           )}
           {saveError && (
-            <div role="alert" className="no-print fade-in sticky top-20 lg:top-26 z-20 mb-5 flex items-center justify-between gap-3 rounded-md border border-stop/40 bg-stop-50 px-4 py-2.5 text-sm text-stop">
+            <div role="alert" className="no-print fade-in sticky top-20 z-20 mb-5 flex items-center justify-between gap-3 rounded-md border border-stop/40 bg-stop-50 px-4 py-2.5 text-sm text-stop">
               <span>
                 <strong className="font-semibold">Not saved.</strong> {saveError} The page shows what is in the database.
               </span>
@@ -365,6 +392,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <Footer />
         </div>
       </div>
+
+      <DialogHost />
 
       {/* On the messages page a new message is already visible, so it needs no notice. */}
       <div className="no-print fixed bottom-4 right-4 z-40 w-[min(22rem,calc(100vw-2rem))] space-y-2" role="status">

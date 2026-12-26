@@ -3,16 +3,18 @@
 import React, { Suspense, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { GitCompare, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, GitCompare, Search } from 'lucide-react';
 import { useScanner } from '@/context/ScannerContext';
 import { findPreviousScan } from '@/lib/pairing';
 import { InspectionStage, ReviewStatus, RiskLevel } from '@/types/cdd';
 import { describeIso, formatCurrency } from '@/lib/iso6346';
-import { ContainerMark, NoScans, PageHeader, RiskChip, StatusTag, btn, field, fieldInline, panel } from '@/components/ui';
+import { ContainerMark, Loading, NoScans, PageHeader, RiskChip, StatusTag, btn, field, fieldInline, panel, table } from '@/components/ui';
+
+const PAGE_SIZE = 20;
 
 function HistoryContent() {
   const router = useRouter();
-  const { inspections, loadState, setActiveInspectionId, getInspectionTotals, rateCard } = useScanner();
+  const { inspections, loadState, setActiveInspectionId, getInspectionTotals, rateCardOf } = useScanner();
 
   const [query, setQuery] = useState('');
   const [stageFilter, setStageFilter] = useState<'ALL' | InspectionStage>('ALL');
@@ -34,6 +36,15 @@ function HistoryContent() {
       );
     });
   }, [inspections, query, stageFilter, statusFilter, riskFilter]);
+
+  // Halaman diingat bersama saringannya, jadi mengganti saringan selalu mulai dari halaman pertama
+  const filterKey = [query, stageFilter, statusFilter, riskFilter].join('|');
+  const [paging, setPaging] = useState({ filterKey: '', page: 1 });
+  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const page = Math.min(paging.filterKey === filterKey ? paging.page : 1, pages);
+  const first = (page - 1) * PAGE_SIZE;
+  const shown = filtered.slice(first, first + PAGE_SIZE);
+  const goTo = (next: number) => setPaging({ filterKey, page: next });
 
   const openInspection = (id: string) => {
     setActiveInspectionId(id);
@@ -87,22 +98,22 @@ function HistoryContent() {
           </span>
         </div>
 
-        <div className="relative overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="text-ink-3 border-b border-line">
-                <th className="py-2.5 px-4 font-medium">Container</th>
-                <th className="py-2.5 px-3 font-medium">Report</th>
-                <th className="py-2.5 px-3 font-medium">Stage</th>
-                <th className="py-2.5 px-3 font-medium">Trailer</th>
-                <th className="py-2.5 px-3 font-medium">Risk</th>
-                <th className="py-2.5 px-3 font-medium text-right">Damage</th>
-                <th className="py-2.5 px-3 font-medium text-right">Repair estimate</th>
-                <th className="py-2.5 px-3 font-medium">Status</th>
-                <th className="py-2.5 px-4"><span className="sr-only">Actions</span></th>
+        <div className={table.wrap}>
+          <table className={table.base}>
+            <thead className={table.head}>
+              <tr>
+                <th>Container</th>
+                <th>Report</th>
+                <th>Stage</th>
+                <th>Trailer</th>
+                <th>Risk</th>
+                <th className="text-right">Damage</th>
+                <th className="text-right">Repair estimate</th>
+                <th>Status</th>
+                <th><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-line">
+            <tbody className={table.body}>
               {filtered.length === 0 && (
                 <tr>
                   <td colSpan={9} className="py-10 text-center text-ink-2">
@@ -124,40 +135,40 @@ function HistoryContent() {
                   </td>
                 </tr>
               )}
-              {filtered.map((item) => {
+              {shown.map((item) => {
                 const totals = getInspectionTotals(item);
                 const hasCompare =
                   Boolean(findPreviousScan(item, inspections)) ||
                   inspections.some((o) => findPreviousScan(o, inspections)?.id === item.id);
 
                 return (
-                  <tr key={item.id} className="hover:bg-yard/70">
-                    <td className="py-3 px-4">
+                  <tr key={item.id} className="whitespace-nowrap">
+                    <td>
                       <button type="button" onClick={() => openInspection(item.id)} className="text-left hover:text-harbor">
                         <ContainerMark id={item.containerId} size="sm" />
                       </button>
                       <div className="text-xs text-ink-3">{describeIso(item)}</div>
                     </td>
-                    <td className="py-3 px-3">
+                    <td>
                       <div className="text-ink">{item.reportNumber}</div>
                       <div className="text-xs text-ink-3">{item.surveyDate}</div>
                     </td>
-                    <td className="py-3 px-3">
+                    <td>
                       <div>{item.stage}</div>
                       <div className="text-xs text-ink-3">{item.source}</div>
                     </td>
-                    <td className="py-3 px-3 font-display font-semibold">{item.trailerPlate}</td>
-                    <td className="py-3 px-3"><RiskChip risk={item.riskLevel} short /></td>
-                    <td className="py-3 px-3 text-right">
+                    <td className="font-display font-semibold">{item.trailerPlate}</td>
+                    <td><RiskChip risk={item.riskLevel} short /></td>
+                    <td className="text-right">
                       <div>{Math.round(totals.totalAreaCm2).toLocaleString('en-US')} cm²</div>
                       <div className="text-xs text-ink-3">
                         {totals.totalDefects} findings
                         {totals.newDefectsCount > 0 && <span className="text-signal-700">, {totals.newDefectsCount} new</span>}
                       </div>
                     </td>
-                    <td className="py-3 px-3 text-right font-semibold">{formatCurrency(totals.totalCost, rateCard.currency)}</td>
-                    <td className="py-3 px-3"><StatusTag status={item.status} /></td>
-                    <td className="py-3 px-4">
+                    <td className="text-right font-semibold">{formatCurrency(totals.totalCost, rateCardOf(item).currency)}</td>
+                    <td><StatusTag status={item.status} /></td>
+                    <td>
                       <div className="flex items-center justify-end gap-1">
                         {hasCompare && (
                           <Link href={`/compare?id=${item.id}`} className={btn.ghost}>
@@ -174,6 +185,25 @@ function HistoryContent() {
             </tbody>
           </table>
         </div>
+
+        {filtered.length > 0 && (
+          <nav aria-label="Pages" className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-2.5 text-sm text-ink-2">
+            <span className="tabular-nums">Scans {first + 1} to {first + shown.length} of {filtered.length}</span>
+            {pages > 1 && (
+              <span className="flex items-center gap-2">
+                <button type="button" onClick={() => goTo(page - 1)} disabled={page === 1} className={btn.secondary}>
+                  <ChevronLeft className="w-4 h-4" />
+                  Previous
+                </button>
+                <span className="tabular-nums">Page {page} of {pages}</span>
+                <button type="button" onClick={() => goTo(page + 1)} disabled={page === pages} className={btn.secondary}>
+                  Next
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </span>
+            )}
+          </nav>
+        )}
       </section>
     </div>
   );
@@ -181,7 +211,7 @@ function HistoryContent() {
 
 export default function HistoryPage() {
   return (
-    <Suspense fallback={<p className="p-6 text-ink-3">Loading history…</p>}>
+    <Suspense fallback={<Loading label="Loading history" />}>
       <HistoryContent />
     </Suspense>
   );

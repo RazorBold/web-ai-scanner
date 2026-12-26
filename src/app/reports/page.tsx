@@ -27,12 +27,15 @@ import { describeBars } from "@/lib/locking-bars";
 import { findPreviousScan, scanName } from "@/lib/pairing";
 import { ConditionSummary, LockingBarTable } from "@/components/Condition";
 import { RateNote } from "@/components/RateNote";
+import { DamageOutline, hasOutline } from "@/components/DamageOutline";
 import type { RateVersion } from "@/lib/rates";
 import {
 	ContainerMark,
+	Loading,
 	NoScans,
 	RiskChip,
 	StatusTag,
+	Tabs,
 	btn,
 	fieldInline,
 } from "@/components/ui";
@@ -57,8 +60,8 @@ const PAIR_ROWS: [string, (scan: InspectionRecord) => React.ReactNode][] = [
 	["Findings", (s) => SIDES.reduce((n, side) => n + s.captures[side].defects.length, 0)],
 ];
 
-/** Foto satu sisi beserta tanda kerusakannya. */
-function MarkedPhoto({ capture, label }: { capture: CameraCapture; label: string }) {
+/** Foto satu sisi, dengan atau tanpa tanda kerusakannya. */
+function ReportPhoto({ capture, label, marked }: { capture: CameraCapture; label: string; marked: boolean }) {
 	return (
 		<ImageFrame
 			src={capture.imageUrl}
@@ -71,7 +74,7 @@ function MarkedPhoto({ capture, label }: { capture: CameraCapture; label: string
 					{label}
 				</span>
 			}>
-			{capture.defects.map((d) => {
+			{marked && capture.defects.map((d) => {
 				const c = getDefectColor(d.type, d.severity).stroke;
 				return (
 					<div
@@ -81,9 +84,10 @@ function MarkedPhoto({ capture, label }: { capture: CameraCapture; label: string
 							top: `${d.bbox.y}%`,
 							width: `${d.bbox.w}%`,
 							height: `${d.bbox.h}%`,
-							borderColor: c,
+							borderColor: hasOutline(d) ? "transparent" : c,
 						}}
 						className='absolute border-2 rounded-[2px]'>
+						<DamageOutline defect={d} color={c} />
 						<span
 							style={{ backgroundColor: c }}
 							className='absolute -top-[20px] -left-[2px] min-w-5 h-[18px] px-1 rounded-t-[3px] text-[11px] font-bold flex items-center justify-center text-black'>
@@ -124,7 +128,7 @@ function DamageLog({
 			<div className='flex flex-wrap items-baseline justify-between gap-3 mb-2'>
 				<h2 className='font-display text-xl font-semibold'>{title}</h2>
 				<span className='text-sm text-ink-3'>
-					{review.decided === review.total
+					{review.total === 0 ? "" : review.decided === review.total
 						? "Every finding has been decided."
 						: `${review.decided} of ${review.total} findings decided; the rest use suggested values.`}
 					<Link
@@ -275,6 +279,8 @@ function ReportContent() {
 		searchParams.get("id") ?? "",
 	);
 
+	const [photos, setPhotos] = useState<"marked" | "plain" | "both">("marked");
+
 	const report = useMemo(
 		() =>
 			inspections.find((i) => i.id === (selectedId || activeInspectionId)) ??
@@ -345,7 +351,7 @@ function ReportContent() {
 		<div className='space-y-5'>
 			<div className='no-print flex flex-wrap items-center justify-between gap-3'>
 				<div className='flex items-center gap-3'>
-					<h1 className='font-display text-3xl font-semibold whitespace-nowrap'>
+					<h1 className='font-display text-2xl font-semibold whitespace-nowrap'>
 						Survey report
 					</h1>
 					<label className='sr-only' htmlFor='report-select'>
@@ -394,7 +400,7 @@ function ReportContent() {
 				</div>
 			</div>
 
-			<article className='print-sheet max-w-5xl mx-auto bg-paper border border-line rounded-[10px] shadow-xl shadow-black/10 fade-in p-6 md:p-10 space-y-8'>
+			<article className='print-sheet max-w-5xl mx-auto bg-paper border border-line rounded-[10px] fade-in p-6 md:p-10 space-y-8'>
 				<header className='flex flex-wrap items-start justify-between gap-6 pb-6 border-b-4 border-harbor'>
 					<div>
 						<TelkomLogo className='h-14 mb-5' />
@@ -560,10 +566,21 @@ function ReportContent() {
 				)}
 
 				<section className='space-y-6'>
-					<div>
+					<div className='flex flex-wrap items-center justify-between gap-3'>
 						<h2 className='font-display text-xl font-semibold'>
 							{pair.length === 2 ? "Photographs, entry and exit" : "Photographs"}
 						</h2>
+						<Tabs
+							label='Photos in this report'
+							className='no-print'
+							value={photos}
+							onChange={setPhotos}
+							items={[
+								{ id: "marked", label: "Marked" },
+								{ id: "plain", label: "Without markers" },
+								{ id: "both", label: "Both" },
+							]}
+						/>
 					</div>
 					{sidesWithPhotos.map((side) => {
 						// Foto samping sangat lebar, jadi ditumpuk supaya kerusakannya tetap terbaca
@@ -579,10 +596,14 @@ function ReportContent() {
 									{pair.map(({ stage, scan }) => (
 										<div key={stage} className='space-y-2'>
 											{scan?.captures[side].imageUrl ? (
-												<MarkedPhoto
-													capture={scan.captures[side]}
-													label={`${stage}, ${scan.surveyDate}`}
-												/>
+												(photos === "both" && scan.captures[side].defects.length > 0 ? [true, false] : [photos !== "plain"]).map((marked) => (
+													<ReportPhoto
+														key={String(marked)}
+														capture={scan.captures[side]}
+														label={`${stage}, ${scan.surveyDate}${marked || scan.captures[side].defects.length === 0 ? "" : ", without markers"}`}
+														marked={marked}
+													/>
+												))
 											) : (
 												<p className='min-h-24 rounded-md border border-dashed border-line-strong p-4 flex items-center justify-center text-center text-sm text-ink-3'>
 													{scan
@@ -631,7 +652,7 @@ function ReportContent() {
 
 export default function ReportsPage() {
 	return (
-		<Suspense fallback={<p className='p-6 text-ink-3'>Loading report…</p>}>
+		<Suspense fallback={<Loading label='Loading the report' />}>
 			<ReportContent />
 		</Suspense>
 	);

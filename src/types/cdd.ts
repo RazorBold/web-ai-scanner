@@ -69,6 +69,11 @@ export interface DefectItem {
     w: number;
     h: number;
   };
+  /**
+   * Outline from a segmentation model, in the same percentages as bbox. The current model
+   * (container-damage-v2) only sends boxes, so this stays empty until that model is replaced.
+   */
+  polygon?: { x: number; y: number }[];
   /** Optional heatmap hotspot center in percentage [0..100] */
   hotspot: {
     cx: number;

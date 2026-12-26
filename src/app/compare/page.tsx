@@ -3,7 +3,7 @@
 import React, { Suspense, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { AlertTriangle, Check, FileText, ImageOff } from 'lucide-react';
+import { Check, FileText, ImageOff } from 'lucide-react';
 import { useScanner } from '@/context/ScannerContext';
 import { useSession } from '@/lib/auth';
 import { ContainerSide, DefectItem, DefectReview, InspectionRecord, SeverityLevel } from '@/types/cdd';
@@ -23,7 +23,8 @@ import { assessMeasured, showsLength, takesDepth } from '@/lib/measure';
 import { ConditionSummary, LockingBarTable } from '@/components/Condition';
 import { RateNote } from '@/components/RateNote';
 import { ImageFrame } from '@/components/ImageFrame';
-import { Box, ContainerMark, NoScans, PageHeader, btn, fieldInline, panel } from '@/components/ui';
+import { DamageOutline, hasOutline } from '@/components/DamageOutline';
+import { Box, ContainerMark, Loading, NoScans, Notice, PageHeader, Stat, Tabs, btn, fieldInline, panel, table } from '@/components/ui';
 
 const SIDE_LABEL: Record<ContainerSide, string> = { LEFT: 'Left side', TOP: 'Roof', RIGHT: 'Right side', REAR: 'Rear end' };
 
@@ -105,13 +106,14 @@ function Photo({
                 top: `${d.bbox.y}%`,
                 width: `${d.bbox.w}%`,
                 height: `${d.bbox.h}%`,
-                borderColor: color,
+                borderColor: hasOutline(d) ? 'transparent' : color,
                 borderStyle: fresh || selected ? 'solid' : 'dashed',
                 backgroundColor: selected ? 'rgba(47,139,255,0.25)' : fresh ? 'rgba(242,106,27,0.2)' : 'transparent',
                 zIndex: selected ? 2 : 1,
               }}
               className={`absolute rounded-[2px] ${selected ? 'border-[3px]' : 'border-2'} ${onSelect ? 'cursor-pointer' : 'cursor-default'}`}
             >
+              <DamageOutline defect={d} color={color} dashed={!fresh && !selected} />
               {mode === 'exit' && (
                 <span
                   style={{ backgroundColor: color, color: color === '#ffffff' ? '#16161a' : '#fff' }}
@@ -125,15 +127,6 @@ function Photo({
         })}
       </ImageFrame>
     </figure>
-  );
-}
-
-function Notice({ children }: { children: React.ReactNode }) {
-  return (
-    <div role="status" className="rounded-lg border border-signal/40 bg-signal/5 p-3 text-sm text-signal-700 flex items-start gap-2">
-      <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
-      <span>{children}</span>
-    </div>
   );
 }
 
@@ -240,22 +233,11 @@ function CompareContent() {
         <div className="p-4 col-span-2 lg:col-span-1 flex items-center border-b lg:border-b-0 border-line">
           <ContainerMark id={current.containerId} size="md" />
         </div>
+        <div className="p-4"><Stat label="Decided">{totals.decided} <span className="text-base text-ink-3">of {totals.total}</span></Stat></div>
+        <div className="p-4"><Stat label="Normal wear">{totals.tolerated}</Stat></div>
+        <div className="p-4"><Stat label="Charged" tone={totals.billableCount > 0 ? 'text-signal-700' : undefined}>{totals.billableCount}</Stat></div>
         <div className="p-4">
-          <div className="text-sm text-ink-3">Decided</div>
-          <div className="font-display text-2xl font-semibold">{totals.decided} <span className="text-base text-ink-3">of {totals.total}</span></div>
-        </div>
-        <div className="p-4">
-          <div className="text-sm text-ink-3">Normal wear</div>
-          <div className="font-display text-2xl font-semibold">{totals.tolerated}</div>
-        </div>
-        <div className="p-4">
-          <div className="text-sm text-ink-3">Charged</div>
-          <div className="font-display text-2xl font-semibold text-signal-700">{totals.billableCount}</div>
-        </div>
-        <div className="p-4">
-          <div className="text-sm text-ink-3">Amount to charge</div>
-          <div className="font-display text-2xl font-semibold text-harbor">{formatCurrency(totals.billableCost, rateCard.currency)}</div>
-          <RateNote version={rateVersionOf(current)} />
+          <Stat label="Amount to charge" tone="text-harbor" note={<RateNote version={rateVersionOf(current)} />}>{formatCurrency(totals.billableCost, rateCard.currency)}</Stat>
         </div>
       </section>
 
@@ -282,28 +264,12 @@ function CompareContent() {
       <Box
         title={SIDE_LABEL[side]}
         action={
-          <div role="tablist" aria-label="Side" className="inline-flex rounded-md border border-line p-0.5 bg-paper">
-            {SIDES.map((s) => {
-              const open = current.captures[s].defects.filter((d) => !d.review).length;
-              return (
-                <button
-                  key={s}
-                  type="button"
-                  role="tab"
-                  aria-selected={side === s}
-                  onClick={() => { setSide(s); setFocusId(null); }}
-                  className={`px-3 h-7 rounded text-sm inline-flex items-center gap-1.5 ${side === s ? 'bg-brand text-white font-semibold' : 'text-ink-2 hover:text-ink'}`}
-                >
-                  {SIDE_LABEL[s]}
-                  {open > 0 && (
-                    <span className={`min-w-5 h-5 px-1 rounded-full text-[11px] font-bold flex items-center justify-center ${side === s ? 'bg-paper text-harbor' : 'bg-signal-50 text-signal-700'}`}>
-                      {open}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+          <Tabs
+            label="Side"
+            value={side}
+            onChange={(s) => { setSide(s); setFocusId(null); }}
+            items={SIDES.map((s) => ({ id: s, label: SIDE_LABEL[s], count: current.captures[s].defects.filter((d) => !d.review).length }))}
+          />
         }
       >
         <div className={`grid grid-cols-1 gap-5 ${wide ? '' : 'xl:grid-cols-2'}`}>
@@ -369,21 +335,21 @@ function CompareContent() {
           <p className="p-6 text-center text-ink-2">No damage found on this side.</p>
         ) : (
           <fieldset disabled={locked} className="overflow-x-auto min-w-0">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="text-ink-3 border-b border-line">
-                  <th className="py-2.5 pl-4 pr-3 font-medium w-12">No.</th>
-                  <th className="py-2.5 px-3 font-medium">Finding</th>
-                  <th className="py-2.5 px-3 font-medium">Since</th>
-                  <th className="py-2.5 px-3 font-medium">Size</th>
-                  <th className="py-2.5 px-3 font-medium">How bad</th>
-                  <th className="py-2.5 px-3 font-medium">Normal wear?</th>
-                  <th className="py-2.5 px-3 font-medium">Charge</th>
-                  <th className="py-2.5 px-3 font-medium text-right">Estimate</th>
-                  <th className="py-2.5 pl-3 pr-4 font-medium">Decision</th>
+            <table className={table.base}>
+              <thead className={table.head}>
+                <tr>
+                  <th className="w-12">No.</th>
+                  <th>Finding</th>
+                  <th>Since</th>
+                  <th>Size</th>
+                  <th>How bad</th>
+                  <th>Normal wear?</th>
+                  <th>Charge</th>
+                  <th className="text-right">Estimate</th>
+                  <th>Decision</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-line">
+              <tbody className={table.body}>
                 {rows.map((d) => {
                   const r = reviewOf(d, rateCard.measure);
                   const { cost, how } = priceDefect(d, rateCard);
@@ -394,9 +360,9 @@ function CompareContent() {
                       key={d.id}
                       id={`row-${d.id}`}
                       onClick={() => setFocusId(d.id)}
-                      className={`${focused ? 'bg-harbor-50' : 'hover:bg-yard/70'} transition-colors`}
+                      className={`${focused ? 'bg-harbor-50' : ''}`}
                     >
-                      <td className="py-2.5 pl-4 pr-3">
+                      <td>
                         <span
                           className="inline-flex w-7 h-6 rounded text-xs font-bold items-center justify-center text-white"
                           style={{ backgroundColor: getDefectColor(d.type, d.severity).stroke }}
@@ -404,8 +370,8 @@ function CompareContent() {
                           {d.markerNumber}
                         </span>
                       </td>
-                      <td className="py-2.5 px-3 font-medium whitespace-nowrap">{d.label}</td>
-                      <td className="py-2.5 px-3 whitespace-nowrap">
+                      <td className="font-medium whitespace-nowrap">{d.label}</td>
+                      <td className="whitespace-nowrap">
                         <select
                           aria-label={`Is finding ${d.markerNumber} new`}
                           value={d.ageUnknown ? '' : d.isNewDamage ? 'NEW' : 'EXISTING'}
@@ -417,7 +383,7 @@ function CompareContent() {
                           <option value="EXISTING">Already there</option>
                         </select>
                       </td>
-                      <td className="py-2.5 px-3 whitespace-nowrap">
+                      <td className="whitespace-nowrap">
                         <div className="tabular-nums text-ink-2">{d.areaCm2.toFixed(1)} cm² {d.areaMeasured ? 'measured' : 'estimated'}{takesDepth(d.type) && d.lengthCm != null ? `, ${Math.round(d.lengthCm)} cm wide` : ''}</div>
                         {d.type !== 'SCRATCH' && d.type !== 'SEAL_ANOMALY' && (
                           <span className="relative mt-1 mr-2 inline-block">
@@ -473,14 +439,14 @@ function CompareContent() {
                                 aria-label={`Depth of finding ${d.markerNumber}, mm`}
                                 value={d.depthMm ?? ''}
                                 onChange={(e) => measure(d, { depthMm: e.target.value === '' ? undefined : Math.max(0, Number(e.target.value)) })}
-                                className={`${fieldInline} h-8 w-20 pr-9`}
+                                className={`${fieldInline} h-8 w-24 pr-9`}
                               />
                               <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-ink-3">mm</span>
                             </span>
                           </div>
                         )}
                       </td>
-                      <td className="py-2.5 px-3">
+                      <td>
                         <select
                           aria-label={`How bad is finding ${d.markerNumber}`}
                           value={d.severity}
@@ -494,7 +460,7 @@ function CompareContent() {
                           ))}
                         </select>
                       </td>
-                      <td className="py-2.5 px-3">
+                      <td>
                         <Choice
                           label={`Is finding ${d.markerNumber} normal wear`}
                           value={r.tolerated}
@@ -506,7 +472,7 @@ function CompareContent() {
                           ]}
                         />
                       </td>
-                      <td className="py-2.5 px-3">
+                      <td>
                         <Choice
                           label={`Charge for finding ${d.markerNumber}`}
                           value={supervisor || r.billable ? r.billable : !r.decided}
@@ -526,13 +492,13 @@ function CompareContent() {
                           ]}
                         />
                       </td>
-                      <td className="py-2.5 px-3 text-right tabular-nums whitespace-nowrap">
+                      <td className="text-right tabular-nums whitespace-nowrap">
                         <span className={r.billable ? 'font-semibold text-ink' : 'text-ink-3 line-through'}>{formatCurrency(cost, rateCard.currency)}</span>
                         <span className="block text-xs text-ink-3">
                           {how}
                         </span>
                       </td>
-                      <td className="py-2.5 pl-3 pr-4 whitespace-nowrap">
+                      <td className="whitespace-nowrap">
                         {r.decided ? (
                           <span className="inline-flex items-center gap-1 text-ok font-medium"><Check className="w-4 h-4" />Decided</span>
                         ) : (
@@ -553,7 +519,7 @@ function CompareContent() {
 
 export default function ComparePage() {
   return (
-    <Suspense fallback={<p className="p-6 text-ink-3">Loading…</p>}>
+    <Suspense fallback={<Loading label="Loading the comparison" />}>
       <CompareContent />
     </Suspense>
   );

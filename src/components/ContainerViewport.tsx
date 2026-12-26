@@ -3,6 +3,8 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { CameraCapture, DefectItem, RateCard, ViewMode } from '@/types/cdd';
 import { calculateDefectCost, formatCurrency, getDefectColor } from '@/lib/iso6346';
+import { MARKABLE_TYPES, defectLabel, typeWord } from '@/lib/damage-review';
+import { DamageOutline, hasOutline } from '@/components/DamageOutline';
 import { Trash2 } from 'lucide-react';
 import { ImageFrame } from '@/components/ImageFrame';
 
@@ -153,20 +155,22 @@ export function ContainerViewport({
                         New
                       </span>
                     )}
-                    <span className="text-ink-3 shrink-0" title={defect.manual ? 'Marked by a person' : 'Model confidence'}>
+                    <span className={`shrink-0 tabular-nums ${defect.manual ? 'text-ink-3' : 'text-ai'}`} title={defect.manual ? 'Marked by a person' : 'Model confidence'}>
                       {defect.manual ? 'Manual' : `${Math.round(defect.confidence * 100)}%`}
                     </span>
                     {editable && onUpdateDefect && (
                       <select
                         value={defect.type}
-                        onChange={(e) => onUpdateDefect(defect.id, { type: e.target.value as DefectItem['type'], label: e.target.value })}
+                        onChange={(e) => {
+                          const type = e.target.value as DefectItem['type'];
+                          onUpdateDefect(defect.id, { type, label: defectLabel(type, defect.severity) });
+                        }}
                         className="w-24 rounded border border-line bg-paper px-1 py-0.5 text-xs text-ink"
                         aria-label={`Edit marker ${defect.markerNumber} type`}
                       >
-                        <option value="RUST">Rust</option>
-                        <option value="DENT">Dent</option>
-                        <option value="DEFORMATION">Deformation</option>
-                        <option value="SCRATCH">Scratch</option>
+                        {(MARKABLE_TYPES.includes(defect.type) ? MARKABLE_TYPES : [defect.type, ...MARKABLE_TYPES]).map((t) => (
+                          <option key={t} value={t}>{typeWord(t)}</option>
+                        ))}
                       </select>
                     )}
                     {editable && onDeleteDefect && (
@@ -405,11 +409,12 @@ function SinglePanel({
 									top: `${d.bbox.y}%`,
 									width: `${d.bbox.w}%`,
 									height: `${d.bbox.h}%`,
-									borderColor: colors.stroke,
+									borderColor: hasOutline(d) ? "transparent" : colors.stroke,
 									backgroundColor: isHovered ? colors.bg : "transparent",
 									animationDelay: `${Math.round(d.bbox.x * 9)}ms`,
 								}}
 								className={`absolute mark-in border-2 rounded-[2px] transition-colors ${isHovered ? "z-20 outline-2 outline-white" : ""}`}>
+								<DamageOutline defect={d} color={colors.stroke} />
 								<span
 									style={{ backgroundColor: colors.stroke }}
 									className='absolute -top-[22px] -left-[2px] min-w-[22px] h-5 px-1 rounded-t-[3px] text-xs font-bold text-black flex items-center justify-center whitespace-nowrap'>

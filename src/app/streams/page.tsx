@@ -9,8 +9,8 @@ import { ImageFrame } from '@/components/ImageFrame';
 import { LivePlayer, PlayerHandle, ReplayPlayer } from '@/components/CameraPlayer';
 import { SIDES } from '@/lib/damage-review';
 import type { ContainerSide } from '@/types/cdd';
-import { CAMERAS, CLIP_SECONDS, CameraId, Recording, fetchRecordings, grabFrame, setShots } from '@/lib/cameras';
-import { ContainerMark, PageHeader, RiskChip, StatusTag, btn, field, panel } from '@/components/ui';
+import { CAMERAS, CLIP_SECONDS, CameraId, CameraInfo, CameraStatus, Recording, fetchRecordings, grabFrame, setShots, shortTime } from '@/lib/cameras';
+import { Box, Chip, ContainerMark, Empty, Notice, PageHeader, RiskChip, StatusTag, Tabs, btn, field, panel, table, type Tone } from '@/components/ui';
 
 const SIDE_LABEL = { LEFT: 'Left side', TOP: 'Roof', RIGHT: 'Right side', REAR: 'Rear end' };
 const RECORDINGS_MS = 30_000;
@@ -101,14 +101,12 @@ function Cctv({ at }: { at: number | null }) {
       <PageHeader title="CCTV" description="Watch the gate, take pictures for an inspection, or replay what was recorded.">
         {status?.connected && (
           <>
-            <div role="tablist" aria-label="Video" className="flex rounded-md bg-yard p-1">
-              {(['live', 'replay'] as const).map((m) => (
-                <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => { setMode(m); setProblem(null); }}
-                  className={`h-8 rounded px-4 text-sm font-medium ${mode === m ? 'btn-primary' : 'text-ink-2 hover:text-ink'}`}>
-                  {m === 'live' ? 'Live' : 'Replay'}
-                </button>
-              ))}
-            </div>
+            <Tabs
+              label="Video"
+              value={mode}
+              onChange={(m) => { setMode(m); setProblem(null); }}
+              items={[{ id: 'live', label: 'Live' }, { id: 'replay', label: 'Replay' }]}
+            />
             <button type="button" onClick={takePictures} disabled={taking} className={btn.primary}>
               <Camera className="h-4 w-4" />
               Take pictures
@@ -124,15 +122,13 @@ function Cctv({ at }: { at: number | null }) {
             : 'Automatic scanning is off. Use Take pictures when a container passes.'}
         </p>
       )}
-      {problem && <p role="alert" className="text-sm text-stop">{problem}</p>}
+      {problem && <Notice tone="error">{problem}</Notice>}
 
       {status === null && <div className={`${panel} px-6 py-14 text-center text-sm text-ink-2`}>Looking for the cameras…</div>}
       {status && !status.connected && (
-        <div className={`${panel} px-6 py-14 text-center`}>
-          <p className="font-display text-xl font-semibold text-ink">The gate CCTV is not connected</p>
-          <p className="mt-1 mb-5 text-sm text-ink-2">The video appears here by itself once it is. Until then, add container photos by hand.</p>
-          <Link href="/scan" className={btn.primary}>Upload photos</Link>
-        </div>
+        <Empty title="The gate CCTV is not connected" action={<Link href="/scan" className={btn.primary}>Upload photos</Link>}>
+          The video appears here by itself once it is. Until then, add container photos by hand.
+        </Empty>
       )}
       {status?.connected && mode === 'live' && (
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
@@ -166,6 +162,8 @@ function Cctv({ at }: { at: number | null }) {
       )}
       {status?.connected && mode === 'replay' && <Replay start={start} setStart={(time) => { setStart(time); setProblem(null); }} register={register} />}
 
+      {status && <CameraTable status={status} rates={mode === 'live' ? rates : {}} />}
+
       {scans.length > 0 && <h2 className="font-display text-xl font-semibold text-ink pt-2">Scans from the CCTV</h2>}
       {scans.map((scan) => (
         <section key={scan.id} className={`${panel} p-4 space-y-3 fade-in`}>
@@ -196,6 +194,60 @@ function Cctv({ at }: { at: number | null }) {
     </div>
   );
 }
+
+const STATE: Record<CameraInfo['state'], { label: string; tone: Tone }> = {
+  live: { label: 'Live', tone: 'ok' },
+  unstable: { label: 'Unstable', tone: 'warn' },
+  down: { label: 'Down', tone: 'stop' },
+  off: { label: 'Not connected yet', tone: 'idle' },
+};
+
+/** Keadaan setiap kamera. Alamat RTSP berisi password kamera, jadi hanya ada di server video. */
+function CameraTable({ status, rates }: { status: CameraStatus; rates: Partial<Record<CameraId, number | null>> }) {
+  return (
+    <Box title="Cameras" bodyClassName="p-0">
+      <div className={table.wrap}>
+        <table className={table.base}>
+          <thead className={table.head}>
+            <tr>
+              <th>Location</th>
+              <th>Connection</th>
+              <th>Resolution</th>
+              <th>Frame rate</th>
+              <th>Lost video, last 10 minutes</th>
+              <th>Last video</th>
+              <th>Calibration</th>
+            </tr>
+          </thead>
+          <tbody className={table.body}>
+            {CAMERAS.map(({ id, label }) => {
+              const camera = status.cameras.find((c) => c.id === id);
+              const state = status.connected && camera ? STATE[camera.state] : { label: 'Unknown', tone: 'idle' as Tone };
+              const rate = rates[id];
+              return (
+                <tr key={id} className="whitespace-nowrap">
+                  <td className="font-semibold">{label}</td>
+                  <td><Chip tone={state.tone}>{state.label}</Chip></td>
+                  <td className="tabular-nums">{camera?.online && camera.width ? `${camera.width} × ${camera.height}` : <Unknown />}</td>
+                  <td className="tabular-nums">{camera?.online && rate ? `${Math.round(rate)} fps` : <Unknown />}</td>
+                  <td className="tabular-nums">{camera && status.connected && camera.state !== 'off' ? camera.drops : <Unknown />}</td>
+                  <td>{camera?.online ? 'Now' : camera?.last_video ? shortTime(camera.last_video) : <Unknown />}</td>
+                  <td className="text-ink-3">Not available yet</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="border-t border-line px-4 py-3 text-sm text-ink-3">
+        Camera addresses (RTSP) contain the camera password, so they are set on the video server and never shown here.
+        Without calibration, damage sizes are estimated from the container type.
+      </p>
+    </Box>
+  );
+}
+
+const Unknown = () => <span className="text-ink-3">Unknown</span>;
 
 function Replay({ start, setStart, register }: {
   start: number;

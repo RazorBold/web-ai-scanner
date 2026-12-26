@@ -3,7 +3,7 @@ import { Barlow, Barlow_Condensed } from 'next/font/google';
 import './globals.css';
 import { ScannerProvider } from '@/context/ScannerContext';
 import { AppShell } from '@/components/AppShell';
-import { THEME_KEY } from '@/lib/theme';
+import { NAV_KEY, NAV_WIDE_FROM, THEME_KEY } from '@/lib/theme';
 
 const barlow = Barlow({
   variable: '--font-barlow',
@@ -36,10 +36,10 @@ export default function RootLayout({
       className={`${barlow.variable} ${barlowCondensed.variable} h-full antialiased`}
     >
       <head>
-        {/* Applies the saved theme before the first paint, so light mode never flashes dark. */}
+        {/* Applies the saved theme and sidebar before the first paint, so nothing flashes or jumps. */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{if(localStorage.getItem("${THEME_KEY}")==="light")document.documentElement.dataset.theme="light"}catch(e){}})()`,
+            __html: `(function(){try{if(localStorage.getItem("${THEME_KEY}")==="light")document.documentElement.dataset.theme="light"}catch(e){}var n;try{n=localStorage.getItem("${NAV_KEY}")}catch(e){}document.documentElement.dataset.nav=n||(innerWidth>=${NAV_WIDE_FROM}?"wide":"slim")})()`,
           }}
         />
       </head>

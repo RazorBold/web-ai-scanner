@@ -38,6 +38,7 @@ import { fetchRates, type RateVersion, type Rates } from "@/lib/rates";
 import { buildAlerts, fetchReadAlerts, saveReadAlerts } from "@/lib/alerts";
 import { CameraProblem, CameraStatus, NoCctvAccess, cameraProblems, fetchCameras } from "@/lib/cameras";
 import { scanName, withComparison } from "@/lib/pairing";
+import { ask } from "@/components/Dialog";
 
 /* ================================================================== */
 /* 1. Interface                                                        */
@@ -97,7 +98,8 @@ interface ScannerContextValue {
 	/** Tarif yang berlaku saat scan itu disimpan. */
 	rateVersionOf: (scan: InspectionRecord | undefined) => RateVersion | undefined;
 	rateCardOf: (scan: InspectionRecord | undefined) => RateCard;
-	updateInspectionStatus: (id: string, status: ReviewStatus) => void;
+	/** Approve bertanya dulu, karena scan terkunci setelahnya. */
+	updateInspectionStatus: (id: string, status: ReviewStatus) => Promise<void>;
 	updateInspectionOcr: (
 		id: string,
 		containerId: string,
@@ -527,11 +529,17 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 			};
 		});
 
-	const updateInspectionStatus = (id: string, status: ReviewStatus) => {
+	/** Isi terbaru, untuk memastikan scan tidak berubah selama orang membaca pertanyaannya. */
+	const latest = useRef(inspections);
+	useEffect(() => {
+		latest.current = inspections;
+	}, [inspections]);
+
+	const updateInspectionStatus = async (id: string, status: ReviewStatus) => {
 		const scan = openScan(id);
 		if (!scan || scan.status === status) return;
 		if (status === "Approved" && !scan.containerId) {
-			window.alert("Fill in the container number first. The camera could not read it.");
+			setSaveError("The camera could not read the container number. Fill it in before approving.");
 			return;
 		}
 		// Saran yang belum diputuskan ikut disimpan, supaya isi bukti tidak berubah lagi nanti
@@ -545,23 +553,30 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 							review: decisionOf(scan, d),
 						}))
 				: [];
-		if (
-			status === "Approved" &&
-			!window.confirm(
-				`Approve ${scan.containerId}? The scan is locked afterwards and cannot be changed.` +
+		if (status === "Approved") {
+			const yes = await ask({
+				title: `Approve ${scan.containerId}?`,
+				body:
+					"The scan is locked afterwards and cannot be changed." +
 					(undecided.length > 0
-						? ` The suggested decision is used for ${undecided.length} findings nobody has decided on.`
+						? ` The suggested decision is used for ${undecided.length} ${undecided.length === 1 ? "finding" : "findings"} nobody has decided on.`
 						: ""),
-			)
-		)
-			return;
+				confirm: "Approve scan",
+			});
+			if (!yes) return;
+			const now = latest.current.find((item) => item.id === id);
+			if (JSON.stringify(now) !== JSON.stringify(scan)) {
+				setSaveError("The scan changed while you were deciding. Check it again, then approve.");
+				return;
+			}
+		}
 		flushDefects();
 		const decided = new Map(undecided.map((d) => [d.id, d]));
 		showChange(id, (item) => ({
 			...item,
 			status,
 			reviewedBy: session?.name ?? "",
-			reviewedAt: new Date().toLocaleString("id-ID", {
+			reviewedAt: new Date().toLocaleString("en-GB", {
 				dateStyle: "medium",
 				timeStyle: "short",
 			}),
