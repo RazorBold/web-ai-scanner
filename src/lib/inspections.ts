@@ -247,7 +247,7 @@ export function saveDefect(id: string, defectId: string, patch: Partial<DefectIt
   if ("lengthCm" in patch) body.length_cm = patch.lengthCm ?? null;
   if ("depthMm" in patch) body.depth_mm = patch.depthMm ?? null;
   if ("toMetal" in patch) body.to_metal = patch.toMetal ?? null;
-  if (patch.review) body.review = patch.review;
+  if ("review" in patch) body.review = patch.review ?? null;
   return send("PATCH", `${id}/defects/${defectId}`, body);
 }
 

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AlertTriangle, Check, FileText, ImageOff } from 'lucide-react';
 import { useScanner } from '@/context/ScannerContext';
+import { useSession } from '@/lib/auth';
 import { ContainerSide, DefectItem, DefectReview, InspectionRecord, SeverityLevel } from '@/types/cdd';
 import { priceDefect, formatCurrency, getDefectColor } from '@/lib/iso6346';
 import {
@@ -32,11 +33,13 @@ function Choice({
   options,
   onChange,
   label,
+  disabled = false,
 }: {
   value: boolean;
   options: [{ text: string; tone: string }, { text: string; tone: string }];
   onChange: (v: boolean) => void;
   label: string;
+  disabled?: boolean;
 }) {
   return (
     <div role="radiogroup" aria-label={label} className="inline-flex rounded-md border border-line-strong p-0.5 bg-paper">
@@ -48,8 +51,9 @@ function Choice({
             type="button"
             role="radio"
             aria-checked={on}
+            disabled={disabled}
             onClick={() => onChange(v)}
-            className={`px-2.5 h-7 rounded text-[13px] whitespace-nowrap transition-colors ${on ? `${options[i].tone} font-semibold` : 'text-ink-2 hover:text-ink'}`}
+            className={`px-2.5 h-7 rounded text-[13px] whitespace-nowrap transition-colors ${on ? `${options[i].tone} font-semibold` : `text-ink-2 ${disabled ? 'opacity-50' : 'hover:text-ink'}`}`}
           >
             {options[i].text}
           </button>
@@ -137,6 +141,7 @@ function CompareContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const { inspections, loadState, activeInspectionId, setActiveInspectionId, rateCardOf, rateVersionOf, updateDefect } = useScanner();
+  const supervisor = Boolean(useSession()?.supervisor);
 
   // Each scan with the earlier scan of the same container, in either direction (in then out, or out then in).
   // A scan that only serves as the "before" of a later one is not a row of its own.
@@ -184,6 +189,7 @@ function CompareContent() {
     updateDefect(current.id, side, d.id, { review: { tolerated, billable, ...patch } });
   };
   const setAge = (d: DefectItem, age: DefectItem['age']) => {
+    if (!supervisor) return updateDefect(current.id, side, d.id, { age });
     const { tolerated } = reviewOf(d, rateCard.measure);
     updateDefect(current.id, side, d.id, { age, review: { tolerated, billable: !tolerated && age === 'NEW' } });
   };
@@ -192,7 +198,9 @@ function CompareContent() {
     decide(d, { tolerated, billable: !tolerated && d.isNewDamage });
   const setSeverity = (d: DefectItem, severity: SeverityLevel) => {
     const { tolerated, billable } = reviewOf(d, rateCard.measure);
-    updateDefect(current.id, side, d.id, { severity, label: defectLabel(d.type, severity), review: { tolerated, billable } });
+    const label = defectLabel(d.type, severity);
+    // Operator hanya membetulkan datanya; keputusannya diulang supervisor
+    updateDefect(current.id, side, d.id, { severity, label, ...(supervisor && { review: { tolerated, billable } }) });
   };
   const acceptSide = () => {
     for (const d of rows) if (!d.review) updateDefect(current.id, side, d.id, { review: defaultReview(d, rateCard.measure) });
@@ -343,6 +351,8 @@ function CompareContent() {
         action={
           locked ? (
             <span className="text-sm font-medium text-ok">Approved and locked</span>
+          ) : undecidedOnSide > 0 && !supervisor ? (
+            <span className="text-sm text-ink-2">A supervisor decides what is charged</span>
           ) : undecidedOnSide > 0 ? (
             <button type="button" onClick={acceptSide} className={btn.secondary}>
               <Check className="w-4 h-4" />
@@ -486,6 +496,7 @@ function CompareContent() {
                         <Choice
                           label={`Is finding ${d.markerNumber} normal wear`}
                           value={r.tolerated}
+                          disabled={!supervisor}
                           onChange={(v) => setTolerated(d, v)}
                           options={[
                             { text: 'Tolerated', tone: 'bg-ok-50 text-ok' },
@@ -496,10 +507,19 @@ function CompareContent() {
                       <td className="py-2.5 px-3">
                         <Choice
                           label={`Charge for finding ${d.markerNumber}`}
-                          value={r.billable}
-                          onChange={(v) => decide(d, v ? { billable: true, tolerated: false } : { billable: false })}
+                          value={supervisor || r.billable ? r.billable : !r.decided}
+                          disabled={!supervisor && r.decided && r.billable}
+                          onChange={(v) =>
+                            supervisor
+                              ? decide(d, v ? { billable: true, tolerated: false } : { billable: false })
+                              : v
+                                ? updateDefect(current.id, side, d.id, { review: undefined })
+                                : decide(d, { billable: false })
+                          }
                           options={[
-                            { text: 'Charge', tone: 'bg-brand text-white' },
+                            supervisor || (r.decided && r.billable)
+                              ? { text: 'Charge', tone: 'bg-brand text-white' }
+                              : { text: 'Supervisor decides', tone: 'bg-yard text-ink' },
                             { text: 'No charge', tone: 'bg-yard text-ink' },
                           ]}
                         />

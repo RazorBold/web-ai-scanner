@@ -61,16 +61,17 @@ async def updates(request: Request, user: dict = Depends(get_current_user)):
         )
         rates = (await cursor.fetchone())["rates"]
         cursor = await conn.execute(
-            """SELECT concat_ws('/', count(*), count(read_at)) AS messages,
-                count(*) FILTER (WHERE recipient_id = %(me)s AND read_at IS NULL) AS unread
+            """SELECT concat_ws('/', count(*), count(read_at), count(deleted_at)) AS messages,
+                count(*) FILTER (WHERE recipient_id = %(me)s AND read_at IS NULL
+                    AND deleted_at IS NULL) AS unread
             FROM messages WHERE %(me)s IN (sender_id, recipient_id)""",
             {"me": user["id"]},
         )
         counts = await cursor.fetchone()
         cursor = await conn.execute(
-            """SELECT m.id, m.sender_id, u.display_name AS sender_name, left(m.body, 140) AS body
+            """SELECT m.id, m.sender_id, u.display_name AS sender_name, left(m.body, 140) AS body, m.created_at
             FROM messages m JOIN users u ON u.id = m.sender_id
-            WHERE m.recipient_id = %s AND m.read_at IS NULL
+            WHERE m.recipient_id = %s AND m.read_at IS NULL AND m.deleted_at IS NULL
             ORDER BY m.created_at DESC, m.id DESC LIMIT 1""",
             (user["id"],),
         )
@@ -88,12 +89,15 @@ async def contacts(request: Request, user: dict = Depends(get_current_user)):
             f"""SELECT c.id, c.display_name, c.role_code, last.body AS last_body,
                 last.created_at AS last_at, last.sender_id = %(me)s AS last_mine,
                 last.read_at IS NOT NULL AS last_read, last.media_type AS last_file,
+                last.deleted AS last_deleted,
                 (SELECT count(*) FROM messages m WHERE m.sender_id = c.id
-                    AND m.recipient_id = %(me)s AND m.read_at IS NULL) AS unread
+                    AND m.recipient_id = %(me)s AND m.read_at IS NULL AND m.deleted_at IS NULL) AS unread
             FROM ({CONTACTS}) c
             LEFT JOIN LATERAL (
-                SELECT left(m.body, 140) AS body, m.created_at, m.sender_id, m.read_at, a.media_type
-                FROM messages m LEFT JOIN message_attachments a ON a.message_id = m.id
+                SELECT CASE WHEN m.deleted_at IS NULL THEN left(m.body, 140) END AS body, m.created_at,
+                    m.sender_id, m.read_at, a.media_type, m.deleted_at IS NOT NULL AS deleted
+                FROM messages m
+                LEFT JOIN message_attachments a ON a.message_id = m.id AND m.deleted_at IS NULL
                 WHERE (m.sender_id = c.id AND m.recipient_id = %(me)s)
                    OR (m.sender_id = %(me)s AND m.recipient_id = c.id)
                 ORDER BY m.created_at DESC, m.id DESC LIMIT 1
@@ -106,22 +110,25 @@ async def contacts(request: Request, user: dict = Depends(get_current_user)):
 
 @router.get("/messages/{other_id}")
 async def conversation(other_id: uuid.UUID, request: Request, user: dict = Depends(get_current_user)):
-    """200 pesan terakhir, dari yang paling lama."""
+    """200 pesan terakhir, dari yang paling lama. Isi pesan yang sudah dihapus tidak ikut dikirim."""
     async with request.app.state.db_pool.connection() as conn:
         cursor = await conn.execute(
             """SELECT * FROM (
-                SELECT m.id, m.sender_id <> %(other)s AS mine, m.body, m.created_at, m.read_at,
-                    m.inspection_id, i.container_number,
+                SELECT m.id, m.sender_id <> %(other)s AS mine, m.created_at, m.read_at,
+                    m.deleted_at IS NOT NULL AS deleted,
+                    CASE WHEN m.deleted_at IS NULL THEN m.body ELSE '' END AS body,
+                    i.id AS inspection_id, i.container_number,
                     CASE WHEN a.id IS NOT NULL THEN json_build_object('id', a.id, 'name', a.file_name,
                         'media_type', a.media_type, 'size', a.byte_size, 'width', a.width_px,
                         'height', a.height_px, 'has_caption', a.has_caption) END AS attachment,
                     CASE WHEN r.id IS NOT NULL THEN json_build_object('id', r.id,
-                        'mine', r.sender_id <> %(other)s, 'body', left(r.body, 140),
+                        'mine', r.sender_id <> %(other)s, 'deleted', r.deleted_at IS NOT NULL,
+                        'body', CASE WHEN r.deleted_at IS NULL THEN left(r.body, 140) ELSE '' END,
                         'media_type', ra.media_type) END AS reply_to
-                FROM messages m LEFT JOIN inspections i ON i.id = m.inspection_id
-                LEFT JOIN message_attachments a ON a.message_id = m.id
-                LEFT JOIN messages r ON r.id = m.reply_to_id
-                LEFT JOIN message_attachments ra ON ra.message_id = r.id
+                FROM messages m LEFT JOIN inspections i ON i.id = m.inspection_id AND m.deleted_at IS NULL
+                LEFT JOIN message_attachments a ON a.message_id = m.id AND m.deleted_at IS NULL
+                LEFT JOIN messages r ON r.id = m.reply_to_id AND m.deleted_at IS NULL
+                LEFT JOIN message_attachments ra ON ra.message_id = r.id AND r.deleted_at IS NULL
                 WHERE (m.sender_id = %(other)s AND m.recipient_id = %(me)s)
                    OR (m.sender_id = %(me)s AND m.recipient_id = %(other)s)
                 ORDER BY m.created_at DESC, m.id DESC LIMIT 200
@@ -151,7 +158,7 @@ async def check_recipient(conn, user: dict, other_id: uuid.UUID, inspection_id: 
     if reply_to_id:
         # Hanya pesan di percakapan ini, supaya isi percakapan orang lain tidak bisa dikutip
         cursor = await conn.execute(
-            """SELECT 1 FROM messages WHERE id = %(id)s
+            """SELECT 1 FROM messages WHERE id = %(id)s AND deleted_at IS NULL
                 AND ((sender_id = %(me)s AND recipient_id = %(other)s)
                   OR (sender_id = %(other)s AND recipient_id = %(me)s))""",
             {"id": reply_to_id, "me": user["id"], "other": other_id},
@@ -237,7 +244,8 @@ async def open_file(attachment_id: uuid.UUID, request: Request, user: dict = Dep
         cursor = await conn.execute(
             """SELECT a.object_key, a.file_name, a.media_type, a.width_px IS NOT NULL AS image
             FROM message_attachments a JOIN messages m ON m.id = a.message_id
-            WHERE a.id = %(id)s AND %(me)s IN (m.sender_id, m.recipient_id)""",
+            WHERE a.id = %(id)s AND m.deleted_at IS NULL
+                AND %(me)s IN (m.sender_id, m.recipient_id)""",
             {"id": attachment_id, "me": user["id"]},
         )
         found = await cursor.fetchone()
@@ -251,6 +259,20 @@ async def open_file(attachment_id: uuid.UUID, request: Request, user: dict = Dep
                  "Content-Security-Policy": "default-src 'none'; sandbox",
                  "X-Content-Type-Options": "nosniff"},
     )
+
+
+@router.delete("/messages/{message_id}")
+async def delete_message(message_id: uuid.UUID, request: Request, user: dict = Depends(get_current_user)):
+    """Hapus pesan sendiri untuk kedua pihak. Barisnya tetap ada di database sebagai bukti."""
+    async with request.app.state.db_pool.connection() as conn:
+        cursor = await conn.execute(
+            """UPDATE messages SET deleted_at = coalesce(deleted_at, statement_timestamp())
+            WHERE id = %s AND sender_id = %s""",
+            (message_id, user["id"]),
+        )
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Pesan tidak ditemukan")
+    return {"status": "deleted"}
 
 
 @router.post("/messages/{other_id}/read")

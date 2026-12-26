@@ -222,7 +222,9 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 		let scansVersion: string | null = null;
 		let readCount: number | null = null;
 		let ratesVersion: string | null | undefined;
-		let latestMessage: string | null | undefined;
+		// Waktu pesan terbaru yang sudah diketahui. Waktu, bukan id, supaya pesan lama tidak diumumkan
+		// lagi saat pesan sesudahnya dihapus
+		let latestMessage: number | undefined;
 		let known: Map<string, ReviewStatus> | null = null;
 
 		const notify = (notice: Notice) =>
@@ -269,7 +271,8 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 				setUnreadMessages(now.unread);
 				setMessagesVersion(now.messages);
 				const latest = now.latest;
-				if (latest && latestMessage !== undefined && latest.id !== latestMessage) {
+				const latestAt = latest ? Date.parse(latest.created_at) : 0;
+				if (latest && latestMessage !== undefined && latestAt > latestMessage) {
 					notify({
 						id: `message-${latest.id}`,
 						title: `Message from ${latest.sender_name}`,
@@ -277,7 +280,7 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 						href: `/messages?to=${latest.sender_id}`,
 					});
 				}
-				latestMessage = latest?.id ?? latestMessage ?? null;
+				latestMessage = Math.max(latestAt, latestMessage ?? 0);
 
 				if (now.read_alerts !== readCount) {
 					const read = await fetchReadAlerts();

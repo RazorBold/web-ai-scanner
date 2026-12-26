@@ -283,7 +283,7 @@ export default function RepairRatesPage() {
             <button type="button" onClick={save} disabled={!draft || saving} className={btn.primary}>{saving ? 'Saving…' : 'Save rates'}</button>
           </div>
         ) : (
-          <p className="text-sm text-ink-3">Only a supervisor or admin can change these.</p>
+          <p className="text-sm text-ink-3">Only an admin can change these.</p>
         )}
         {error && <p role="alert" className="w-full text-sm text-stop">{error}</p>}
       </div>

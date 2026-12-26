@@ -12,20 +12,23 @@ export interface Contact {
   last_read: boolean | null;
   /** Jenis file kalau pesan terakhirnya berisi lampiran. */
   last_file: string | null;
+  last_deleted: boolean | null;
   unread: number;
 }
 
 export interface Message {
   id: string;
   mine: boolean;
+  /** Kosong kalau pesannya sudah dihapus pengirimnya. */
   body: string;
+  deleted: boolean;
   created_at: string;
   read_at: string | null;
   inspection_id: string | null;
   container_number: string | null;
   attachment: Attachment | null;
   /** Pesan yang dibalas. Isinya dipotong. */
-  reply_to: { id: string; mine: boolean; body: string; media_type: string | null } | null;
+  reply_to: { id: string; mine: boolean; deleted: boolean; body: string; media_type: string | null } | null;
 }
 
 /** Yang ikut pesan: scan yang dibicarakan dan pesan yang dibalas. */
@@ -51,12 +54,12 @@ export interface Updates {
   scans: string;
   /** Nilainya berganti setiap ada tarif baru. */
   rates: string | null;
-  /** Nilainya berganti setiap ada pesan baru atau pesan dibaca. */
+  /** Nilainya berganti setiap ada pesan baru, dibaca, atau dihapus. */
   messages: string;
   unread: number;
   /** Jumlah alert yang sudah dibaca akun ini, di perangkat mana pun. */
   read_alerts: number;
-  latest: { id: string; sender_id: string; sender_name: string; body: string } | null;
+  latest: { id: string; sender_id: string; sender_name: string; body: string; created_at: string } | null;
 }
 
 /** Login sudah berakhir, jadi pembaruan otomatis harus berhenti. */
@@ -130,6 +133,12 @@ export function sendFile(contactId: string, file: File, caption: string, about: 
     xhr.onerror = () => reject(new SaveError(failure(0)));
     xhr.send(form);
   });
+}
+
+/** Menghapus pesan sendiri, untuk pengirim dan penerima. */
+export async function deleteMessage(id: string) {
+  const res = await fetch(`/api/data/messages/${id}`, { method: "DELETE" }).catch(() => null);
+  if (!res?.ok) throw new SaveError(res?.status === 404 ? "The message was not found." : failure(res?.status ?? 0));
 }
 
 export const markRead = (contactId: string) => fetch(`/api/data/messages/${contactId}/read`, { method: "POST", headers: BACKGROUND });

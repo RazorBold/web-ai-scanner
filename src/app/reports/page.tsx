@@ -6,6 +6,7 @@ import { TelkomLogo } from "@/components/Theme";
 import { useSearchParams } from "next/navigation";
 import { AlertTriangle, Check, GitCompare, Printer } from "lucide-react";
 import { useScanner } from "@/context/ScannerContext";
+import { useSession } from "@/lib/auth";
 import {
 	CameraCapture,
 	ContainerSide,
@@ -267,6 +268,7 @@ function ReportContent() {
 		updateInspectionStatus,
 		getInspectionTotals,
 	} = useScanner();
+	const session = useSession();
 
 	// ✅ SEMUA HOOKS DI ATAS — urutan sama setiap render
 	const [selectedId, setSelectedId] = useState(
@@ -362,22 +364,26 @@ function ReportContent() {
 					</select>
 				</div>
 				<div className='flex flex-wrap items-center gap-2'>
-					<button
-						type='button'
-						onClick={() => updateInspectionStatus(report.id, "Flagged")}
-						disabled={report.status !== "To Be Reviewed"}
-						className={`${btn.secondary} hover:border-stop hover:text-stop`}>
-						<AlertTriangle className='w-4 h-4' />
-						{report.status === "Flagged" ? "Flagged" : "Flag"}
-					</button>
-					<button
-						type='button'
-						onClick={() => updateInspectionStatus(report.id, "Approved")}
-						className={btn.secondary}
-						disabled={report.status === "Approved"}>
-						<Check className='w-4 h-4' />
-						{report.status === "Approved" ? "Approved" : "Approve"}
-					</button>
+					{session?.supervisor && (
+						<>
+							<button
+								type='button'
+								onClick={() => updateInspectionStatus(report.id, "Flagged")}
+								disabled={report.status !== "To Be Reviewed"}
+								className={`${btn.secondary} hover:border-stop hover:text-stop`}>
+								<AlertTriangle className='w-4 h-4' />
+								{report.status === "Flagged" ? "Flagged" : "Flag"}
+							</button>
+							<button
+								type='button'
+								onClick={() => updateInspectionStatus(report.id, "Approved")}
+								className={btn.secondary}
+								disabled={report.status === "Approved"}>
+								<Check className='w-4 h-4' />
+								{report.status === "Approved" ? "Approved" : "Approve"}
+							</button>
+						</>
+					)}
 					<button
 						type='button'
 						onClick={() => window.print()}

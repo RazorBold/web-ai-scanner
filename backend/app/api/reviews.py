@@ -56,7 +56,7 @@ class DefectPatch(BaseModel):
     length_cm: float | None = Field(default=None, ge=0, le=5000)
     depth_mm: float | None = Field(default=None, ge=0, le=1000)
     to_metal: bool | None = None
-    review: Decision | None = None
+    review: Decision | None = None  # null berarti keputusannya dibatalkan
 
 
 class MarkerIn(DefectIn):
@@ -85,7 +85,7 @@ async def editing(request: Request, user: dict, inspection_id: uuid.UUID):
     try:
         async with request.app.state.db_pool.connection() as conn:
             cursor = await conn.execute(
-                """SELECT id, site_id, status, container_number, iso_code, trailer_plate,
+                """SELECT id, site_id, gate_id, status, container_number, iso_code, trailer_plate,
                     evidence_version, next_marker_no,
                     lock_inspection_grant(%s, site_id, gate_id, captured_by_user_id) AS allowed
                 FROM inspections WHERE id = %s AND site_id = ANY(%s) FOR UPDATE""",
@@ -101,6 +101,11 @@ async def editing(request: Request, user: dict, inspection_id: uuid.UUID):
             yield conn, scan
     except psycopg.errors.CheckViolation as exc:
         raise HTTPException(status_code=409, detail="Perubahan ditolak aturan database") from exc
+
+
+def is_supervisor(user: dict, scan: dict) -> bool:
+    return any(g["role_code"] == "SUPERVISOR" and g["site_id"] == scan["site_id"]
+               and g["gate_id"] in (None, scan["gate_id"]) for g in user["grants"])
 
 
 async def touch(conn, scan: dict, evidence: bool) -> None:
@@ -218,6 +223,14 @@ async def edit_defect(inspection_id: uuid.UUID, defect_id: uuid.UUID, body: Defe
                       request: Request, user: dict = Depends(get_current_user)):
     async with editing(request, user, inspection_id) as (conn, scan):
         old = await get_defect(conn, scan, defect_id)
+        # Operator hanya boleh memutuskan tidak ditagih, dan tidak mengganti tagihan supervisor
+        if body.review and not is_supervisor(user, scan):
+            cursor = await conn.execute(
+                "SELECT 1 FROM defect_reviews WHERE defect_id = %s AND billable AND invalidated_at IS NULL",
+                (defect_id,),
+            )
+            if body.review.billable or await cursor.fetchone():
+                raise HTTPException(status_code=403, detail="Tagihan hanya diputuskan supervisor")
         sent = body.model_dump(exclude_unset=True, exclude={"review"})
         new = dict(old)
         for name, column in (("type", "damage_type"), ("severity", "severity"),
@@ -262,6 +275,14 @@ async def edit_defect(inspection_id: uuid.UUID, defect_id: uuid.UUID, body: Defe
                 WHERE defect_id = %s AND invalidated_at IS NULL""",
                 (defect_id,),
             )
+        if "review" in body.model_fields_set and body.review is None:
+            cursor = await conn.execute(
+                """UPDATE defect_reviews SET invalidated_at = statement_timestamp()
+                WHERE defect_id = %s AND invalidated_at IS NULL""",
+                (defect_id,),
+            )
+            if cursor.rowcount:
+                changes["review"] = None
         if body.review:
             await save_decision(conn, scan, user, defect_id, body.review)
             changes["review"] = body.review.model_dump()
@@ -291,6 +312,8 @@ async def delete_defect(inspection_id: uuid.UUID, defect_id: uuid.UUID, request:
 async def set_status(inspection_id: uuid.UUID, body: StatusIn, request: Request,
                      user: dict = Depends(get_current_user)):
     async with editing(request, user, inspection_id) as (conn, scan):
+        if not is_supervisor(user, scan):
+            raise HTTPException(status_code=403, detail="Hanya supervisor yang boleh Approve atau Flag")
         if body.status == scan["status"]:
             return {"status": "saved"}
         number = scan["container_number"]

@@ -103,7 +103,7 @@ class RatesIn(Strict):
 def rates_site(user: dict) -> tuple[uuid.UUID, bool]:
     """Lokasi yang tarifnya dipakai akun ini, dan boleh tidaknya mengubah."""
     for grant in user["grants"]:
-        if grant["role_code"] in ("SUPERVISOR", "ADMIN"):
+        if grant["role_code"] == "ADMIN":
             return grant["site_id"], True
     if user["grants"]:
         return user["grants"][0]["site_id"], False
@@ -134,7 +134,7 @@ async def list_rates(request: Request, user: dict = Depends(get_current_user)):
 async def save_rates(body: RatesIn, request: Request, user: dict = Depends(get_current_user)):
     site_id, can_edit = rates_site(user)
     if not can_edit:
-        raise HTTPException(status_code=403, detail="Hanya supervisor atau admin yang boleh mengubah tarif")
+        raise HTTPException(status_code=403, detail="Hanya admin yang boleh mengubah tarif")
     rules = body.rules.model_dump()
     async with request.app.state.db_pool.connection() as conn:
         # Dikunci, supaya dua orang yang menyimpan bersamaan tidak saling menimpa

@@ -68,7 +68,7 @@ Nomor kontainer harus 4 huruf dan 7 angka. Tulisan **Check digit matches** berar
 | **Repair rates** | Harga yang dipakai untuk perkiraan biaya |
 | **CCTV** | Menonton gate, mengambil gambar untuk diperiksa, dan memutar ulang rekaman |
 | **Messages** | Pesan antara petugas dan supervisor |
-| Ikon lonceng | Scan yang punya kerusakan atau tiang bengkok dan belum direview, termasuk yang bertambah rusak. Petugas juga diberi tahu saat scan miliknya di-approve atau di-flag. Tanda sudah dibaca mengikuti akun, jadi sama di semua perangkat |
+| Ikon lonceng | Untuk semua akun: scan yang punya kerusakan atau tiang bengkok dan belum direview, termasuk yang bertambah rusak. Scan tanpa temuan tidak muncul di sini; cari di **History** dengan status **Needs review**. Petugas juga diberi tahu saat scan miliknya di-approve atau di-flag. Tanda sudah dibaca mengikuti akun, jadi sama di semua perangkat |
 
 Agar **Entry vs exit** bisa membandingkan, scan kontainer yang sama dua kali: sekali dengan stage **At entry**, sekali dengan **At exit**. Urutannya bebas: scan yang lebih lama menjadi **Before**, yang lebih baru menjadi **After**.
 
@@ -125,7 +125,8 @@ flowchart LR
 2. Tulis pesannya, lalu tekan **Enter**. Untuk baris baru, tekan **Shift + Enter**.
 3. Untuk mengirim file, klik ikon penjepit kertas, lalu pilih **Photo** atau **Document**. File juga bisa diseret ke percakapan, dan gambar bisa ditempel dengan **Ctrl + V**. Maksimal 10 file sekali kirim.
 4. Untuk membalas satu pesan, klik tanda panah di sampingnya atau klik pesannya dua kali. Klik **X** untuk batal. Klik kutipan di pesan balasan untuk melihat pesan aslinya.
-5. Klik gambar di percakapan untuk memperbesarnya. Klik dokumen untuk mengunduhnya.
+5. Untuk menghapus pesan Anda sendiri, klik ikon tempat sampah di sampingnya. Pesannya hilang untuk Anda dan lawan bicara, dan diganti tulisan **Message deleted**. Ini tidak bisa dibatalkan.
+6. Klik gambar di percakapan untuk memperbesarnya. Klik dokumen untuk mengunduhnya.
 
 | Yang bisa dikirim | Jenis |
 |---|---|
@@ -134,9 +135,38 @@ flowchart LR
 
 Ukurannya maksimal 15 MB per file. Dokumen yang berisi macro ditolak. Hanya Anda dan lawan bicara yang bisa membuka filenya. File tidak dipindai antivirus, jadi jangan buka dokumen yang tidak Anda kenali.
 
-Petugas bisa berkirim pesan dengan supervisor, dan sesama supervisor. Sesama petugas tidak bisa. Yang muncul di daftar hanya orang yang boleh Anda kirimi pesan. Pesan yang sudah terkirim tidak bisa diubah atau dihapus.
+Petugas bisa berkirim pesan dengan supervisor, dan sesama supervisor. Sesama petugas tidak bisa. Yang muncul di daftar hanya orang yang boleh Anda kirimi pesan. Pesan yang sudah terkirim tidak bisa diubah, dan pesan orang lain tidak bisa dihapus. Pesan yang dihapus masih tersimpan di database sebagai bukti.
+
+Percakapan dengan pesan terbaru selalu paling atas. Yang belum dibaca ditulis tebal.
 
 ## 4. Periksa dan setujui
+
+```mermaid
+flowchart LR
+    A[Petugas menyimpan scan] --> B[Petugas membetulkan<br/>data yang salah]
+    B --> C[Supervisor memutuskan<br/>wajar atau ditagih]
+    C --> D{Sudah benar?}
+    D -- Belum --> E[Flag]
+    E --> B
+    D -- Sudah --> F[Approve, scan terkunci]
+```
+
+Supervisor bisa mencari scan yang menunggu di **History**, dengan status **Needs review**.
+
+Semua akun memakai halaman yang sama. Yang berbeda adalah haknya:
+
+| | Petugas (operator) | Supervisor | Admin |
+|---|---|---|---|
+| Melihat scan dan laporan | Semua scan di deponya | Semua scan di deponya | Semua scan di deponya |
+| Membuat scan | Ya | Ya | Tidak |
+| Mengoreksi scan | Hanya yang dibuatnya sendiri | Semua scan di deponya | Tidak |
+| Memutuskan tidak ditagih | Hanya scan yang dibuatnya sendiri | Semua scan di deponya | Tidak |
+| Memutuskan wajar atau ditagih | Tidak | Ya | Tidak |
+| Approve dan Flag | Tidak | Ya | Tidak |
+| Mengubah harga | Tidak, hanya melihat | Tidak, hanya melihat | Ya |
+| Berkirim pesan | Ke supervisor | Ke petugas dan supervisor lain | Tidak |
+
+Satu akun bisa punya lebih dari satu peran, misalnya admin sekaligus supervisor. Haknya digabung.
 
 Semua perubahan berikut **langsung tersimpan** ke database, tanpa tombol simpan tambahan:
 
@@ -145,11 +175,12 @@ Semua perubahan berikut **langsung tersimpan** ke database, tanpa tombol simpan 
 | Nomor, tipe, dan plat | **Gate inspection**, tombol **Correct** |
 | Kotak kerusakan: tambah, ubah, hapus | **Gate inspection**, centang **Edit markers** |
 | Kerusakan baru atau lama, ukuran, tingkat, wajar atau tidak, ditagih atau tidak | **Entry vs exit** |
-| Approve dan Flag | **Gate inspection** atau **Survey reports** |
+| Approve dan Flag (supervisor) | **Gate inspection** atau **Survey reports** |
 
 - Tulisan **Saving changes** berarti perubahan masih dikirim. Tunggu sampai kembali menjadi **Database connected** sebelum menutup halaman.
 - Tulisan **Not saved** berarti perubahan gagal disimpan. Layar kembali menampilkan isi database, jadi ulangi perubahannya.
 - Kalau jenis, ukuran, atau tingkat kerusakan diubah, keputusan sebelumnya batal dan perlu diputuskan lagi.
+- Di **Entry vs exit**, petugas hanya bisa memilih **Supervisor decides** atau **No charge**. Kalau supervisor sudah memilih **Charge**, petugas tidak bisa menggantinya.
 - **Flag** menandai scan yang bermasalah. Scan masih bisa dibetulkan, lalu disetujui.
 - **Approve** mengunci scan sebagai bukti. **Setelah itu scan tidak bisa diubah lagi**, termasuk oleh admin. Kerusakan yang belum diputuskan memakai saran aplikasi, dan jumlahnya disebutkan sebelum Anda menyetujui.
 
@@ -157,7 +188,7 @@ Nama petugas dan waktunya tercatat di setiap perubahan.
 
 ### Mengubah harga
 
-Hanya supervisor dan admin yang bisa mengubah harga.
+Hanya admin yang bisa mengubah harga.
 
 1. Buka **Repair rates**, lalu ubah harganya. Lihat contoh hasilnya di **Try a calculation**.
 2. Centang **These are the depot's official prices** kalau itu memang tarif resmi. Selama belum dicentang, laporan menulis bahwa harganya contoh.
@@ -188,4 +219,5 @@ Harga baru berlaku untuk scan berikutnya. **Scan lama tetap memakai harga saat s
 | "Deteksi kerusakan gagal" | Kalau ada tombol **Re-analyse photo**, klik lalu pilih fotonya lagi. Kalau tidak ada, klik **Analyse photo** sekali lagi |
 | "Data scan ditolak" | Periksa nomor kontainer: 4 huruf, 7 angka, dan check digit harus cocok |
 | "Scan gagal disimpan" | Jangan refresh. Klik **Finish inspection & submit** lagi. Kalau tetap gagal, hubungi admin |
+| "Your account is not allowed to change this scan" | Scan itu dibuat orang lain, atau perubahannya hanya boleh dilakukan supervisor. Kirim pesan ke supervisor |
 | "Scans could not be loaded from the database" | Refresh halaman. Kalau tetap muncul, hubungi admin |

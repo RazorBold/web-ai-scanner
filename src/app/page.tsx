@@ -16,6 +16,7 @@ import {
 	ShieldAlert,
 } from "lucide-react";
 import { useScanner } from "@/context/ScannerContext";
+import { useSession } from "@/lib/auth";
 import { ConditionSummary } from "@/components/Condition";
 import { findPreviousScan } from "@/lib/pairing";
 import { ContainerViewport } from "@/components/ContainerViewport";
@@ -186,6 +187,7 @@ export default function GateInspectionPage() {
 		getSideTotals,
 		saving,
 	} = useScanner();
+	const session = useSession();
 	const rateCard = rateCardOf(activeInspection);
 
 	/* ================================================================ */
@@ -575,30 +577,38 @@ export default function GateInspectionPage() {
 								/>
 							</div>
 						</div>
-						<div className='mt-4 grid grid-cols-2 gap-2'>
-							<button
-								type='button'
-								onClick={() =>
-									updateInspectionStatus(activeInspection.id, "Approved")
-								}
-								className={btn.primary}
-								disabled={activeInspection.status === "Approved"}>
-								<Check className='w-4 h-4' />
-								{activeInspection.status === "Approved"
-									? "Approved"
-									: "Approve"}
-							</button>
-							<button
-								type='button'
-								onClick={() =>
-									updateInspectionStatus(activeInspection.id, "Flagged")
-								}
-								disabled={locked || activeInspection.status === "Flagged"}
-								className={`${btn.secondary} hover:border-stop hover:text-stop`}>
-								<AlertTriangle className='w-4 h-4' />
-								{activeInspection.status === "Flagged" ? "Flagged" : "Flag"}
-							</button>
-						</div>
+						{session?.supervisor ? (
+							<div className='mt-4 grid grid-cols-2 gap-2'>
+								<button
+									type='button'
+									onClick={() =>
+										updateInspectionStatus(activeInspection.id, "Approved")
+									}
+									className={btn.primary}
+									disabled={activeInspection.status === "Approved"}>
+									<Check className='w-4 h-4' />
+									{activeInspection.status === "Approved"
+										? "Approved"
+										: "Approve"}
+								</button>
+								<button
+									type='button'
+									onClick={() =>
+										updateInspectionStatus(activeInspection.id, "Flagged")
+									}
+									disabled={locked || activeInspection.status === "Flagged"}
+									className={`${btn.secondary} hover:border-stop hover:text-stop`}>
+									<AlertTriangle className='w-4 h-4' />
+									{activeInspection.status === "Flagged" ? "Flagged" : "Flag"}
+								</button>
+							</div>
+						) : (
+							<p className='mt-4 text-sm text-ink-2'>
+								{activeInspection.status === "To Be Reviewed"
+									? "Waiting for a supervisor to approve or flag this scan."
+									: `${activeInspection.status}${activeInspection.reviewedBy ? ` by ${activeInspection.reviewedBy}` : ""}.`}
+							</p>
+						)}
 					</Box>
 				</div>
 

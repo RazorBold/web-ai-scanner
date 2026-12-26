@@ -6,6 +6,8 @@ export interface Session {
   username: string;
   name: string;
   role: string;
+  /** Approve, Flag, dan tagihan; backend tetap memeriksanya lagi. */
+  supervisor: boolean;
 }
 
 interface MeResponse {
@@ -30,7 +32,7 @@ async function load() {
     if (!res.ok) return update(null);
     const me = (await res.json()) as MeResponse;
     const role = ROLES.find(([code]) => me.grants.some((g) => g.role_code === code));
-    update({ username: me.login_key, name: me.display_name, role: role?.[1] ?? '' });
+    update({ username: me.login_key, name: me.display_name, role: role?.[1] ?? '', supervisor: me.grants.some((g) => g.role_code === 'SUPERVISOR') });
   } catch {
     update(null);
   }

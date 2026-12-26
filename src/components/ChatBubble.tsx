@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { Check, CheckCheck, Download, FileText, Image as ImageIcon, Reply, X } from 'lucide-react';
+import { Ban, Check, CheckCheck, Download, FileText, Image as ImageIcon, Reply, Trash2, X } from 'lucide-react';
 import { attachmentUrl, type Attachment, type Message } from '@/lib/messages';
 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
@@ -42,7 +42,15 @@ function FileCard({ file }: { file: Attachment }) {
   );
 }
 
-/** Kutipan pesan yang dibalas, di gelembung dan di atas kotak tulis. */
+export function Deleted() {
+  return (
+    <span className="inline-flex items-center gap-1.5 italic text-ink-3">
+      <Ban className="h-3.5 w-3.5 shrink-0" />Message deleted
+    </span>
+  );
+}
+
+/** Kutipan pesan yang dibalas, di gelembung dan di atas kotak tulis. Tanpa isi berarti sudah dihapus. */
 export function Quote({ name, body, mediaType }: { name: string; body: string; mediaType: string | null }) {
   const Icon = mediaType?.startsWith('image/') ? ImageIcon : FileText;
   return (
@@ -50,16 +58,17 @@ export function Quote({ name, body, mediaType }: { name: string; body: string; m
       <span className="block truncate text-sm font-semibold text-harbor">{name}</span>
       <span className="flex items-center gap-1 text-sm text-ink-2">
         {mediaType && <Icon className="h-3.5 w-3.5 shrink-0" />}
-        <span className="line-clamp-2 break-words">{body}</span>
+        {body ? <span className="line-clamp-2 break-words">{body}</span> : <Deleted />}
       </span>
     </>
   );
 }
 
-export function ChatBubble({ message: m, otherName, onReply, onOpenReplied, onOpenScan, onOpenImage }: {
+export function ChatBubble({ message: m, otherName, onReply, onDelete, onOpenReplied, onOpenScan, onOpenImage }: {
   message: Message;
   otherName: string;
   onReply: (message: Message) => void;
+  onDelete: (message: Message) => void;
   /** Kosong kalau pesan yang dibalas sudah terlalu lama untuk ditampilkan. */
   onOpenReplied?: () => void;
   onOpenScan: (id: string) => void;
@@ -67,8 +76,8 @@ export function ChatBubble({ message: m, otherName, onReply, onOpenReplied, onOp
 }) {
   const file = m.attachment;
   return (
-    <div id={`message-${m.id}`} onDoubleClick={() => onReply(m)} className={`group flex items-center gap-1 rounded-lg ${m.mine ? 'flex-row-reverse' : ''}`}>
-      <div className={`max-w-[85%] rounded-lg p-1.5 text-[15px] shadow-sm sm:max-w-[70%] ${m.mine ? 'rounded-tr-none bg-harbor-50 text-ink' : 'rounded-tl-none border border-line bg-paper text-ink'}`}>
+    <div id={`message-${m.id}`} onDoubleClick={() => !m.deleted && onReply(m)} className={`group flex items-center gap-1 rounded-lg ${m.mine ? 'flex-row-reverse' : ''}`}>
+      <div className={`min-w-0 max-w-[calc(100%-5rem)] rounded-lg p-1.5 text-[15px] shadow-sm sm:max-w-[70%] ${m.mine ? 'rounded-tr-none bg-harbor-50 text-ink' : 'rounded-tl-none border border-line bg-paper text-ink'}`}>
         {m.reply_to && (
           <button
             type="button"
@@ -106,23 +115,27 @@ export function ChatBubble({ message: m, otherName, onReply, onOpenReplied, onOp
         )}
         {file && !file.width && <FileCard file={file} />}
         <div className="flex flex-wrap items-end justify-end gap-x-2 px-1.5 pt-1">
-          {(!file || file.has_caption) && <p className="mr-auto min-w-0 whitespace-pre-wrap break-words">{m.body}</p>}
+          {m.deleted && <span className="mr-auto"><Deleted /></span>}
+          {!m.deleted && (!file || file.has_caption) && <p className="mr-auto min-w-0 whitespace-pre-wrap break-words">{m.body}</p>}
           <span className="flex items-center gap-1 text-xs text-ink-3">
             {clock(m.created_at)}
-            {m.mine && <Ticks read={m.read_at !== null} />}
+            {m.mine && !m.deleted && <Ticks read={m.read_at !== null} />}
           </span>
         </div>
       </div>
       {/* Di layar sentuh selalu terlihat, karena tidak ada kursor untuk memunculkannya */}
-      <button
-        type="button"
-        onClick={() => onReply(m)}
-        aria-label="Reply to this message"
-        title="Reply"
-        className="shrink-0 rounded-full p-2 text-ink-3 hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 pointer-fine:opacity-0"
-      >
-        <Reply className="h-4 w-4" />
-      </button>
+      {!m.deleted && (
+        <div className="flex shrink-0 text-ink-3 focus-within:opacity-100 group-hover:opacity-100 pointer-fine:opacity-0">
+          <button type="button" onClick={() => onReply(m)} aria-label="Reply to this message" title="Reply" className="rounded-full p-2 hover:text-ink">
+            <Reply className="h-4 w-4" />
+          </button>
+          {m.mine && (
+            <button type="button" onClick={() => onDelete(m)} aria-label="Delete this message" title="Delete" className="rounded-full p-2 hover:text-stop">
+              <Trash2 className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
