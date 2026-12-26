@@ -175,6 +175,7 @@ Tarif disimpan di tabel `rate_versions`. Setiap perubahan menjadi versi baru, da
 11. **Tampilan baru.** Semua halaman memakai satu gaya dan komponen bersama, halaman **Gate inspection** dibagi tiga, dan ada halaman **Sync & rates**. Backend, alamat API, dan tabel tidak berubah, jadi pemasangannya cukup mengganti frontend.
 12. **Dashboard per peran.** Halaman pertama berbeda untuk operator, supervisor, dan admin. Halaman **Gate inspection** pindah dari `/` ke `/inspection`.
 13. **Kelola akun.** Admin menambah operator dan supervisor, mengganti password, dan menonaktifkan akun dari halaman **Accounts**.
+14. **Atur kamera.** Admin menyambungkan CCTV, memilih kondisi cuaca, dan mengalibrasi ukuran dari halaman **Camera setup**.
 14. **Pemasangan.** Frontend, backend, server video, dan pemindai berjalan sebagai container Docker.
 
 ### Perubahan tabel `defects`
@@ -292,6 +293,11 @@ stateDiagram-v2
 | GET, POST | `/api/accounts` | Baca daftar akun, atau tambah operator dan supervisor. Hanya admin |
 | POST | `/api/accounts/{id}/status` | Aktifkan atau nonaktifkan akun. Hanya admin |
 | POST | `/api/accounts/{id}/password` | Ganti password akun. Hanya admin |
+| GET | `/api/camera-settings` | Setelan delapan kamera, tanpa username dan passwordnya. Hanya admin |
+| POST | `/api/camera-settings/{kamera}/address` | Isi, ganti, atau lepas alamat RTSP. Hanya admin |
+| POST | `/api/camera-settings/{kamera}/conditions` | Pilih kondisi cuaca. Hanya admin |
+| POST, DELETE | `/api/camera-settings/{kamera}/calibration` | Simpan atau hapus kalibrasi. Hanya admin |
+| GET | `/api/camera-settings/{kamera}/picture` | Satu gambar terbaru, untuk memeriksa dan mengalibrasi. Hanya admin |
 | GET | `/api/updates` | Tanda ada data atau pesan baru, ditanya browser setiap 3 detik |
 | GET | `/api/messages` | Daftar orang yang bisa dikirimi pesan, dan pesan terakhirnya |
 | GET, POST | `/api/messages/{user_id}` | Baca atau kirim pesan, termasuk balasan (`reply_to_id`) |
@@ -315,6 +321,7 @@ stateDiagram-v2
 | `sites`, `gates` | Lokasi dan gate |
 | `inspection_lineages`, `inspections` | Data scan |
 | `captures`, `file_assets` | Foto setiap sisi |
+| `cameras` | Alamat, kondisi cuaca, dan kalibrasi setiap kamera |
 | `defects` | Kerusakan. Yang dihapus hanya disembunyikan |
 | `defect_reviews` | Keputusan wajar atau ditagih |
 | `messages` | Pesan petugas dan supervisor |
@@ -345,7 +352,7 @@ Semua tabel ada di skema `scanner`.
 | `src/lib/backend.ts` | Meneruskan permintaan ke backend, dan menolak yang mencurigakan |
 | `src/lib/messages.ts`, `src/components/ChatBubble.tsx` | Pesan dan lampiran |
 | `backend/app/main.py` | Awal program backend, OCR, dan deteksi |
-| `backend/app/api/` | Alamat API, satu file per bagian. `reviews.py` menyimpan koreksi, keputusan, dan persetujuan. `rates.py` menyimpan tarif, `accounts.py` mengelola akun |
+| `backend/app/api/` | Alamat API, satu file per bagian. `reviews.py` menyimpan koreksi, keputusan, dan persetujuan. `rates.py` menyimpan tarif, `accounts.py` mengelola akun, `camera_settings.py` mengatur kamera |
 | `backend/app/gate_scanner.py` | Pemindai otomatis CCTV, dijalankan sebagai container terpisah |
 | `backend/migrations/` | Skrip SQL perubahan tabel, dijalankan berurutan |
 | `backend/app/core/` | Pengaturan dan koneksi database. `measure.py` menghitung luas dan keparahan, dan harus sama dengan `src/lib/measure.ts`. `uploads.py` memeriksa file, `limits.py` membatasi ukuran dan percobaan login |
@@ -466,11 +473,30 @@ Server video memakai [MediaMTX](https://github.com/bluenviron/mediamtx) dengan p
 
 `{kamera}` adalah `rear`, `left`, `right`, atau `top`.
 
-- **Alamat kamera** diisi lewat environment container server video, misalnya `MTX_PATHS_REAR_SOURCE`. Alamat itu berisi password, jadi jangan ditulis di repository.
+- **Alamat kamera** diisi admin di halaman **Camera setup**. Lihat [Setelan kamera](#setelan-kamera).
 - **Format video** harus H.264. Banyak browser tidak bisa memutar H.265.
 - **Status kamera** dihitung dari server video. `unstable` berarti ada jeda di rekaman 10 menit terakhir. `down` berarti mati padahal alamatnya sudah diisi, atau ada rekamannya dalam 24 jam terakhir. Selain itu `off`.
 - **Waktu scan CCTV** diambil dari jam gambarnya (`taken_at`), bukan jam disimpan, supaya urutan masuk dan keluar benar meski gambarnya dari rekaman.
 - **Rekaman** disimpan 24 jam. Ubah `recordDeleteAfter` sesuai sisa disk server.
+
+### Setelan kamera
+
+Admin mengaturnya di halaman **Camera setup**, untuk empat kamera jalur keluar dan empat kamera jalur masuk (`entry_rear`, `entry_left`, `entry_right`, `entry_top`). SQL-nya ada di `backend/migrations/010_cameras.sql`. Jalankan **sebelum** memasang backend yang memakainya. Skrip ini hanya menambah tabel `cameras` dan satu kolom kosong di `captures`; data lama tidak diubah.
+
+- **Alamat RTSP** disimpan di tabel `cameras`, lalu dipasang ke server video lewat API-nya. Server video lupa alamat itu setiap dinyalakan ulang, jadi backend mencocokkannya lagi setiap 15 detik.
+- **Password kamera** ikut tersimpan di database tanpa enkripsi, karena server video harus memakainya. Password itu tidak pernah dikirim balik ke browser dan tidak masuk log atau catatan perubahan. Pakai akun kamera yang hanya bisa menonton.
+- **Kondisi cuaca** mengolah gambar sebelum dibaca AI: `RAIN` menghilangkan bintik, `GLARE` meratakan terang, `NIGHT_IR` menghaluskan lalu meratakan. `DAYLIGHT` tidak mengubah apa pun. Foto yang disimpan sebagai bukti tetap gambar aslinya. Pilihannya diganti manual, tidak mengikuti cuaca sendiri.
+- **Kalibrasi** memakai satu garis yang panjang aslinya diketahui, misalnya lebar kontainer 244 cm. Dari situ dihitung lebar nyata yang terlihat kamera, lalu dipakai untuk luas dan panjang kerusakan. Lebar yang berlaku ikut disimpan di setiap foto, jadi laporan lama tidak berubah. Kalau alamat atau bentuk gambarnya berubah, kamera perlu dikalibrasi lagi.
+
+Pengaruh pengolahan cuaca pada pembacaan nomor, diuji dengan 10 foto yang sengaja dibuat buruk:
+
+| Kondisi | Tanpa diolah | Diolah |
+|---|---|---|
+| Malam | 9 dari 10 | 10 dari 10 |
+| Hujan | 9 dari 10 | 10 dari 10 |
+| Silau | 10 dari 10 | 10 dari 10 |
+
+Bedanya kecil dan gambarnya tiruan. Uji lagi dengan kamera asli.
 
 ### Pemindai otomatis
 

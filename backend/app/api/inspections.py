@@ -50,6 +50,8 @@ class CaptureIn(BaseModel):
     asset_id: uuid.UUID
     defects: list[DefectIn] = Field(default=[], max_length=500)
     locking_bars: list[LockingBarIn] | None = Field(default=None, max_length=20)
+    # Lebar nyata yang terlihat, dari kalibrasi kamera CCTV
+    scene_width_cm: float | None = Field(default=None, ge=20, le=5000)
 
     @model_validator(mode="after")
     def bars_only_at_rear(self):
@@ -104,6 +106,8 @@ async def save_inspection(pool, user: dict, body: InspectionIn) -> dict:
         raise HTTPException(status_code=400, detail="Sisi foto tidak boleh dobel")
     if body.taken_at and body.source != "Gate CCTV":
         raise HTTPException(status_code=400, detail="Waktu pengambilan hanya untuk gambar CCTV")
+    if body.source != "Gate CCTV" and any(c.scene_width_cm for c in body.captures):
+        raise HTTPException(status_code=400, detail="Kalibrasi hanya untuk gambar CCTV")
     site_id = scan_site(user)
     inspection_id, lineage_id = uuid.uuid4(), uuid.uuid4()
     marker = 0
@@ -145,12 +149,12 @@ async def save_inspection(pool, user: dict, body: InspectionIn) -> dict:
                 await conn.execute(
                     """INSERT INTO captures (id, inspection_id, site_id, side, original_asset_id,
                         canonical_asset_id, canonical_profile, uploaded_by, captured_at,
-                        locking_bars)
-                    VALUES (%s, %s, %s, %s, %s, %s, 'original-v1', %s, %s, %s)""",
+                        locking_bars, scene_width_cm)
+                    VALUES (%s, %s, %s, %s, %s, %s, 'original-v1', %s, %s, %s, %s)""",
                     (capture_id, inspection_id, site_id, capture.side, capture.asset_id,
                      capture.asset_id, user["id"], body.taken_at,
                      None if capture.locking_bars is None
-                     else Jsonb([bar.model_dump() for bar in capture.locking_bars])),
+                     else Jsonb([bar.model_dump() for bar in capture.locking_bars]), capture.scene_width_cm),
                 )
 
                 # 4. Simpan kerusakan yang ditemukan AI di foto itu
@@ -161,9 +165,10 @@ async def save_inspection(pool, user: dict, body: InspectionIn) -> dict:
                         """INSERT INTO defects (id, inspection_id, capture_id, marker_number,
                             damage_type, severity, source, confidence, bbox_x, bbox_y, bbox_w, bbox_h,
                             estimated_area_cm2, estimated_length_cm, measurement_formula_version, created_by)
-                        VALUES (%s, %s, %s, %s, %s, %s, 'AI', %s, %s, %s, %s, %s, %s, %s, 'iso-length-v1', %s)""",
+                        VALUES (%s, %s, %s, %s, %s, %s, 'AI', %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
                         (uuid.uuid4(), inspection_id, capture_id, marker, d.type, d.severity,
-                         d.confidence, x, y, w, h, d.area_cm2, d.length_cm, user["id"]),
+                         d.confidence, x, y, w, h, d.area_cm2, d.length_cm,
+                         "camera-scale-v1" if capture.scene_width_cm else "iso-length-v1", user["id"]),
                     )
     except psycopg.errors.ForeignKeyViolation as exc:
         raise HTTPException(status_code=400, detail="Foto belum tersimpan") from exc
@@ -186,7 +191,7 @@ async def list_inspections(request: Request, user: dict = Depends(get_current_us
                     SELECT json_agg(json_build_object(
                         'side', c.side, 'asset_id', c.canonical_asset_id,
                         'uploaded_at', c.uploaded_at, 'width', f.width_px, 'height', f.height_px,
-                        'locking_bars', c.locking_bars,
+                        'locking_bars', c.locking_bars, 'scene_width_cm', c.scene_width_cm,
                         'defects', COALESCE((
                             SELECT json_agg(json_build_object(
                                 'id', d.id, 'marker_number', d.marker_number,

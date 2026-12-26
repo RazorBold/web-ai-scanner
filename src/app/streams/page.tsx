@@ -202,7 +202,7 @@ const STATE: Record<CameraInfo['state'], { label: string; tone: Tone }> = {
   off: { label: 'Not connected yet', tone: 'idle' },
 };
 
-/** Keadaan setiap kamera. Alamat RTSP berisi password kamera, jadi hanya ada di server video. */
+/** Keadaan setiap kamera. Alamat dan kalibrasinya diatur admin di halaman Camera setup. */
 function CameraTable({ status, rates }: { status: CameraStatus; rates: Partial<Record<CameraId, number | null>> }) {
   return (
     <Box title="Cameras" bodyClassName="p-0">
@@ -232,7 +232,7 @@ function CameraTable({ status, rates }: { status: CameraStatus; rates: Partial<R
                   <td className="tabular-nums">{camera?.online && rate ? `${Math.round(rate)} fps` : <Unknown />}</td>
                   <td className="tabular-nums">{camera && status.connected && camera.state !== 'off' ? camera.drops : <Unknown />}</td>
                   <td>{camera?.online ? 'Now' : camera?.last_video ? shortTime(camera.last_video) : <Unknown />}</td>
-                  <td className="text-ink-3">Not available yet</td>
+                  <td>{camera?.scene_width_cm ? <Chip tone="ok">Calibrated</Chip> : <span className="text-ink-3">Not calibrated</span>}</td>
                 </tr>
               );
             })}
@@ -240,8 +240,8 @@ function CameraTable({ status, rates }: { status: CameraStatus; rates: Partial<R
         </table>
       </div>
       <p className="border-t border-line px-4 py-3 text-sm text-ink-3">
-        Camera addresses (RTSP) contain the camera password, so they are set on the video server and never shown here.
-        Without calibration, damage sizes are estimated from the container type.
+        An admin connects and calibrates the cameras in Camera setup. Without calibration, damage sizes are estimated from
+        the container type.
       </p>
     </Box>
   );

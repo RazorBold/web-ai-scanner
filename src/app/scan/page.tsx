@@ -26,7 +26,7 @@ import type {
 } from "@/types/cdd";
 
 import { ImageFrame } from "@/components/ImageFrame";
-import { getShots, setShots, subscribeShots, type Shots } from "@/lib/cameras";
+import { getShots, setShots, subscribeShots, type CameraInfo, type Shots } from "@/lib/cameras";
 import { mapIsoCodeMeta, validateIso6346 } from "@/lib/iso6346";
 import { BAR_STATUS, toLockingBars, type DetectedBar } from "@/lib/locking-bars";
 import { estimateAreaCm2, severityFromArea } from "@/lib/measure";
@@ -152,9 +152,11 @@ async function postImage<T>(
 	path: string,
 	file: File,
 	serviceName: string,
+	camera?: CameraInfo,
 ): Promise<T> {
 	const body = new FormData();
 	body.append("file", file);
+	if (camera) body.append("camera", camera.id); // supaya gambarnya diolah sesuai cuaca kamera itu
 
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -230,6 +232,7 @@ function convertDetectionsToDefects(
 	inspectionId: string,
 	isoCode: string,
 	limits: AreaLimits,
+	sceneWidthCm?: number,
 ): DefectItem[] {
 	if (imageWidth <= 0 || imageHeight <= 0) return [];
 
@@ -257,7 +260,7 @@ function convertDetectionsToDefects(
 		const markerNumber = defects.length + 1;
 		const areaCm2 = estimateAreaCm2(
 			{ w, h },
-			{ width: imageWidth, height: imageHeight },
+			{ width: imageWidth, height: imageHeight, sceneWidthCm },
 			isoCode,
 		);
 
@@ -504,7 +507,7 @@ function describePair(containerId: string, stage: InspectionStage, all: Inspecti
 
 function UploadForm({ shots }: { shots: Shots | null }) {
 	const router = useRouter();
-	const { addInspection, setActiveSide, rateCard, inspections } = useScanner();
+	const { addInspection, setActiveSide, rateCard, inspections, cameras } = useScanner();
 	const accountName = useSession()?.name ?? "";
 
 	// Form — TIDAK direset saat ganti sisi, hanya saat pindah halaman
@@ -671,13 +674,17 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 		const timestamp = now.toISOString().replace("T", " ").slice(0, 19);
 		const cameraId = CAMERA_ID_BY_SOURCE[source];
 		const plan = SIDE_ANALYSIS[side];
+		// Setelan kamera hanya berlaku untuk gambar CCTV, bukan foto yang dipilih sendiri
+		const fromCctv = shots !== null && photo.file === shots.photos[side];
+		const camera = fromCctv ? cameras?.cameras.find((c) => c.id === side.toLowerCase()) : undefined;
+		const sceneWidthCm = camera?.scene_width_cm ?? undefined;
 
 		try {
 			let ocrResult: ScanResult | null = null;
 
 			const [ocrOutcome, damageOutcome] = await Promise.all([
 				runService(plan.ocr, () =>
-					postImage<ScanResult>(OCR_API_URL, "/scan", photo.file, "OCR API"),
+					postImage<ScanResult>(OCR_API_URL, "/scan", photo.file, "OCR API", camera),
 				),
 				runService(plan.damage, () =>
 					postImage<DamageResult>(
@@ -685,6 +692,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 						"/detect",
 						photo.file,
 						"Damage API",
+						camera,
 					),
 				),
 			]);
@@ -721,6 +729,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 						id,
 						ocrResult?.iso_code || isoCode,
 						rateCard.areaLimits,
+						sceneWidthCm,
 					);
 				} else {
 					setDamageError("The damage model could not process this photo.");
@@ -743,9 +752,11 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 				side,
 				cameraId,
 				timestamp,
-				imageUrl: toImageUrl(ocrResult?.annotated_image) ?? photo.url,
+				// Gambar olahan cuaca hanya untuk AI. Yang disimpan sebagai bukti tetap gambar aslinya
+				imageUrl: (camera && camera.conditions !== "DAYLIGHT" ? null : toImageUrl(ocrResult?.annotated_image)) ?? photo.url,
 				width: photo.width,
 				height: photo.height,
+				sceneWidthCm,
 				defects,
 			};
 

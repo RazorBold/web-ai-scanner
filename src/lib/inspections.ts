@@ -53,6 +53,7 @@ interface InspectionRow {
     width: number;
     height: number;
     defects: DefectRow[];
+    scene_width_cm: number | null;
     locking_bars: { photo_no: number; status: LockingBarStatus; ai_status: LockingBarStatus; curve_percent: number | null }[] | null;
   }[];
 }
@@ -113,6 +114,7 @@ function toRecord(row: InspectionRow): InspectionRecord {
       imageUrl: `/api/data/files/${c.asset_id}`,
       width: c.width,
       height: c.height,
+      sceneWidthCm: c.scene_width_cm ?? undefined,
       defects: c.defects.map((d) => toDefect(d, c.side)),
       lockingBars: c.locking_bars?.map((b) => ({
         photoNo: b.photo_no, status: b.status, aiStatus: b.ai_status, curvePercent: b.curve_percent,
@@ -173,6 +175,7 @@ export async function saveInspection(insp: InspectionRecord): Promise<string> {
     captures.push({
       side,
       asset_id: await uploadPhoto(capture.imageUrl),
+      scene_width_cm: insp.source === "Gate CCTV" ? (capture.sceneWidthCm ?? null) : null,
       locking_bars: capture.lockingBars?.map((b) => ({
         photo_no: b.photoNo, status: b.status, ai_status: b.aiStatus, curve_percent: b.curvePercent,
       })) ?? null,

@@ -104,16 +104,18 @@ const CONTAINER_LENGTH_CM: Record<string, number> = { '1': 299, '2': 606, '3': 9
 export interface Frame {
   width?: number;
   height?: number;
+  sceneWidthCm?: number;
 }
 
 /**
- * Ukuran nyata yang terlihat di foto, dalam cm. Foto kamera biasa paling lebar 16:9, jadi foto yang
+ * Ukuran nyata yang terlihat di foto, dalam cm. Kamera CCTV yang sudah dikalibrasi memakai hasil
+ * kalibrasinya. Selain itu diperkirakan: foto kamera biasa paling lebar 16:9, jadi foto yang
  * lebih panjang dari 2:1 pasti foto satu sisi penuh, selebar kontainernya. Selain itu dianggap
  * foto dekat selebar 3 meter. Tanpa kode ISO, dipakai ukuran yang paling umum, 40 kaki.
  */
 export function sceneSizeCm(frame: Frame, isoCode: string) {
   const aspect = frame.width && frame.height ? frame.width / frame.height : 16 / 9;
-  const width = aspect > 2 ? (CONTAINER_LENGTH_CM[isoCode.trim().charAt(0).toUpperCase()] ?? 1219) : 300;
+  const width = frame.sceneWidthCm ? frame.sceneWidthCm : aspect > 2 ? (CONTAINER_LENGTH_CM[isoCode.trim().charAt(0).toUpperCase()] ?? 1219) : 300;
   return { width, height: width / aspect };
 }
 

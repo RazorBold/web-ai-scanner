@@ -22,6 +22,7 @@ import {
   Tag,
   Upload,
   User,
+  SlidersHorizontal,
   Users,
   VideoOff,
   X,
@@ -46,10 +47,12 @@ const NAV_ITEMS = [
   { href: '/scan', label: 'Upload photos', icon: Upload },
   { href: '/sync', label: 'Repair rates', icon: Tag },
   { href: '/accounts', label: 'Accounts', icon: Users },
+  { href: '/cameras', label: 'Camera setup', icon: SlidersHorizontal },
   { href: '/messages', label: 'Messages', icon: MessageSquare },
   { href: '/connections', label: 'Sync & rates', icon: RefreshCw },
 ];
 
+const ADMIN_ONLY = ['/accounts', '/cameras'];
 /** Pages an account that is only an admin has no rights for. */
 const GATE_ONLY = ['/approvals', '/streams', '/scan', '/messages'];
 
@@ -174,7 +177,7 @@ function NavLinks({ pathname, onNavigate, slim = false }: { pathname: string; on
   const todo = session?.supervisor ? waiting.length : flagged.length + unread.length;
   const gate = session?.roles.some((r) => r !== 'Admin');
   const admin = session?.roles.includes('Admin');
-  const items = NAV_ITEMS.filter((n) => (n.href === '/accounts' ? admin : gate || !GATE_ONLY.includes(n.href)));
+  const items = NAV_ITEMS.filter((n) => (ADMIN_ONLY.includes(n.href) ? admin : gate || !GATE_ONLY.includes(n.href)));
   return (
     <ul className="space-y-0.5">
       {items.map((item) => {

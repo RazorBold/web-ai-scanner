@@ -102,6 +102,8 @@ export interface CameraCapture {
   /** Natural pixel size of imageUrl; boxes are % of this frame, so it must be shown uncropped. */
   width?: number;
   height?: number;
+  /** Real width in view, in cm, when a calibrated CCTV camera took the picture. */
+  sceneWidthCm?: number;
   defects: DefectItem[];
   /** Rear end only, left to right. Missing when the bars were not checked. */
   lockingBars?: LockingBar[];

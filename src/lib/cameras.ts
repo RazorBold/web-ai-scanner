@@ -33,7 +33,13 @@ export interface CameraInfo {
   height: number | null;
   /** Kapan terakhir mengirim video, untuk kamera yang mati. */
   last_video: string | null;
+  /** Diatur admin di halaman Cameras. Selain DAYLIGHT, gambarnya diolah dulu sebelum dibaca AI. */
+  conditions: Conditions;
+  /** Null kalau belum dikalibrasi, atau kalibrasinya tidak cocok lagi dengan gambarnya. */
+  scene_width_cm: number | null;
 }
+
+export type Conditions = "DAYLIGHT" | "GLARE" | "RAIN" | "NIGHT_IR";
 
 /** Akun ini tidak boleh menonton CCTV. */
 export class NoCctvAccess extends Error {}

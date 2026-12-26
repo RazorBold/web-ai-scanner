@@ -18,6 +18,7 @@ from starlette.background import BackgroundTask
 from app.api.auth import get_current_user
 from app.api.files import scan_site
 from app.core.config import settings
+from app.core.weather import camera_view, scale_for
 
 logger = logging.getLogger("uvicorn.error")
 router = APIRouter(prefix="/api/cameras", tags=["cameras"])
@@ -103,7 +104,7 @@ async def check_camera(name: str, path: dict, installed: bool) -> dict:
 
 
 @router.get("")
-async def list_cameras(_: dict = Depends(viewer)):
+async def list_cameras(request: Request, _: dict = Depends(viewer)):
     # Ditanya setiap layar yang terbuka, jadi satu hasil dipakai bersama selama beberapa detik
     async with status_lock:
         if not status_cache or time.monotonic() - status_cache["at"] > STATUS_SECONDS:
@@ -115,6 +116,11 @@ async def list_cameras(_: dict = Depends(viewer)):
                     check_camera(name, paths.get(name, {}),
                                  config.get(name, {}).get("source", "publisher") != "publisher")
                     for name in CAMERAS))
+                for camera in cameras:
+                    view = await camera_view(request.app.state.db_pool, camera["id"])
+                    camera["conditions"] = view["conditions"]
+                    # Hanya kalau kalibrasinya berlaku untuk gambar yang sekarang
+                    camera["scene_width_cm"] = scale_for(view, camera["width"], camera["height"])
                 result = {"connected": True, "cameras": cameras, "scanning": scanner_alive()}
             except (HTTPException, httpx.HTTPStatusError, KeyError, ValueError):
                 result = {"connected": False, "cameras": [], "scanning": False}

@@ -34,6 +34,7 @@ from app.api.inspections import CCTV_LOGIN, InspectionIn, check_digit, save_insp
 from app.core.config import settings
 from app.core.database import create_pool
 from app.core.measure import DEFAULT_LIMITS, area_cm2, severity
+from app.core.weather import camera_view, prepare, scale_for
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -266,6 +267,7 @@ def worth_reading(reads: list[dict], rest: list[dict]) -> dict | None:
 class Processor:
     def __init__(self, pool, client: httpx.AsyncClient):
         self.pool, self.client = pool, client
+        self.lanes = read_lanes(settings.gate_lanes)
 
     async def ask(self, url: str, image: bytes) -> dict:
         response = await self.client.post(url, files={"file": ("cctv.jpg", image, "image/jpeg")})
@@ -305,9 +307,12 @@ class Processor:
         rear = [f for f in frames if f["side"] == "REAR"]
         seconds = max((f["time"] for f in rear), default=0) - min((f["time"] for f in rear), default=0)
         reads: list[dict] = []
+        views = {side: await camera_view(self.pool, self.lanes.get(stage, {}).get(side))
+                 for side in {f["side"] for f in frames}}
 
         async def read(frame: dict) -> None:
-            answer = await self.ask(f"{settings.ocr_api_url}/scan", load(frame))
+            image = await asyncio.to_thread(prepare, load(frame), views["REAR"]["conditions"])
+            answer = await self.ask(f"{settings.ocr_api_url}/scan", image)
             reads.append({**answer, "frame": frame, "time": frame["time"]})
 
         for frame in spread(rear, min(20, max(8, round(seconds / 2)))):
@@ -335,10 +340,10 @@ class Processor:
                 end = float("inf")
             inside = lambda t: begin < t <= end
             await self.save(user, limits, stage, number, [r for r in reads if inside(r["time"])],
-                            [f for f in frames if inside(f["time"])], load)
+                            [f for f in frames if inside(f["time"])], load, views)
             begin = end
 
-    async def save(self, user, limits, stage, number, reads, frames, load) -> None:
+    async def save(self, user, limits, stage, number, reads, frames, load, cameras) -> None:
         site_id = user["grants"][0]["site_id"]
         # Foto belakang: yang nomornya paling jelas terbaca
         rear = max((r for r in reads if number is None or r["container_number"] == number),
@@ -359,13 +364,17 @@ class Processor:
                                    for group in (same, reads))), None)
         iso = iso if iso and len(iso) == 4 and iso.isalnum() else None
         # Semua hasil AI dikumpulkan dulu, baru ada yang ditulis ke database
-        checked = {side: (load(frame), await self.ask(f"{settings.damage_api_url}/detect", load(frame)))
-                   for side, frame in views.items()}
+        # Yang disimpan sebagai bukti tetap gambar aslinya; olahan cuaca hanya untuk AI
+        checked = {}
+        for side, frame in views.items():
+            image = await asyncio.to_thread(prepare, load(frame), cameras[side]["conditions"])
+            checked[side] = load(frame), await self.ask(f"{settings.damage_api_url}/detect", image)
         captures = []
         for side, (image, damage) in checked.items():
             bars = (rear or {}).get("locking_bar") if side == "REAR" else None
             photo = await store_photo(self.pool, site_id, image)
-            captures.append({"side": side, "asset_id": photo["id"], "defects": to_defects(damage, iso, limits),
+            scale = scale_for(cameras[side], damage["image_width"], damage["image_height"])
+            captures.append({"side": side, "asset_id": photo["id"], "defects": to_defects(damage, iso, limits, scale), "scene_width_cm": scale,
                              "locking_bars": to_bars(bars["bars"]) if bars else None})
         body = InspectionIn(container_number=number, iso_code=iso, stage=stage, source="Gate CCTV", taken_at=taken,
                             trailer_plate=plate and plate[:24],
@@ -375,7 +384,7 @@ class Processor:
                  len(captures), sum(len(c["defects"]) for c in captures))
 
 
-def to_defects(result: dict, iso: str | None, limits: dict) -> list[dict]:
+def to_defects(result: dict, iso: str | None, limits: dict, scale: float | None = None) -> list[dict]:
     """Aturannya sama dengan convertDetectionsToDefects di src/app/scan/page.tsx."""
     width, height, defects = result["image_width"], result["image_height"], []
     for d in result["detections"]:
@@ -384,7 +393,7 @@ def to_defects(result: dict, iso: str | None, limits: dict) -> list[dict]:
         y1, y2 = (min(max(d[k], 0), height) / height * 100 for k in ("y1", "y2"))
         if kind is None or confidence < MIN_CONFIDENCE or x2 <= x1 or y2 <= y1:
             continue
-        area = area_cm2(x2 - x1, y2 - y1, width, height, iso)
+        area = area_cm2(x2 - x1, y2 - y1, width, height, iso, scale)
         defects.append({"type": kind, "severity": severity(kind, area, limits), "confidence": confidence,
                         "x": x1, "y": y1, "w": x2 - x1, "h": y2 - y1, "area_cm2": area})
     return defects

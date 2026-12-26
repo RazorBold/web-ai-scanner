@@ -95,6 +95,7 @@ Kerusakan ditandai dengan **kotak**, karena model AI yang sekarang hanya mengiri
 | **Approvals** | Scan yang menunggu disetujui supervisor, dan yang di-flag |
 | **CCTV** | Menonton gate, mengambil gambar untuk diperiksa, dan memutar ulang rekaman |
 | **Accounts** | Khusus admin: menambah petugas dan supervisor, mengganti password, dan menonaktifkan akun |
+| **Camera setup** | Khusus admin: menyambungkan kamera CCTV, memilih kondisi cuaca, dan kalibrasi ukuran |
 | **Messages** | Pesan antara petugas dan supervisor |
 | **Sync & rates** | Apa saja yang sedang tersambung (database dan CCTV), dan versi harga yang dipakai |
 | Ikon lonceng | Untuk semua akun: scan yang punya kerusakan atau tiang bengkok dan belum direview, termasuk yang bertambah rusak. Scan tanpa temuan tidak muncul di sini; semua yang menunggu ada di **Approvals**. Petugas juga diberi tahu saat scan miliknya di-approve atau di-flag. Tanda sudah dibaca mengikuti akun, jadi sama di semua perangkat |
@@ -220,6 +221,7 @@ Selain dashboard, halamannya sama untuk semua akun. Yang berbeda adalah haknya:
 | Approve dan Flag | Tidak | Ya | Tidak |
 | Mengubah harga | Tidak, hanya melihat | Tidak, hanya melihat | Ya |
 | Mengelola akun | Tidak | Tidak | Ya |
+| Mengatur kamera CCTV | Tidak | Tidak | Ya |
 | Berkirim pesan | Ke supervisor | Ke petugas dan supervisor lain | Tidak |
 
 Satu akun bisa punya lebih dari satu peran, misalnya admin sekaligus supervisor. Haknya digabung.
@@ -238,6 +240,27 @@ Satu akun bisa punya lebih dari satu peran, misalnya admin sekaligus supervisor.
 | Bertugas lagi | Klik **Enable** |
 
 Akun admin tidak bisa dibuat atau diubah dari halaman ini.
+
+### Menyambungkan kamera CCTV (admin)
+
+Minta dulu ke pengelola CCTV: alamat RTSP setiap kamera, serta username dan password yang hanya bisa menonton.
+
+1. Buka menu **Camera setup**, lalu pilih **Exit lane** (jalur keluar) atau **Entry lane** (jalur masuk).
+2. Di kamera yang sesuai, klik **Connect camera**.
+3. Isi alamat, username, dan password, lalu klik **Save address**. Kalau kameranya menjawab, gambarnya muncul dalam beberapa detik.
+
+Password tidak ditampilkan lagi setelah disimpan. Untuk menggantinya, klik **Change address** dan isi semuanya lagi.
+
+**Kondisi cuaca.** Di **Conditions**, pilih **Daylight**, **Glare** (silau), **Rain** (hujan), atau **Night IR** (malam). Gambar disesuaikan hanya untuk AI; foto yang tersimpan tetap aslinya. Pilihan ini tidak berganti sendiri, jadi kembalikan ke **Daylight** kalau cuacanya sudah normal.
+
+**Kalibrasi**, supaya ukuran kerusakan lebih tepat:
+
+1. Tunggu sampai ada kontainer di depan kamera, lalu klik **Calibrate**.
+2. Klik dua ujung sesuatu yang panjang aslinya diketahui, misalnya sisi kiri dan kanan pintu kontainer.
+3. Isi panjangnya dalam cm, atau pilih **Container width**, **Container height**, atau **High cube height**.
+4. Klik **Save calibration**. Labelnya menjadi **Calibrated**.
+
+Ulangi kalibrasi kalau kameranya digeser atau zoom-nya diubah. Aplikasi tidak bisa mengetahuinya sendiri.
 
 Semua perubahan berikut **langsung tersimpan** ke database, tanpa tombol simpan tambahan:
 
