@@ -321,7 +321,7 @@ stateDiagram-v2
 | `sites`, `gates` | Lokasi dan gate |
 | `inspection_lineages`, `inspections` | Data scan |
 | `captures`, `file_assets` | Foto setiap sisi |
-| `cameras` | Alamat, kondisi cuaca, dan kalibrasi setiap kamera |
+| `camera_settings` | Alamat, kondisi cuaca, dan kalibrasi setiap kamera |
 | `defects` | Kerusakan. Yang dihapus hanya disembunyikan |
 | `defect_reviews` | Keputusan wajar atau ditagih |
 | `messages` | Pesan petugas dan supervisor |
@@ -481,9 +481,9 @@ Server video memakai [MediaMTX](https://github.com/bluenviron/mediamtx) dengan p
 
 ### Setelan kamera
 
-Admin mengaturnya di halaman **Camera setup**, untuk empat kamera jalur keluar dan empat kamera jalur masuk (`entry_rear`, `entry_left`, `entry_right`, `entry_top`). SQL-nya ada di `backend/migrations/010_cameras.sql`. Jalankan **sebelum** memasang backend yang memakainya. Skrip ini hanya menambah tabel `cameras` dan satu kolom kosong di `captures`; data lama tidak diubah.
+Admin mengaturnya di halaman **Camera setup**, untuk empat kamera jalur keluar dan empat kamera jalur masuk (`entry_rear`, `entry_left`, `entry_right`, `entry_top`). SQL-nya ada di `backend/migrations/010_cameras.sql`. Jalankan **sebelum** memasang backend yang memakainya. Skrip ini hanya menambah tabel `camera_settings` dan satu kolom kosong di `captures`; data lama tidak diubah.
 
-- **Alamat RTSP** disimpan di tabel `cameras`, lalu dipasang ke server video lewat API-nya. Server video lupa alamat itu setiap dinyalakan ulang, jadi backend mencocokkannya lagi setiap 15 detik.
+- **Alamat RTSP** disimpan di tabel `camera_settings`, lalu dipasang ke server video lewat API-nya. Server video lupa alamat itu setiap dinyalakan ulang, jadi backend mencocokkannya lagi setiap 15 detik.
 - **Password kamera** ikut tersimpan di database tanpa enkripsi, karena server video harus memakainya. Password itu tidak pernah dikirim balik ke browser dan tidak masuk log atau catatan perubahan. Pakai akun kamera yang hanya bisa menonton.
 - **Kondisi cuaca** mengolah gambar sebelum dibaca AI: `RAIN` menghilangkan bintik, `GLARE` meratakan terang, `NIGHT_IR` menghaluskan lalu meratakan. `DAYLIGHT` tidak mengubah apa pun. Foto yang disimpan sebagai bukti tetap gambar aslinya. Pilihannya diganti manual, tidak mengikuti cuaca sendiri.
 - **Kalibrasi** memakai satu garis yang panjang aslinya diketahui, misalnya lebar kontainer 244 cm. Dari situ dihitung lebar nyata yang terlihat kamera, lalu dipakai untuk luas dan panjang kerusakan. Lebar yang berlaku ikut disimpan di setiap foto, jadi laporan lama tidak berubah. Kalau alamat atau bentuk gambarnya berubah, kamera perlu dikalibrasi lagi.

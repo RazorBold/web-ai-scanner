@@ -120,7 +120,7 @@ async def read_rows(pool) -> dict[str, dict]:
     async with pool.connection() as conn:
         cursor = await conn.execute(
             """SELECT id, source_url, conditions, scene_width_cm::float8 AS scene_width_cm,
-                calibrated_width, calibrated_height, calibrated_at FROM cameras""")
+                calibrated_width, calibrated_height, calibrated_at FROM camera_settings""")
         return {row["id"]: row for row in await cursor.fetchall()}
 
 
@@ -187,7 +187,7 @@ async def save(request: Request, user: dict, camera: str, event: str, changes: d
     names = list(values)  # nama kolom dari kode ini sendiri, bukan dari pengguna
     async with pool.connection() as conn:
         await conn.execute(
-            f"""INSERT INTO cameras (id, updated_by, {', '.join(names)})
+            f"""INSERT INTO camera_settings (id, updated_by, {', '.join(names)})
             VALUES (%(id)s, %(actor)s, {', '.join(f'%({n})s' for n in names)})
             ON CONFLICT (id) DO UPDATE SET updated_by = EXCLUDED.updated_by, updated_at = statement_timestamp(),
                 {', '.join(f'{n} = EXCLUDED.{n}' for n in names)}""",

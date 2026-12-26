@@ -13,7 +13,7 @@ async def camera_view(pool, camera: str | None) -> dict:
     async with pool.connection() as conn:
         cursor = await conn.execute(
             """SELECT conditions, scene_width_cm::float8 AS scene_width_cm, calibrated_width, calibrated_height
-            FROM cameras WHERE id = %s""", (camera,))
+            FROM camera_settings WHERE id = %s""", (camera,))
         return await cursor.fetchone() or DEFAULT_VIEW
 
 

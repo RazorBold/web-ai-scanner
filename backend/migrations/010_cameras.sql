@@ -1,9 +1,10 @@
--- Setelan kamera gate yang diatur admin. Hanya menambah tabel dan satu kolom kosong; data lama tidak diubah. Aman dijalankan ulang.
+-- Setelan kamera gate yang diatur admin. Tabel cameras dari rancangan awal tidak dipakai dan tidak diubah.
+-- Hanya menambah tabel dan satu kolom kosong; data lama tidak diubah. Aman dijalankan ulang.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL ROLE scanner_migrator;
 
-CREATE TABLE IF NOT EXISTS scanner.cameras (
+CREATE TABLE IF NOT EXISTS scanner.camera_settings (
     -- Sama dengan nama di cctv/mediamtx.yml. Kamera jalur masuk berawalan entry_
     id text PRIMARY KEY CHECK (id ~ '^(entry_)?(rear|left|right|top)$'),
     -- Berisi password kamera, jadi tidak pernah dikirim ke browser
@@ -16,10 +17,10 @@ CREATE TABLE IF NOT EXISTS scanner.cameras (
     calibrated_at timestamptz,
     updated_by uuid REFERENCES scanner.users (id),
     updated_at timestamptz NOT NULL DEFAULT statement_timestamp(),
-    CONSTRAINT cameras_calibration_complete
+    CONSTRAINT camera_settings_calibration_complete
         CHECK (num_nulls(scene_width_cm, calibrated_width, calibrated_height, calibrated_at) IN (0, 4))
 );
-GRANT SELECT, INSERT, UPDATE ON scanner.cameras TO scanner_runtime;
+GRANT SELECT, INSERT, UPDATE ON scanner.camera_settings TO scanner_runtime;
 
 -- Lebar yang berlaku saat foto diambil, supaya kalibrasi baru tidak mengubah ukuran di laporan lama
 ALTER TABLE scanner.captures ADD COLUMN IF NOT EXISTS scene_width_cm numeric(6,1)
