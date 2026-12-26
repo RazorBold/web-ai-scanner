@@ -133,7 +133,7 @@ Pasangannya dicari dari nomor kontainer yang sama persis. Kalau muncul peringata
 
 **Menonton dan memutar ulang.**
 
-- Tabel **Cameras** menampilkan sambungan, resolusi, frame rate, dan berapa kali videonya putus. Alamat kamera tidak ditampilkan karena berisi password kamera; pengaturannya di server video. Kalibrasi kamera belum tersedia.
+- Tabel **Cameras** menampilkan sambungan, resolusi, frame rate, dan berapa kali videonya putus. Kolom **Calibration** menunjukkan kamera mana yang ukurannya sudah dikalibrasi. Admin mengaturnya di **Camera setup**.
 - **Live** menampilkan keempat kamera, beserta resolusi dan frame rate yang benar-benar diterima. Kamera yang mati menyambung sendiri setelah hidup lagi.
 - **Unstable** berarti videonya sempat putus dalam 10 menit terakhir.
 - **View this angle in the inspection** membuka sisi yang sama di **Gate inspection**, pada scan yang terakhir dibuka.
@@ -226,6 +226,26 @@ Selain dashboard, halamannya sama untuk semua akun. Yang berbeda adalah haknya:
 
 Satu akun bisa punya lebih dari satu peran, misalnya admin sekaligus supervisor. Haknya digabung.
 
+### Mengoreksi scan
+
+Semua perubahan berikut **langsung tersimpan** ke database, tanpa tombol simpan tambahan:
+
+| Yang diubah | Di mana |
+|---|---|
+| Nomor, tipe, dan plat | **Gate inspection**, tombol **Correct OCR** |
+| Kotak kerusakan: tambah, ubah, hapus | **Gate inspection**, tampilan **Damage**, centang **Edit markers**, lalu **Add marker** |
+| Kerusakan baru atau lama, ukuran, tingkat, wajar atau tidak, ditagih atau tidak | **Entry vs exit** |
+| Approve dan Flag (supervisor) | **Gate inspection** atau **Survey reports** |
+
+- Tulisan **Saving changes** berarti perubahan masih dikirim. Tunggu sampai kembali menjadi **Database connected** sebelum menutup halaman.
+- Tulisan **Not saved** berarti perubahan gagal disimpan. Layar kembali menampilkan isi database, jadi ulangi perubahannya.
+- Kalau jenis, ukuran, atau tingkat kerusakan diubah, keputusan sebelumnya batal dan perlu diputuskan lagi.
+- Di **Entry vs exit**, petugas hanya bisa memilih **Supervisor decides** atau **No charge**. Kalau supervisor sudah memilih **Charge**, petugas tidak bisa menggantinya.
+- **Flag** menandai scan yang bermasalah. Scan masih bisa dibetulkan, lalu disetujui.
+- **Approve** mengunci scan sebagai bukti. **Setelah itu scan tidak bisa diubah lagi**, termasuk oleh admin. Kerusakan yang belum diputuskan memakai saran aplikasi, dan jumlahnya disebutkan sebelum Anda menyetujui.
+
+Nama petugas dan waktunya tercatat di setiap perubahan.
+
 ### Menambah akun (admin)
 
 1. Buka menu **Accounts**.
@@ -262,24 +282,6 @@ Password tidak ditampilkan lagi setelah disimpan. Untuk menggantinya, klik **Cha
 
 Ulangi kalibrasi kalau kameranya digeser atau zoom-nya diubah. Aplikasi tidak bisa mengetahuinya sendiri.
 
-Semua perubahan berikut **langsung tersimpan** ke database, tanpa tombol simpan tambahan:
-
-| Yang diubah | Di mana |
-|---|---|
-| Nomor, tipe, dan plat | **Gate inspection**, tombol **Correct OCR** |
-| Kotak kerusakan: tambah, ubah, hapus | **Gate inspection**, tampilan **Damage**, centang **Edit markers**, lalu **Add marker** |
-| Kerusakan baru atau lama, ukuran, tingkat, wajar atau tidak, ditagih atau tidak | **Entry vs exit** |
-| Approve dan Flag (supervisor) | **Gate inspection** atau **Survey reports** |
-
-- Tulisan **Saving changes** berarti perubahan masih dikirim. Tunggu sampai kembali menjadi **Database connected** sebelum menutup halaman.
-- Tulisan **Not saved** berarti perubahan gagal disimpan. Layar kembali menampilkan isi database, jadi ulangi perubahannya.
-- Kalau jenis, ukuran, atau tingkat kerusakan diubah, keputusan sebelumnya batal dan perlu diputuskan lagi.
-- Di **Entry vs exit**, petugas hanya bisa memilih **Supervisor decides** atau **No charge**. Kalau supervisor sudah memilih **Charge**, petugas tidak bisa menggantinya.
-- **Flag** menandai scan yang bermasalah. Scan masih bisa dibetulkan, lalu disetujui.
-- **Approve** mengunci scan sebagai bukti. **Setelah itu scan tidak bisa diubah lagi**, termasuk oleh admin. Kerusakan yang belum diputuskan memakai saran aplikasi, dan jumlahnya disebutkan sebelum Anda menyetujui.
-
-Nama petugas dan waktunya tercatat di setiap perubahan.
-
 ### Mengubah harga
 
 Hanya admin yang bisa mengubah harga.
@@ -294,7 +296,7 @@ Harga baru berlaku untuk scan berikutnya. **Scan lama tetap memakai harga saat s
 
 - **Kerusakan** adalah temuan AI, jadi tetap perlu diperiksa orang. AI bisa menemukan kerusakan di satu gambar, tetapi melewatkannya di gambar lain dari kontainer yang sama. AI juga bisa menandai benda di luar kontainer, misalnya atap bangunan di belakangnya. Selalu lihat isi kotaknya, bukan hanya jumlahnya. Temuan dengan keyakinan di bawah 50% tidak ditampilkan.
 - **Tiang pintu** hanya info tambahan. Model masih sering menilai tiang bengkok sebagai lurus, jadi selalu periksa langsung.
-- **Luas dan panjang** diperkirakan dari ukuran kotak di foto. Kalau sudah diukur langsung, isi luasnya dalam cm² di **Entry vs exit**, kolom **Size**. Untuk penyok, dalamnya (mm) juga bisa diisi di sana. Keparahan dan harganya ikut dihitung ulang. Kosongkan untuk kembali ke perkiraan.
+- **Luas dan panjang** diperkirakan dari ukuran kotak di foto. Hasilnya lebih tepat kalau kameranya sudah dikalibrasi. Kalau sudah diukur langsung, isi luasnya dalam cm² di **Entry vs exit**, kolom **Size**. Untuk penyok, dalamnya (mm) juga bisa diisi di sana. Keparahan dan harganya ikut dihitung ulang. Kosongkan untuk kembali ke perkiraan.
 - **Biaya** adalah luas × harga per cm² × faktor keparahan. Rumusnya ditulis di bawah setiap harga. Selama tertulis **example prices**, jangan dipakai untuk menagih.
 - **Label "New"** adalah saran: di foto Before tidak ada kerusakan sejenis di tempat yang kira-kira sama. Sudut foto yang berbeda bisa membuatnya keliru, jadi betulkan di kolom **Since** kalau perlu. **Not compared** berarti belum ada scan pembanding.
 - **Tingkat keparahan** penyok dan karat dihitung dari perkiraan luas. Jenis lain selalu mulai dari Minor. Scan lama tetap memakai tingkat yang dulu.

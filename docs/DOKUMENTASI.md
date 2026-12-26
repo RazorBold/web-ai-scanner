@@ -151,10 +151,11 @@ Ukuran nyata di foto ditentukan begini:
 
 | Foto | Lebar yang dipakai |
 |---|---|
+| Dari kamera yang sudah dikalibrasi | Lebar hasil kalibrasi |
 | Lebih panjang dari 2:1, yaitu foto satu sisi penuh | Panjang kontainer dari huruf pertama kode ISO: `2` = 6,06 m (20 kaki), `4` = 12,19 m (40 kaki), `L` = 13,72 m (45 kaki). Tanpa kode ISO dipakai 12,19 m |
 | Selain itu | 3 m |
 
-Ini hanya benar kalau foto sisi penuh dipotong pas selebar kontainer. Jarak kamera yang berbeda membuatnya keliru, dan salah jarak sedikit saja berpengaruh besar karena luas dihitung kuadrat. Karena itu petugas bisa mengisi luas hasil ukur.
+Tanpa kalibrasi, ini hanya benar kalau foto sisi penuh dipotong pas selebar kontainer. Jarak kamera yang berbeda membuatnya keliru, dan salah jarak sedikit saja berpengaruh besar karena luas dihitung kuadrat. Karena itu petugas bisa mengisi luas hasil ukur.
 
 Kerusakan light dan minor yang belum diputuskan dianggap keausan wajar. **Lubang dan retak tidak pernah dianggap wajar secara otomatis**, karena air bisa masuk. Aturannya ada di `src/lib/damage-review.ts`.
 
@@ -175,8 +176,8 @@ Tarif disimpan di tabel `rate_versions`. Setiap perubahan menjadi versi baru, da
 11. **Tampilan baru.** Semua halaman memakai satu gaya dan komponen bersama, halaman **Gate inspection** dibagi tiga, dan ada halaman **Sync & rates**. Backend, alamat API, dan tabel tidak berubah, jadi pemasangannya cukup mengganti frontend.
 12. **Dashboard per peran.** Halaman pertama berbeda untuk operator, supervisor, dan admin. Halaman **Gate inspection** pindah dari `/` ke `/inspection`.
 13. **Kelola akun.** Admin menambah operator dan supervisor, mengganti password, dan menonaktifkan akun dari halaman **Accounts**.
-14. **Atur kamera.** Admin menyambungkan CCTV, memilih kondisi cuaca, dan mengalibrasi ukuran dari halaman **Camera setup**.
-14. **Pemasangan.** Frontend, backend, server video, dan pemindai berjalan sebagai container Docker.
+14. **Atur kamera.** Admin menyambungkan CCTV, memilih kondisi cuaca, dan mengalibrasi ukuran dari halaman **Camera setup**. Sudah terpasang, menunggu kamera.
+15. **Pemasangan.** Frontend, backend, server video, dan pemindai berjalan sebagai container Docker.
 
 ### Perubahan tabel `defects`
 
@@ -375,7 +376,7 @@ Semua tabel ada di skema `scanner`.
 
 ## Memperbarui aplikasi di server
 
-Urutannya: ambil kode, build, jalankan SQL baru di `backend/migrations/` kalau ada, ganti backend, lalu ganti frontend.
+Urutannya: ambil kode, build, jalankan SQL baru di `backend/migrations/` kalau ada, ganti backend, ganti frontend, lalu ganti pemindai kalau perlu.
 
 Ganti `vBARU` dan `vLAMA` dengan nomor versinya. Jalankan satu per satu, dan lanjut hanya kalau langkah sebelumnya berhasil.
 
@@ -387,7 +388,7 @@ git pull --ff-only origin ocr-rear-end
 sudo docker build -t web-ai-scanner-backend:vBARU ./backend && sudo docker build -t web-ai-scanner:vBARU .
 ```
 
-Hanya kalau ada skrip SQL baru. Hasilnya harus berakhir dengan `COMMIT`:
+Hanya kalau ada skrip SQL baru. Hasilnya harus berakhir dengan `COMMIT`. Kalau muncul `already exists, skipping` padahal skripnya baru pertama kali dijalankan, berhenti dan periksa tabelnya dengan `\d`, karena susunannya bisa berbeda:
 
 ```bash
 sudo docker exec -i scanner-db psql -U postgres -d scanner -v ON_ERROR_STOP=1 < backend/migrations/NAMA_SKRIP.sql
@@ -406,6 +407,12 @@ sudo docker stop web-ai-scanner && sudo docker rename web-ai-scanner web-ai-scan
 ```
 
 `gate-scanner` memakai image backend juga, tetapi hanya perlu diganti kalau kode yang dipakainya berubah: `gate_scanner.py`, `api/files.py`, `api/inspections.py`, atau `core/`. Selama belum diganti, jangan hapus image versi yang dipakainya.
+
+```bash
+sudo docker stop gate-scanner && sudo docker rename gate-scanner gate-scanner-vLAMA && sudo docker run -d --name gate-scanner --restart unless-stopped --network scanner-network -v LOKASI_FILE_PASSWORD:/run/secrets/scanner_runtime_password:ro -v web-ai-scanner-files:/data/files web-ai-scanner-backend:vBARU python -m app.gate_scanner
+```
+
+Di `sudo docker logs gate-scanner`, tulisan `tidak mengirim video` wajar selama kameranya belum disambungkan. Status `Exited (137)` pada pemindai lama juga wajar.
 
 Container lama tetap tersimpan sebagai cadangan. Hapus setelah versi baru terbukti jalan.
 
@@ -432,7 +439,8 @@ Container lama tetap tersimpan sebagai cadangan. Hapus setelah versi baru terbuk
 | Salah deteksi di luar kontainer | Model kerusakan pernah menandai atap bangunan di belakang truk sebagai penyok. Petugas harus menghapusnya. Perbaikannya: latih ulang dengan foto dari gate, atau buang temuan di luar area kontainer |
 | Garis tepi kerusakan (polygon) | Tampilannya sudah siap, tetapi model hanya mengirim kotak. Perlu model segmentasi, lalu kolom untuk menyimpannya |
 | Angka keyakinan OCR | Tidak disimpan di database, jadi setelah scan disimpan tertulis **Not stored** |
-| Kalibrasi kamera | Belum ada pengaturannya |
+| Setelan kamera | Penyambungan dan kalibrasi baru diuji dengan kamera tiruan. Kondisi cuaca harus dipilih manual |
+| Password kamera | Tersimpan di database tanpa enkripsi. Selama belum ada HTTPS, isi hanya lewat VPN |
 | Kamera jalur masuk | Pemindai sudah membacanya, tetapi halaman CCTV baru menampilkan 4 kamera jalur keluar |
 
 ### Ada di desain database, belum dibuat
@@ -483,6 +491,7 @@ Server video memakai [MediaMTX](https://github.com/bluenviron/mediamtx) dengan p
 
 Admin mengaturnya di halaman **Camera setup**, untuk empat kamera jalur keluar dan empat kamera jalur masuk (`entry_rear`, `entry_left`, `entry_right`, `entry_top`). SQL-nya ada di `backend/migrations/010_cameras.sql`. Jalankan **sebelum** memasang backend yang memakainya. Skrip ini hanya menambah tabel `camera_settings` dan satu kolom kosong di `captures`; data lama tidak diubah.
 
+- **Tabel `cameras`** berbeda dari `camera_settings`. Tabel itu dari rancangan awal database, kosong, dan tidak dipakai aplikasi. Jangan dihapus.
 - **Alamat RTSP** disimpan di tabel `camera_settings`, lalu dipasang ke server video lewat API-nya. Server video lupa alamat itu setiap dinyalakan ulang, jadi backend mencocokkannya lagi setiap 15 detik.
 - **Password kamera** ikut tersimpan di database tanpa enkripsi, karena server video harus memakainya. Password itu tidak pernah dikirim balik ke browser dan tidak masuk log atau catatan perubahan. Pakai akun kamera yang hanya bisa menonton.
 - **Kondisi cuaca** mengolah gambar sebelum dibaca AI: `RAIN` menghilangkan bintik, `GLARE` meratakan terang, `NIGHT_IR` menghaluskan lalu meratakan. `DAYLIGHT` tidak mengubah apa pun. Foto yang disimpan sebagai bukti tetap gambar aslinya. Pilihannya diganti manual, tidak mengikuti cuaca sendiri.
