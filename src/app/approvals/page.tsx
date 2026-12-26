@@ -19,7 +19,7 @@ export default function ApprovalsPage() {
   const { waiting, flagged } = approvalQueue(inspections, session);
   const open = (id: string) => {
     setActiveInspectionId(id);
-    router.push('/');
+    router.push('/inspection');
   };
 
   const list = (scans: InspectionRecord[], action: string) => (

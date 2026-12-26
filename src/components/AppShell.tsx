@@ -13,6 +13,7 @@ import {
   FileText,
   GitCompare,
   History,
+  LayoutDashboard,
   LogOut,
   Menu,
   RefreshCw,
@@ -34,7 +35,8 @@ import { approvalQueue } from '@/lib/pairing';
 import { signOut, useSession, type Session } from '@/lib/auth';
 
 const NAV_ITEMS = [
-  { href: '/', label: 'Gate inspection', icon: ScanSearch },
+  { href: '/', label: 'Dashboard', icon: LayoutDashboard },
+  { href: '/inspection', label: 'Gate inspection', icon: ScanSearch },
   { href: '/approvals', label: 'Approvals', icon: ClipboardCheck },
   { href: '/streams', label: 'CCTV', icon: Cctv },
   { href: '/compare', label: 'Entry vs exit', icon: GitCompare },
@@ -45,6 +47,9 @@ const NAV_ITEMS = [
   { href: '/messages', label: 'Messages', icon: MessageSquare },
   { href: '/connections', label: 'Sync & rates', icon: RefreshCw },
 ];
+
+/** Pages an account that is only an admin has no rights for. */
+const GATE_ONLY = ['/approvals', '/streams', '/scan', '/messages'];
 
 function isActive(pathname: string, href: string) {
   return href === '/' ? pathname === '/' : pathname.startsWith(href);
@@ -109,7 +114,7 @@ function UserMenu({ session, onSignOut }: { session: Session; onSignOut: () => v
         </span>
         <span className="hidden md:block leading-tight">
           <span className="block text-sm font-semibold max-w-40 truncate">{session.name}</span>
-          <span className="block text-xs text-ink-2">{session.role}</span>
+          <span className="block text-xs text-ink-2">{session.roles.join(', ')}</span>
         </span>
         <ChevronDown className={`hidden md:block w-4 h-4 transition-transform duration-300 ${open ? 'rotate-180' : ''}`} />
       </button>
@@ -162,10 +167,11 @@ function Footer() {
 function NavLinks({ pathname, onNavigate, slim = false }: { pathname: string; onNavigate?: () => void; /** The sidebar, which can shrink to icons. */ slim?: boolean }) {
   const session = useSession();
   const { inspections } = useScanner();
-  const { waiting, flagged } = approvalQueue(inspections, session);
+  const { waiting, unread, flagged } = approvalQueue(inspections, session);
   // What this person has to act on: decide as a supervisor, correct as an operator.
-  const todo = session?.supervisor ? waiting.length : flagged.length;
-  const items = NAV_ITEMS.filter((n) => n.href !== '/approvals' || session?.supervisor || session?.role === 'Operator');
+  const todo = session?.supervisor ? waiting.length : flagged.length + unread.length;
+  const gate = session?.roles.some((r) => r !== 'Admin');
+  const items = NAV_ITEMS.filter((n) => gate || !GATE_ONLY.includes(n.href));
   return (
     <ul className="space-y-0.5">
       {items.map((item) => {
@@ -249,7 +255,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     markAlertRead(alertId);
     setActiveInspectionId(inspectionId);
     setAlertsOpen(false);
-    router.push('/');
+    router.push('/inspection');
   };
 
   // Everything except the sign-in page needs a signed-in user.
@@ -324,7 +330,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </span>
               )}
             </button>
-            <Link href="/messages" className="icon-btn" aria-label={`Messages, ${unreadMessages} unread`}>
+            {session.roles.some((r) => r !== 'Admin') && <Link href="/messages" className="icon-btn" aria-label={`Messages, ${unreadMessages} unread`}>
               <MessageSquare className="w-[18px] h-[18px]" />
               {unreadMessages > 0 && (
                 <span
@@ -334,7 +340,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   {unreadMessages}
                 </span>
               )}
-            </Link>
+            </Link>}
             <UserMenu session={session} onSignOut={handleSignOut} />
           </div>
         </div>

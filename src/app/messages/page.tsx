@@ -185,7 +185,7 @@ function Chat({ contact, scanId, onBack, onScanUsed, onChanged }: {
 
   const openScan = (id: string) => {
     setActiveInspectionId(id);
-    router.push('/');
+    router.push('/inspection');
   };
 
   return (

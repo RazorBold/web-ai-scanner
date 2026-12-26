@@ -35,6 +35,20 @@ Di komputer yang dipakai bersama, jangan centang pilihan itu, dan klik nama Anda
 
 Tombol matahari/bulan di kanan atas mengganti mode terang dan gelap. Pilihannya diingat di browser itu. Di layar laptop, menu kiri hanya menampilkan ikon; klik panah di bawahnya untuk memunculkan namanya. Laporan yang dicetak selalu berlatar putih.
 
+### Halaman pertama setelah login
+
+Halaman **Dashboard** berbeda untuk setiap peran:
+
+| Peran | Isi dashboard | Tombol utama |
+|---|---|---|
+| Petugas (operator) | Scan yang harus dibetulkan: yang di-flag, dan yang nomornya belum benar. Lalu scan yang menunggu supervisor | **Correct**, **Upload photos** |
+| Supervisor | Scan yang menunggu keputusan, kontainer yang kembali dengan kerusakan baru, dan jumlah yang disetujui hari ini | **Review**, **Compare** |
+| Admin | Harga yang dipakai, riwayat perubahan harga, dan hal yang perlu diperhatikan di sistem | **Change prices** |
+
+Akun yang admin sekaligus supervisor punya dua tab di atas dashboard untuk berpindah. Semua perannya tertulis di kanan atas, di bawah nama.
+
+Admin yang bukan supervisor tidak melihat menu **Approvals**, **CCTV**, **Upload photos**, dan **Messages**, karena tidak punya hak di sana.
+
 ## 2. Scan dengan mengunggah foto
 
 Cara ini untuk mencoba AI, atau kalau pemindai otomatisnya mati.
@@ -70,6 +84,7 @@ Kerusakan ditandai dengan **kotak**, karena model AI yang sekarang hanya mengiri
 
 | Menu | Kegunaan |
 |---|---|
+| **Dashboard** | Pekerjaan yang menunggu, sesuai peran akun |
 | **Gate inspection** | Detail satu scan: foto, kotak kerusakan, luas, dan perkiraan biaya |
 | **History** | Mencari scan menurut nomor, plat, gate, risiko, atau status. Memuat 200 scan terbaru, 20 per halaman |
 | **Entry vs exit** | Membandingkan foto saat keluar dan saat kembali |
@@ -181,7 +196,7 @@ Semua scan yang belum disetujui ada di menu **Approvals**, yang paling lama di a
 | | Supervisor | Petugas |
 |---|---|---|
 | Isinya | Semua scan di deponya | Scan miliknya dan scan dari CCTV |
-| Angka di menu | Scan yang menunggu disetujui | Scan yang di-flag dan perlu dibetulkan |
+| Angka di menu | Scan yang menunggu disetujui | Scan yang perlu dibetulkan: di-flag, atau nomornya belum benar |
 
 1. Buka **Approvals**, lalu klik **Review** di scan yang mau diperiksa.
 2. Cocokkan foto, nomor, dan kerusakannya.
@@ -190,7 +205,7 @@ Semua scan yang belum disetujui ada di menu **Approvals**, yang paling lama di a
 
 Angkanya berkurang setelah scan diputuskan, bukan setelah dibuka. Admin yang bukan supervisor tidak punya menu ini.
 
-Semua akun memakai halaman yang sama. Yang berbeda adalah haknya:
+Selain dashboard, halamannya sama untuk semua akun. Yang berbeda adalah haknya:
 
 | | Petugas (operator) | Supervisor | Admin |
 |---|---|---|---|

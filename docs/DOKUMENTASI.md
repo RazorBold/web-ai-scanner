@@ -172,8 +172,9 @@ Tarif disimpan di tabel `rate_versions`. Setiap perubahan menjadi versi baru, da
 8. **Pemindai otomatis.** Kontainer yang lewat di CCTV dipindai dan disimpan sendiri. Sudah terpasang, menunggu kamera.
 9. **Approvals.** Daftar scan yang menunggu disetujui atau perlu dibetulkan.
 10. **Frontend.** Supabase dilepas. Alert contoh, kamera contoh, antrean sync, integrasi, dan foto sampel dihapus.
-11. **Tampilan baru.** Semua halaman memakai satu gaya dan komponen bersama, halaman **Gate inspection** dibagi tiga, dan ada halaman **Sync & rates**. Backend, alamat API, dan tabel tidak berubah, jadi pemasangannya cukup mengganti frontend. **Belum dipasang di server.**
-12. **Pemasangan.** Frontend, backend, server video, dan pemindai berjalan sebagai container Docker.
+11. **Tampilan baru.** Semua halaman memakai satu gaya dan komponen bersama, halaman **Gate inspection** dibagi tiga, dan ada halaman **Sync & rates**. Backend, alamat API, dan tabel tidak berubah, jadi pemasangannya cukup mengganti frontend.
+12. **Dashboard per peran.** Halaman pertama berbeda untuk operator, supervisor, dan admin. Halaman **Gate inspection** pindah dari `/` ke `/inspection`.
+13. **Pemasangan.** Frontend, backend, server video, dan pemindai berjalan sebagai container Docker.
 
 ### Perubahan tabel `defects`
 
@@ -314,6 +315,7 @@ Semua tabel ada di skema `scanner`.
 | `src/app/globals.css` | Warna, font, dan gaya dasar, untuk mode gelap dan terang. Ubah warna di sini, jangan di halaman |
 | `src/components/ui.tsx` | Komponen bersama: tombol, kartu, tab, tabel, label status, pemberitahuan, dan tampilan kosong |
 | `src/components/AppShell.tsx` | Header, menu, dan lonceng |
+| `src/components/dashboard/` | Dashboard operator, supervisor, dan admin. `src/app/page.tsx` memilihnya menurut peran di sesi login |
 | `src/components/inspection/` | Bagian-bagian halaman **Gate inspection** |
 | `src/components/Dialog.tsx` | Pertanyaan sebelum tindakan yang tidak bisa dibatalkan: `if (await ask({...}))` |
 | `src/components/DamageOutline.tsx` | Garis tepi kerusakan dari model segmentasi. Hanya tampil kalau `polygon` di `DefectItem` terisi. Backend belum mengirim dan menyimpannya |

@@ -2,11 +2,14 @@
 
 import { useSyncExternalStore } from 'react';
 
+export type Role = 'Admin' | 'Supervisor' | 'Operator';
+
 export interface Session {
   id: string;
   username: string;
   name: string;
-  role: string;
+  /** Semua peran akun ini. */
+  roles: Role[];
   /** Approve, Flag, dan tagihan; backend tetap memeriksanya lagi. */
   supervisor: boolean;
 }
@@ -18,7 +21,7 @@ interface MeResponse {
   grants: { role_code: string }[];
 }
 
-const ROLES = [['ADMIN', 'Admin'], ['SUPERVISOR', 'Supervisor'], ['OPERATOR', 'Operator']];
+const ROLES: [string, Role][] = [['ADMIN', 'Admin'], ['SUPERVISOR', 'Supervisor'], ['OPERATOR', 'Operator']];
 const listeners = new Set<() => void>();
 let current: Session | null | undefined;
 let loading: Promise<void> | null = null;
@@ -33,8 +36,8 @@ async function load() {
     const res = await fetch('/api/auth/me', { cache: 'no-store' });
     if (!res.ok) return update(null);
     const me = (await res.json()) as MeResponse;
-    const role = ROLES.find(([code]) => me.grants.some((g) => g.role_code === code));
-    update({ id: me.id, username: me.login_key, name: me.display_name, role: role?.[1] ?? '', supervisor: me.grants.some((g) => g.role_code === 'SUPERVISOR') });
+    const roles = ROLES.filter(([code]) => me.grants.some((g) => g.role_code === code)).map(([, role]) => role);
+    update({ id: me.id, username: me.login_key, name: me.display_name, roles, supervisor: roles.includes('Supervisor') });
   } catch {
     update(null);
   }

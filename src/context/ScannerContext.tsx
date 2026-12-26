@@ -237,7 +237,7 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 		const announceScans = (data: InspectionRecord[]) => {
 			for (const scan of known ? data : []) {
 				const before = known?.get(scan.id);
-				const open = { href: "/", scanId: scan.id };
+				const open = { href: "/inspection", scanId: scan.id };
 				if (before === undefined) {
 					if (scan.capturedBy === name) continue;
 					const count = allDefects(scan).length;

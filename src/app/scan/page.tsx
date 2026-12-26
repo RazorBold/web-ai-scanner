@@ -904,7 +904,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 			// Tunggu sampai benar-benar tersimpan, baru pindah halaman
 			await addInspection(inspection);
 			setShots(null);
-			router.push("/");
+			router.push("/inspection");
 		} catch (error) {
 			setSaveError(`Not saved. ${error instanceof Error ? error.message : "Something went wrong."}`);
 		} finally {

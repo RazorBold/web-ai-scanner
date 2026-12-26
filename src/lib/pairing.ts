@@ -107,8 +107,11 @@ export function approvalQueue(scans: InspectionRecord[], user: { id: string; sup
   const mine = scans
     .filter((s) => s.status !== 'Approved' && (user?.supervisor || s.automatic || s.capturedById === user?.id))
     .sort((a, b) => (Date.parse(a.surveyedAt) || 0) - (Date.parse(b.surveyedAt) || 0));
+  const waiting = mine.filter((s) => s.status === 'To Be Reviewed');
   return {
-    waiting: mine.filter((s) => s.status === 'To Be Reviewed'),
+    waiting,
+    /** Menunggu juga, tetapi nomornya harus dibetulkan dulu sebelum bisa disetujui. */
+    unread: waiting.filter((s) => !validateIso6346(s.containerId).isCheckDigitValid),
     flagged: mine.filter((s) => s.status === 'Flagged'),
   };
 }

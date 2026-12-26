@@ -48,7 +48,7 @@ function HistoryContent() {
 
   const openInspection = (id: string) => {
     setActiveInspectionId(id);
-    router.push('/');
+    router.push('/inspection');
   };
 
   if (inspections.length === 0) return <NoScans state={loadState} />;

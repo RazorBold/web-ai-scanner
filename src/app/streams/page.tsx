@@ -93,7 +93,7 @@ function Cctv({ at }: { at: number | null }) {
   const inspect = (side: ContainerSide) => {
     setActiveSide(side);
     if (activeViewMode === 'quad') setActiveViewMode('markers'); // tampilan empat sisi tidak menonjolkan satu sisi
-    router.push('/');
+    router.push('/inspection');
   };
 
   return (
@@ -178,7 +178,7 @@ function Cctv({ at }: { at: number | null }) {
               {status?.connected && (
                 <button type="button" onClick={() => replay(Date.parse(scan.surveyedAt))} className={btn.secondary}>Replay</button>
               )}
-              <button type="button" onClick={() => { setActiveInspectionId(scan.id); router.push('/'); }} className={btn.secondary}>Open scan</button>
+              <button type="button" onClick={() => { setActiveInspectionId(scan.id); router.push('/inspection'); }} className={btn.secondary}>Open scan</button>
             </div>
           </div>
           <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
