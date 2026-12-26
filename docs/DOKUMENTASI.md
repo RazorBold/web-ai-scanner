@@ -289,6 +289,9 @@ stateDiagram-v2
 | PATCH, DELETE | `/api/inspections/{id}/defects/{defect_id}` | Ubah atau hapus kerusakan, simpan keputusan |
 | POST | `/api/inspections/{id}/status` | Approve atau Flag, hanya supervisor |
 | GET, POST | `/api/rates` | Baca semua versi tarif, atau simpan versi baru. Menyimpan hanya untuk admin |
+| GET, POST | `/api/accounts` | Baca daftar akun, atau tambah operator dan supervisor. Hanya admin |
+| POST | `/api/accounts/{id}/status` | Aktifkan atau nonaktifkan akun. Hanya admin |
+| POST | `/api/accounts/{id}/password` | Ganti password akun. Hanya admin |
 | GET | `/api/updates` | Tanda ada data atau pesan baru, ditanya browser setiap 3 detik |
 | GET | `/api/messages` | Daftar orang yang bisa dikirimi pesan, dan pesan terakhirnya |
 | GET, POST | `/api/messages/{user_id}` | Baca atau kirim pesan, termasuk balasan (`reply_to_id`) |
@@ -394,6 +397,8 @@ sudo docker stop web-ai-scanner-backend && sudo docker rename web-ai-scanner-bac
 ```bash
 sudo docker stop web-ai-scanner && sudo docker rename web-ai-scanner web-ai-scanner-vLAMA && sudo docker run -d --name web-ai-scanner --restart unless-stopped --network scanner-network -p 3000:3000 web-ai-scanner:vBARU
 ```
+
+`gate-scanner` memakai image backend juga, tetapi hanya perlu diganti kalau kode yang dipakainya berubah: `gate_scanner.py`, `api/files.py`, `api/inspections.py`, atau `core/`. Selama belum diganti, jangan hapus image versi yang dipakainya.
 
 Container lama tetap tersimpan sebagai cadangan. Hapus setelah versi baru terbukti jalan.
 

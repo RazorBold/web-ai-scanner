@@ -26,6 +26,8 @@ Langkah sampai perbandingan berjalan sendiri. Orang hanya memeriksa dan memutusk
 1. Buka alamat aplikasi di browser. Tanyakan alamat dan akunnya ke admin.
 2. Isi username dan password, lalu klik **Sign in**.
 
+Lupa password? Minta admin menggantinya. Password belum bisa diganti sendiri.
+
 | Pilihan | Lama login |
 |---|---|
 | **Keep me signed in** dicentang | Paling lama 30 hari, atau berakhir setelah 7 hari tidak dipakai |
