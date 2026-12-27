@@ -1,4 +1,4 @@
-import type { AreaLimits, CameraCapture, ContainerSide, DefectItem, InspectionRecord, RustScan } from '@/types/cdd';
+import type { AreaLimits, CameraCapture, ContainerSide, DefectItem, InspectionRecord, RateCard, RustScan } from '@/types/cdd';
 import { SIDES, defectLabel } from '@/lib/damage-review';
 import { gradeDent } from '@/lib/dent';
 import { lengthOfBox, roughSizeCm } from '@/lib/measure';
@@ -328,20 +328,12 @@ export function finishScan(unsized: InspectionRecord, limitPct: number, limits: 
   });
 }
 
-export const RUST_LIMIT = { min: 1, max: 50, default: 10 };
-const LIMIT_KEY = 'rustLimitPct';
+/** Range of the slider on Repair rates; the backend refuses anything outside it. */
+export const RUST_LIMIT = { min: 1, max: 50 };
 
-export function savedRustLimit(): number {
-  if (typeof window === 'undefined') return RUST_LIMIT.default;
-  const v = Number(localStorage.getItem(LIMIT_KEY));
-  return v >= RUST_LIMIT.min && v <= RUST_LIMIT.max ? v : RUST_LIMIT.default;
-}
-
-/** The limit a scan was judged by, else the one new scans will use. */
-export const rustLimitOf = (insp: InspectionRecord) =>
-  SIDES.map((s) => insp.captures[s].rustScan?.thresholdPct).find((v) => v !== undefined) ?? savedRustLimit();
-
-export const saveRustLimit = (pct: number) => localStorage.setItem(LIMIT_KEY, String(pct));
+/** The limit a scan was judged by, else the one in its rates. */
+export const rustLimitOf = (insp: InspectionRecord, rateCard: RateCard) =>
+  SIDES.map((s) => insp.captures[s].rustScan?.thresholdPct).find((v) => v !== undefined) ?? rateCard.rustLimitPct;
 
 /** Marks a rust finding a person removed, so moving the limit does not bring it back. */
 export function dismissRust(capture: CameraCapture, defectId: string): RustScan | undefined {

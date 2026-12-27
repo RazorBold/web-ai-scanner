@@ -58,11 +58,11 @@ const FAILURE: Record<number, string> = {
 };
 
 export async function saveRates(baseId: string, card: RateCard): Promise<Rates> {
-  const { ratesPerCm2Idr, severityMultiplier, areaLimits, minimumIdr, measure, official } = card;
+  const { ratesPerCm2Idr, severityMultiplier, areaLimits, rustLimitPct, minimumIdr, measure, official } = card;
   const res = await fetch('/api/data/rates', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ base_id: baseId, rules: { ratesPerCm2Idr, severityMultiplier, areaLimits, minimumIdr, measure, official } }),
+    body: JSON.stringify({ base_id: baseId, rules: { ratesPerCm2Idr, severityMultiplier, areaLimits, rustLimitPct, minimumIdr, measure, official } }),
   }).catch(() => null);
   if (!res?.ok) throw new SaveError(res ? (FAILURE[res.status] ?? `The server returned an error (${res.status}).`) : 'The server could not be reached.');
   return toRates(await res.json());

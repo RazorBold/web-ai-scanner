@@ -166,7 +166,7 @@ Hanya supervisor dan admin yang bisa mengubah harga.
 2. Centang **These are the depot's official prices** kalau itu memang tarif resmi. Selama belum dicentang, laporan menulis bahwa harganya contoh.
 3. Klik **Save rates**.
 
-**Rust limit per panel** di halaman yang sama hanya berlaku di komputer itu, untuk scan berikutnya.
+**Rust limit per panel** di halaman yang sama ikut tersimpan bersama tarif, jadi berlaku sama di semua komputer untuk scan berikutnya.
 
 Harga baru berlaku untuk scan berikutnya. **Scan lama tetap memakai harga saat scan itu disimpan.**
 

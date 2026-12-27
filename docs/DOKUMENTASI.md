@@ -50,7 +50,7 @@ Next.js memanggil Damage-API langsung, karena Damage-API butuh sisi, daftar mode
 - Kalau sudut kontainer ditandai di kedua foto, kerusakan lama dan baru dicocokkan di permukaan kontainer. Kalau tidak, dipakai jarak letaknya di foto.
 - Panel karat dibandingkan dari persentasenya: baru kalau sebelumnya di bawah batas dan naik paling sedikit 2 poin.
 - Temuan yang ditolak di Final check baru dihapus dari database saat petugas meninggalkan halaman itu atau menyetujui scan, supaya Undo tetap bisa.
-- **Hanya tersimpan di browser petugas**: garis tepi dan persentase karat, perkiraan kedalaman penyok, kemajuan Final check, dan batas karat. Database belum punya tempat untuk itu. Di komputer lain temuan, harga, dan keputusannya tetap sama, tetapi garis karatnya tidak tampil.
+- **Hanya tersimpan di browser petugas**: garis tepi dan persentase karat, perkiraan kedalaman penyok, dan kemajuan Final check. Database belum punya tempat untuk itu. Di komputer lain temuan, harga, dan keputusannya tetap sama, tetapi garis karatnya tidak tampil.
 
 ## Yang terjadi saat scan
 
@@ -165,6 +165,8 @@ Ini hanya benar kalau foto sisi penuh dipotong pas selebar kontainer. Jarak kame
 
 Kerusakan light dan minor yang belum diputuskan dianggap keausan wajar. **Lubang dan retak tidak pernah dianggap wajar secara otomatis**, karena air bisa masuk. Aturannya ada di `src/lib/damage-review.ts`.
 
+Batas karat per panel (`rustLimitPct`) ikut disimpan di `rules` pada tarif yang sama. Tarif yang belum memuatnya memakai 10%.
+
 Tarif disimpan di tabel `rate_versions`. Setiap perubahan menjadi versi baru, dan setiap scan mencatat versi yang dipakainya. Jadi perubahan harga tidak mengubah scan lama. Perhitungannya ada di `priceDefect` dalam `src/lib/iso6346.ts`.
 
 ## Yang sudah dikerjakan
@@ -182,6 +184,19 @@ Dua perubahan ini dibuat langsung di database. **Skrip SQL-nya belum ada di repo
 
 - Ditambah sumber `AI` dan kolom `confidence`, supaya hasil deteksi AI bisa disimpan.
 - Aturan kedalaman diperbaiki. Sebelumnya kerusakan selain penyok, misalnya karat, selalu ditolak walaupun kedalamannya kosong.
+
+### Kebutuhan di atas skema dasar v10
+
+Dokumen desain database memuat 22 tabel (migrasi v1 sampai v10) dan ditulis untuk alur manual tanpa AI. Aplikasi ini juga butuh:
+
+| Yang dibutuhkan | Asal | Kalau belum ada |
+|---|---|---|
+| `defects.source = 'AI'`, kolom `confidence`, aturan kedalaman yang diperbaiki | Diubah langsung di database, skripnya belum ada di repository | Scan dengan temuan AI gagal disimpan |
+| `captures.locking_bars` | `003_locking_bars.sql` | Semua scan gagal disimpan dan riwayat gagal dimuat |
+| `messages`, `alert_reads`, `message_attachments`, `messages.reply_to_id` | `002`, `004`, `005`, `006` | Pesan dan alert gagal |
+| Site, tarif aktif, akun, dan gate bernama `Yard inspection bay`, `Batch audit queue`, `Gate CCTV lane`, `Gantry portal lane` | Diisi admin | Login atau penyimpanan scan ditolak |
+
+Karat satu panel penuh disimpan sebagai temuan `RUST` dengan `confidence` tepat 1, karena dihitung dari persentase. Kedalaman penyok dari bayangan foto tidak masuk `manual_depth_mm`; kolom itu hanya untuk hasil ukur petugas.
 
 ### Tabel `messages`
 

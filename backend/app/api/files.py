@@ -3,6 +3,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
+from PIL import ExifTags
 from starlette.concurrency import run_in_threadpool
 
 from app.api.auth import get_current_user
@@ -24,6 +25,10 @@ def read_image(data: bytes) -> tuple[str, int, int]:
         image, kind = check_image(data)
         size = image.size
         image.verify()
+        # Foto HP bisa disimpan miring; browser dan model melihatnya setelah ditegakkan.
+        # Dibuka lagi, karena gambar yang sudah lewat verify() tidak bisa dibaca
+        if check_image(data)[0].getexif().get(ExifTags.Base.Orientation, 1) in (5, 6, 7, 8):
+            size = size[::-1]
         return IMAGE_TYPES[kind], *size
     except Exception as exc:
         raise HTTPException(status_code=400, detail="Gambar tidak valid") from exc

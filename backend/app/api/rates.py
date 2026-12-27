@@ -90,6 +90,8 @@ class Rules(Strict):
     ratesPerCm2Idr: PerCm2
     severityMultiplier: Multiplier
     areaLimits: AreaLimits
+    # Panel dengan karat di atas persentase ini ditagih seluas panelnya. Tarif lama belum memuatnya
+    rustLimitPct: float = Field(default=10, ge=1, le=50, allow_inf_nan=False)
     minimumIdr: Price
     measure: Measure
     official: bool  # tarif resmi depo, bukan contoh

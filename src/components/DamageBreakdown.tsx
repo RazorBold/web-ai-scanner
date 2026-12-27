@@ -125,7 +125,7 @@ export function DamageBreakdown({
             )}
           </div>
           <p className="mt-1 text-sm text-ink-3 max-w-4xl">
-            {classRule(g, rateCard, rustLimitOf(inspection))}
+            {classRule(g, rateCard, rustLimitOf(inspection, rateCard))}
             {!g.detected && g.id !== 'other' && ' The AI does not look for this yet, so mark it by hand.'}
           </p>
 

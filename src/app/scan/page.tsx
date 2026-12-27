@@ -30,7 +30,6 @@ import { getDefectColor, mapIsoCodeMeta, validateIso6346 } from "@/lib/iso6346";
 import { BAR_STATUS, toLockingBars, type DetectedBar } from "@/lib/locking-bars";
 import {
 	finishScan,
-	savedRustLimit,
 	sideSizeCm,
 	toDents,
 	toRustScan,
@@ -605,7 +604,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 			setPhotoCheck(result?.photo);
 			const rustOutcome = await runService(
 				plan.rust && result !== null,
-				async () => toRustScan(result!, savedRustLimit()),
+				async () => toRustScan(result!, rateCard.rustLimitPct),
 			);
 			const rustScan =
 				rustOutcome.status === "done" ? rustOutcome.data : undefined;
@@ -825,7 +824,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 		}
 		setFinishError(null);
 		// Ukuran dihitung dengan kode ISO terakhir, karena kodenya bisa dibetulkan setelah foto dianalisis
-		const inspection = finishScan(scanned, savedRustLimit(), rateCard.areaLimits);
+		const inspection = finishScan(scanned, rateCard.rustLimitPct, rateCard.areaLimits);
 
 		setActiveSide(side);
 		setSaving(true);

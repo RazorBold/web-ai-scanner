@@ -194,6 +194,8 @@ export interface RateCard {
   ratesPerCm2Idr: Record<DefectType, number>;
   severityMultiplier: Record<SeverityLevel, number>;
   areaLimits: AreaLimits;
+  /** A panel with more rust than this, in %, is billed for its whole area. */
+  rustLimitPct: number;
   /** Lowest price for one finding priced by area; 0 means no minimum. */
   minimumIdr: number;
   /** The depot's own tariff, not example prices. */

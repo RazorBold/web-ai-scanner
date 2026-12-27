@@ -99,6 +99,7 @@ export const DEFAULT_RATE_CARD: RateCard = {
     MAJOR: 2.1,
   },
   areaLimits: { dentModerateCm2: 600, dentMajorCm2: 2500, rustModerateCm2: 800, rustMajorCm2: 3000 },
+  rustLimitPct: 10,
   minimumIdr: 0,
   official: false,
   measure: DEFAULT_MEASURE_RULES,

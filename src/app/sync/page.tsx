@@ -7,7 +7,7 @@ import { SaveError } from '@/lib/inspections';
 import { formatCurrency, priceDefect } from '@/lib/iso6346';
 import { severityFromArea } from '@/lib/measure';
 import { saveRates } from '@/lib/rates';
-import { RUST_LIMIT, savedRustLimit, saveRustLimit } from '@/lib/rust';
+import { RUST_LIMIT } from '@/lib/rust';
 import { PageHeader, btn, panel } from '@/components/ui';
 
 const DEFECT_TYPES: { type: DefectType; label: string }[] = [
@@ -221,9 +221,7 @@ function SizePrices({ rules, onChange }: { rules: MeasureRules; onChange: (r: Me
   );
 }
 
-/** Kept on this computer: the shared rates in the database have no place for it. */
-function RustLimit() {
-  const [limit, setLimit] = useState(savedRustLimit);
+function RustLimit({ limit, onChange }: { limit: number; onChange: (v: number) => void }) {
   return (
     <section id="rust-limit" className={`${panel} p-4 scroll-mt-48`}>
       <div className="flex flex-wrap items-baseline justify-between gap-3">
@@ -240,16 +238,16 @@ function RustLimit() {
         max={RUST_LIMIT.max}
         step={1}
         value={limit}
-        onChange={(e) => { const v = Number(e.target.value); setLimit(v); saveRustLimit(v); }}
+        onChange={(e) => onChange(Number(e.target.value))}
         aria-valuetext={`${limit} percent`}
-        className="mt-3 w-full cursor-pointer accent-harbor"
+        className="mt-3 w-full cursor-pointer accent-harbor disabled:cursor-default"
       />
       <div className="flex justify-between text-xs text-ink-3">
         <span>{RUST_LIMIT.min}%, stricter</span>
         <span>{RUST_LIMIT.max}%, looser</span>
       </div>
       <p className="mt-3 rounded-md bg-yard px-3 py-2 text-sm text-ink-2">
-        Applies to scans saved on this computer from now on. Earlier scans keep the limit they were judged by.
+        Saved with the rates, so every computer uses the same limit. Earlier scans keep the limit they were judged by.
       </p>
     </section>
   );
@@ -381,10 +379,10 @@ export default function RepairRatesPage() {
           </div>
         </div>
 
+        <RustLimit limit={card.rustLimitPct} onChange={(rustLimitPct) => change({ rustLimitPct })} />
+
         <SizePrices rules={card.measure} onChange={(measure) => change({ measure })} />
       </fieldset>
-
-      <RustLimit />
 
       <TryIt card={card} />
 
@@ -392,7 +390,7 @@ export default function RepairRatesPage() {
         <Card title="Earlier versions" note="Scans saved during these periods keep these prices.">
           <ul className="divide-y divide-line">
             {rates.versions.map((v) => (
-              <Row key={v.id} label={`Version ${v.revision}${v.active ? ', in use' : ''}`} note={`Dent Rp ${v.card.ratesPerCm2Idr.DENT}, rust Rp ${v.card.ratesPerCm2Idr.RUST} per cm²`}>
+              <Row key={v.id} label={`Version ${v.revision}${v.active ? ', in use' : ''}`} note={`Dent Rp ${v.card.ratesPerCm2Idr.DENT}, rust Rp ${v.card.ratesPerCm2Idr.RUST} per cm², rust limit ${v.card.rustLimitPct}%`}>
                 {new Date(v.since).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}, {v.by}
               </Row>
             ))}
