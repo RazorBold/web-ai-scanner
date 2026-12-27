@@ -4,13 +4,15 @@ import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, FileText, Image as ImageIcon, Paperclip, Search, Send, X } from 'lucide-react';
 import { useScanner } from '@/context/ScannerContext';
+import { scanName } from '@/lib/pairing';
 import {
-  DOCUMENT_TYPES, PHOTO_TYPES, fetchContacts, fetchConversation, fileProblem, markRead, sendFile, sendMessage,
+  DOCUMENT_TYPES, PHOTO_TYPES, deleteMessage, fetchContacts, fetchConversation, fileProblem, markRead, sendFile, sendMessage,
   type Attachment, type Contact, type Message,
 } from '@/lib/messages';
 import { SaveError } from '@/lib/inspections';
-import { Avatar, ChatBubble, ImageViewer, Quote, Ticks, fileSize } from '@/components/ChatBubble';
-import { field, panel } from '@/components/ui';
+import { Avatar, ChatBubble, Deleted, ImageViewer, Quote, Ticks, fileSize } from '@/components/ChatBubble';
+import { ask } from '@/components/Dialog';
+import { Empty, Loading, field, panel } from '@/components/ui';
 
 const ROLE = { SUPERVISOR: 'Supervisor', OPERATOR: 'Operator' };
 const MAX_FILES = 10;
@@ -38,12 +40,14 @@ interface Draft {
   preview: string | null;
 }
 
-function Chat({ contact, scanId, onBack, onScanUsed }: {
+function Chat({ contact, scanId, onBack, onScanUsed, onChanged }: {
   contact: Contact;
   scanId: string | null;
   /** Kosong kalau daftar orangnya hanya satu, jadi tidak ada tempat untuk kembali. */
   onBack?: () => void;
   onScanUsed: () => void;
+  /** Pesan baru saja dikirim atau dihapus, jadi urutan daftar orang ikut berubah. */
+  onChanged: () => void;
 }) {
   const router = useRouter();
   const { inspections, messagesVersion, setActiveInspectionId } = useScanner();
@@ -124,6 +128,7 @@ function Chat({ contact, scanId, onBack, onScanUsed }: {
       setReplying(null);
       setText('');
       setSent((n) => n + 1);
+      onChanged();
       onScanUsed();
     };
     try {
@@ -154,6 +159,24 @@ function Chat({ contact, scanId, onBack, onScanUsed }: {
     textRef.current?.focus();
   };
 
+  const remove = async (message: Message) => {
+    const yes = await ask({
+      title: 'Delete this message?',
+      body: 'It disappears for both of you. This cannot be undone.',
+      confirm: 'Delete message',
+    });
+    if (!yes) return;
+    setError('');
+    try {
+      await deleteMessage(message.id);
+      if (replying?.id === message.id) setReplying(null);
+      setSent((n) => n + 1);
+      onChanged();
+    } catch (err) {
+      setError(`Not deleted. ${err instanceof SaveError ? err.message : 'Something went wrong.'}`);
+    }
+  };
+
   const goToMessage = (id: string) => {
     const row = document.getElementById(`message-${id}`);
     row?.scrollIntoView({ block: 'center' });
@@ -162,7 +185,7 @@ function Chat({ contact, scanId, onBack, onScanUsed }: {
 
   const openScan = (id: string) => {
     setActiveInspectionId(id);
-    router.push('/');
+    router.push('/inspection');
   };
 
   return (
@@ -208,6 +231,7 @@ function Chat({ contact, scanId, onBack, onScanUsed }: {
               message={m}
               otherName={contact.display_name}
               onReply={reply}
+              onDelete={remove}
               onOpenReplied={messages.some((x) => x.id === m.reply_to?.id) ? () => goToMessage(m.reply_to!.id) : undefined}
               onOpenScan={openScan}
               onOpenImage={setViewing}
@@ -237,7 +261,7 @@ function Chat({ contact, scanId, onBack, onScanUsed }: {
         )}
         {scan && (
           <div className="inline-flex h-8 items-center gap-2 rounded-md border border-line-strong pl-3 pr-1 text-sm">
-            About scan {scan.containerId}, {scan.stage.toLowerCase()}
+            About scan {scanName(scan)}, {scan.stage.toLowerCase()}
             <button type="button" onClick={onScanUsed} className="rounded p-1 text-ink-3 hover:text-ink" aria-label="Remove the scan from this message">
               <X className="h-4 w-4" />
             </button>
@@ -340,6 +364,7 @@ function Chat({ contact, scanId, onBack, onScanUsed }: {
 }
 
 function LastMessage({ contact: c }: { contact: Contact }) {
+  if (c.last_deleted) return <Deleted />;
   if (!c.last_body) return <>{ROLE[c.role_code]}</>;
   const Icon = c.last_file?.startsWith('image/') ? ImageIcon : FileText;
   return (
@@ -357,6 +382,7 @@ function MessagesContent() {
   const { messagesVersion } = useScanner();
   const [contacts, setContacts] = useState<Contact[] | null>(null);
   const [search, setSearch] = useState('');
+  const [changes, setChanges] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -366,7 +392,7 @@ function MessagesContent() {
     return () => {
       cancelled = true;
     };
-  }, [messagesVersion]);
+  }, [messagesVersion, changes]);
 
   const to = params.get('to');
   const scanId = params.get('scan');
@@ -385,10 +411,7 @@ function MessagesContent() {
     <div className="space-y-4">
       <h1 className="font-display text-2xl font-semibold">Messages</h1>
       {contacts?.length === 0 ? (
-        <div className={`${panel} px-6 py-14 text-center`}>
-          <p className="font-display text-xl font-semibold">Nobody to message yet</p>
-          <p className="mt-1 text-sm text-ink-2">People show up here once your site has both an operator and a supervisor account.</p>
-        </div>
+        <Empty title="Nobody to message yet">People show up here once your site has both an operator and a supervisor account.</Empty>
       ) : (
         <div className={`${panel} grid h-[calc(100dvh-12.5rem)] min-h-96 grid-cols-1 overflow-hidden md:grid-cols-[20rem_1fr]`}>
           <div className={`${selected ? 'hidden md:flex' : 'flex'} min-h-0 flex-col border-r border-line`}>
@@ -420,10 +443,10 @@ function MessagesContent() {
                     <span className="min-w-0 flex-1">
                       <span className="flex items-baseline justify-between gap-2">
                         <span className="truncate font-semibold">{c.display_name}</span>
-                        {c.last_at && <span className="shrink-0 text-xs text-ink-3">{lastTime(c.last_at)}</span>}
+                        {c.last_at && <span className={`shrink-0 text-xs ${c.unread > 0 ? 'font-semibold text-harbor' : 'text-ink-3'}`}>{lastTime(c.last_at)}</span>}
                       </span>
                       <span className="flex items-center justify-between gap-2">
-                        <span className="flex min-w-0 items-center gap-1 text-sm text-ink-3"><LastMessage contact={c} /></span>
+                        <span className={`flex min-w-0 items-center gap-1 text-sm ${c.unread > 0 ? 'font-semibold text-ink' : 'text-ink-3'}`}><LastMessage contact={c} /></span>
                         {c.unread > 0 && (
                           <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-brand px-1.5 text-xs font-bold text-white" aria-label={`${c.unread} unread`}>
                             {c.unread}
@@ -443,6 +466,7 @@ function MessagesContent() {
               scanId={scanId}
               onBack={contacts?.length === 1 ? undefined : () => go(null, null)}
               onScanUsed={() => scanId && go(selected.id, null)}
+              onChanged={() => setChanges((n) => n + 1)}
             />
           ) : (
             <p className="hidden items-center justify-center bg-yard text-sm text-ink-3 md:flex">Choose a person to read or write messages.</p>
@@ -455,7 +479,7 @@ function MessagesContent() {
 
 export default function MessagesPage() {
   return (
-    <Suspense fallback={<p className="p-6 text-ink-3">Loading messages…</p>}>
+    <Suspense fallback={<Loading label="Loading messages" />}>
       <MessagesContent />
     </Suspense>
   );

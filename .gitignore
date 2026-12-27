@@ -43,3 +43,6 @@ next-env.d.ts
 # raw training dataset (web uses the resized copies in public/dataset)
 /ml/
 /*.zip
+
+# python
+__pycache__/

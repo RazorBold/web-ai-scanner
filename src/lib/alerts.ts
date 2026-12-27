@@ -31,13 +31,16 @@ export function buildAlerts(inspections: InspectionRecord[], me: string | undefi
       kind = "REVIEW";
       const findings = SIDES.reduce((n, s) => n + scan.captures[s].defects.length, 0);
       const bent = scan.captures.REAR.lockingBars?.filter((b) => b.status === "BENGKOK").length ?? 0;
-      if (findings + bent === 0) return [];
+      if (findings + bent === 0 && scan.containerId) return [];
       const before = findPreviousScan(scan, inspections);
       const change = before && compareCondition(before, scan);
       const found = [findings > 0 && count(findings, "finding"), bent > 0 && count(bent, "bent locking bar")]
         .filter(Boolean)
         .join(", ");
-      if (before && change?.level === "worse") {
+      if (!scan.containerId) {
+        title = "Container number not read";
+        description = `Fill it in from the rear photo.${found && ` Also ${found}.`}`;
+      } else if (before && change?.level === "worse") {
         title = `More damage than ${before.stage.toLowerCase()}`;
         description = [
           change.newFindings > 0 && count(change.newFindings, "new finding"),

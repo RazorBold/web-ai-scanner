@@ -54,10 +54,10 @@ export function groupByClass(defects: DefectItem[], rateCard: RateCard): ClassGr
 
 export const inspectionGroups = (insp: InspectionRecord | undefined, rateCard: RateCard) => groupByClass(allDefects(insp), rateCard);
 
-const num = (v: number, digits = 0) => v.toLocaleString('id-ID', { maximumFractionDigits: digits });
-const rp = (v: number) => `Rp ${num(v, 2)}`;
+const num = (v: number, digits = 0) => v.toLocaleString('en-US', { maximumFractionDigits: digits });
+const rp = (v: number) => `Rp ${v.toLocaleString('id-ID', { maximumFractionDigits: 2 })}`;
 
-/** How a finding's price comes about, e.g. "880,4 cm² × Rp 135 × 1,45 (moderate)". Rates are always in rupiah. */
+/** How a finding's price comes about, e.g. "880.4 cm² × Rp 135 × 1.45 (moderate)". Rates are always in rupiah. */
 export function explainCost(d: DefectItem, rateCard: RateCard): string {
   const measured = assessMeasured(d, rateCard.measure);
   if (measured?.belowMinimum) return `Normal wear, ${measured.reason}`;

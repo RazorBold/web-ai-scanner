@@ -18,6 +18,7 @@ from starlette.background import BackgroundTask
 from app.api.auth import get_current_user
 from app.api.files import scan_site
 from app.core.config import settings
+from app.core.weather import camera_view, scale_for
 
 logger = logging.getLogger("uvicorn.error")
 router = APIRouter(prefix="/api/cameras", tags=["cameras"])
@@ -42,6 +43,14 @@ def viewer(user: dict = Depends(get_current_user)) -> dict:
     """Hanya petugas dan supervisor yang boleh menonton CCTV."""
     scan_site(user)
     return user
+
+
+def scanner_alive() -> bool:
+    """Pemindai otomatis memperbarui file ini setiap beberapa detik selama berjalan."""
+    try:
+        return time.time() - (settings.scanner_dir / "hidup").stat().st_mtime < 30
+    except OSError:
+        return False
 
 
 async def ask(port: int, path: str, params: dict | None = None, stream: bool = False) -> httpx.Response:
@@ -95,7 +104,7 @@ async def check_camera(name: str, path: dict, installed: bool) -> dict:
 
 
 @router.get("")
-async def list_cameras(_: dict = Depends(viewer)):
+async def list_cameras(request: Request, _: dict = Depends(viewer)):
     # Ditanya setiap layar yang terbuka, jadi satu hasil dipakai bersama selama beberapa detik
     async with status_lock:
         if not status_cache or time.monotonic() - status_cache["at"] > STATUS_SECONDS:
@@ -107,9 +116,14 @@ async def list_cameras(_: dict = Depends(viewer)):
                     check_camera(name, paths.get(name, {}),
                                  config.get(name, {}).get("source", "publisher") != "publisher")
                     for name in CAMERAS))
-                result = {"connected": True, "cameras": cameras}
+                for camera in cameras:
+                    view = await camera_view(request.app.state.db_pool, camera["id"])
+                    camera["conditions"] = view["conditions"]
+                    # Hanya kalau kalibrasinya berlaku untuk gambar yang sekarang
+                    camera["scene_width_cm"] = scale_for(view, camera["width"], camera["height"])
+                result = {"connected": True, "cameras": cameras, "scanning": scanner_alive()}
             except (HTTPException, httpx.HTTPStatusError, KeyError, ValueError):
-                result = {"connected": False, "cameras": []}
+                result = {"connected": False, "cameras": [], "scanning": False}
             status_cache.update(at=time.monotonic(), result=result)
         return status_cache["result"]
 

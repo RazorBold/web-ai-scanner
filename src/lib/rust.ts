@@ -185,10 +185,11 @@ export function panelOf(box: Rect, scan?: RustScan): number {
 
 /**
  * Real area and length of a box drawn on the photo, from the container size in the
- * ISO code. The rear end, or an unknown code, falls back to a rough guess.
+ * ISO code, or the camera calibration when there is one. The rear end, or an unknown code, falls back to a rough guess.
  */
 export function boxSizeCm(box: Rect, capture: CameraCapture, isoCode: string): { areaCm2: number; lengthCm: number; shortCm: number } {
-  const size = hasPanels(capture.side) ? sideSizeCm(isoCode, capture.side) : null;
+  // A calibrated CCTV camera knows its real scale; the container rarely fills that picture exactly.
+  const size = hasPanels(capture.side) && !capture.sceneWidthCm ? sideSizeCm(isoCode, capture.side) : null;
   if (!size) {
     const [w, h] = roughSizeCm(box, capture, isoCode);
     return { areaCm2: Math.round(w * h * 10) / 10, lengthCm: lengthOfBox(w, h), shortCm: Math.min(w, h) };

@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { CameraCapture, DefectItem, RateCard, ViewMode } from '@/types/cdd';
 import { formatCurrency, getDefectColor } from '@/lib/iso6346';
+import { DamageOutline, hasOutline } from '@/components/DamageOutline';
 import { ImageFrame } from '@/components/ImageFrame';
 import { rustPanelCode } from '@/lib/rust';
 import { classColor, classOf, groupByClass } from '@/lib/damage-class';
@@ -147,7 +148,7 @@ export function ContainerViewport({
             <div>
               <div className="text-sm text-ink-3">Damaged area, {SIDE_NAME[capture.side]}</div>
               <div className="font-display text-3xl font-semibold text-ink">
-                {totalArea.toLocaleString('id-ID', { maximumFractionDigits: 0 })}
+                {totalArea.toLocaleString('en-US', { maximumFractionDigits: 0 })}
                 <span className="ml-1 text-lg text-ink-2">cm²</span>
               </div>
             </div>
@@ -173,7 +174,7 @@ export function ContainerViewport({
                       </span>
                     </td>
                     <td className="py-2 text-right text-ink-2">
-                      {Math.round(g.defects.reduce((sum, d) => sum + d.areaCm2, 0)).toLocaleString('id-ID')} cm²
+                      {Math.round(g.defects.reduce((sum, d) => sum + d.areaCm2, 0)).toLocaleString('en-US')} cm²
                     </td>
                     <td className="py-2 pl-6 text-right font-semibold text-ink">
                       {formatCurrency(g.costTotal, rateCard.currency)}
@@ -352,11 +353,12 @@ function SinglePanel({
 									top: `${d.bbox.y}%`,
 									width: `${d.bbox.w}%`,
 									height: `${d.bbox.h}%`,
-									borderColor: colors.stroke,
+									borderColor: hasOutline(d) ? "transparent" : colors.stroke,
 									backgroundColor: isHovered ? colors.bg : "transparent",
 									animationDelay: `${Math.round(d.bbox.x * 9)}ms`,
 								}}
 								className={`absolute mark-in border-2 rounded-[2px] transition-colors ${isHovered ? "z-20 outline-2 outline-white" : ""}`}>
+								<DamageOutline defect={d} color={colors.stroke} />
 								<span
 									style={{ backgroundColor: colors.stroke }}
 									className='absolute -top-[22px] -left-[2px] min-w-[22px] h-5 px-1 rounded-t-[3px] text-xs font-bold text-black flex items-center justify-center whitespace-nowrap'>

@@ -1,3 +1,4 @@
+/* eslint-disable @next/next/no-img-element -- foto pribadi dari backend; tidak lewat pengoptimal gambar */
 import React from 'react';
 
 /**
@@ -42,6 +43,7 @@ export function ImageFrame({
 				<img
 					src={src}
 					alt={alt}
+					decoding='async'
 					className='absolute inset-0 w-full h-full object-contain'
 					draggable={false}
 				/>

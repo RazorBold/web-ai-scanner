@@ -13,11 +13,11 @@ import { DAMAGE_CLASSES, classColor, classOf, explainCharge, explainCost, inspec
 import { type FinalCheck, UNSURE, isManual, overlapsOf, sideProgress, spotAt } from '@/lib/final-check';
 import { dentSeverity, gradeDent } from '@/lib/dent';
 import { showsLength, takesDepth } from '@/lib/measure';
-import { findPreviousScan } from '@/lib/pairing';
+import { canCorrect, findPreviousScan } from '@/lib/pairing';
 import { PANEL_NAME, boxSizeCm, hasPanels, panelCode, panelOf, rustSpots } from '@/lib/rust';
 import { depthText } from '@/components/DamageBreakdown';
 import { CloseUp, ReviewPhoto } from '@/components/ReviewPhoto';
-import { ContainerMark, NoScans, StatusTag, btn, fieldInline, panel } from '@/components/ui';
+import { ContainerMark, NoScans, Notice, StatusTag, btn, fieldInline, panel } from '@/components/ui';
 
 const SIDE_LABEL: Record<ContainerSide, string> = { LEFT: 'Left side', TOP: 'Roof', RIGHT: 'Right side', REAR: 'Rear end' };
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
@@ -77,7 +77,8 @@ function Review({ insp, hasEarlier }: { insp: InspectionRecord; hasEarlier: bool
   const [fitted, setFitted] = useState<{ id: string; bbox: DefectItem['bbox'] } | null>(null);
   const [past, setPast] = useState<{ what: string; insp: InspectionRecord; check: FinalCheck; step: ContainerSide | 'finish' }[]>([]);
 
-  const locked = insp.status === 'Approved';
+  const approved = insp.status === 'Approved';
+  const locked = approved || !canCorrect(insp, session);
   const side = step === 'finish' ? 'LEFT' : step;
   const stored = insp.captures[side];
   const capture: CameraCapture = !fitted ? stored : {
@@ -298,7 +299,7 @@ function Review({ insp, hasEarlier }: { insp: InspectionRecord; hasEarlier: bool
       ['Where', isPanel ? `Panel ${panelCode(side, d.panelSection)}, ${PANEL_NAME[d.panelSection]}` : capital(PANEL_NAME[d.panelSection] ?? SIDE_LABEL[side])],
       isPanel
         ? ['Rust', `${scan?.panels.find((p) => p.index === d.panelSection)?.pct.toFixed(1) ?? '?'}% of the panel`]
-        : ['Size', [`${Math.round(d.areaCm2).toLocaleString('id-ID')} cm²`, showsLength(d.type) && d.lengthCm != null ? `${d.lengthCm.toFixed(0)} cm long` : null, depthText(d)].filter(Boolean).join(', ')],
+        : ['Size', [`${Math.round(d.areaCm2).toLocaleString('en-US')} cm²`, showsLength(d.type) && d.lengthCm != null ? `${d.lengthCm.toFixed(0)} cm long` : null, depthText(d)].filter(Boolean).join(', ')],
       ['How bad', capital(SEVERITY_WORD[d.severity])],
       ['Price', <>{money(calculateDefectCost(d, rateCard))}<span className="block text-xs font-normal text-ink-3">{explainCost(d, rateCard)}</span></>],
       ['Charged', <span key="c" className={billable ? 'text-signal-700' : ''}>{billable ? 'Yes' : 'No'}<span className="block text-xs font-normal text-ink-3">{explainCharge(d, rateCard)}</span></span>],
@@ -386,7 +387,7 @@ function Review({ insp, hasEarlier }: { insp: InspectionRecord; hasEarlier: bool
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={d.isNewDamage} onChange={(e) => change(d, { age: e.target.checked ? 'NEW' : 'EXISTING' })} className="w-4 h-4 accent-harbor" />New since the earlier scan</label>
         )}
         <p className="text-sm text-ink-2">
-          {Math.round(d.areaCm2).toLocaleString('id-ID')} cm², <strong className="text-ink">{money(calculateDefectCost(d, rateCard))}</strong>, {reviewOf(d, rules).billable ? 'charged' : 'not charged'}
+          {Math.round(d.areaCm2).toLocaleString('en-US')} cm², <strong className="text-ink">{money(calculateDefectCost(d, rateCard))}</strong>, {reviewOf(d, rules).billable ? 'charged' : 'not charged'}
         </p>
         <div className="grid grid-cols-2 gap-2">
           <button type="button" onClick={() => confirm(d)} className={`${btn.primary} ${big}`}><Check className="w-4 h-4" />Correct now</button>
@@ -409,7 +410,7 @@ function Review({ insp, hasEarlier }: { insp: InspectionRecord; hasEarlier: bool
         <ol className="order-last basis-full xl:order-none xl:basis-0 flex-1 min-w-0 flex flex-wrap gap-1.5" aria-label="Steps">
           {[...SIDES, 'finish' as const].map((s) => {
             const p = s === 'finish' ? null : progress[s];
-            const done = p ? p.done : locked;
+            const done = p ? p.done : approved;
             return (
               <li key={s} className="flex-1 min-w-28">
                 <button type="button" onClick={() => go(s)} aria-current={step === s ? 'step' : undefined} className={`w-full h-12 px-3 rounded-md border text-left flex items-center gap-2 ${step === s ? 'border-harbor bg-harbor-50' : 'border-line hover:border-line-strong'}`}>
@@ -417,7 +418,7 @@ function Review({ insp, hasEarlier }: { insp: InspectionRecord; hasEarlier: bool
                   <span className="min-w-0 leading-tight">
                     <span className="block text-sm font-semibold text-ink truncate">{s === 'finish' ? 'Sign off' : SIDE_LABEL[s]}</span>
                     <span className="block text-xs text-ink-3 truncate">
-                      {!p ? (locked ? 'Approved' : 'Last step') : !p.hasPhoto ? 'No photo' : p.done ? 'Checked' : p.open ? `${p.open} to check` : 'Look it over'}
+                      {!p ? (approved ? 'Approved' : 'Last step') : !p.hasPhoto ? 'No photo' : p.done ? 'Checked' : p.open ? `${p.open} to check` : 'Look it over'}
                     </span>
                   </span>
                 </button>
@@ -430,7 +431,8 @@ function Review({ insp, hasEarlier }: { insp: InspectionRecord; hasEarlier: bool
 
       <p className="sr-only" role="status">{last?.what}</p>
       {checkSaveFailed && <p role="alert" className="rounded-md bg-stop-50 px-4 py-2.5 text-sm text-stop">This browser is out of storage, so your check is not being kept. Finish it before closing the page.</p>}
-      {locked && (
+      {locked && !approved && session && <Notice tone="info">You can look, but only the person who made this scan or a supervisor can correct it.</Notice>}
+      {approved && (
         <p className="rounded-md bg-ok-50 px-4 py-2.5 text-sm text-ok">
           Approved{insp.reviewedBy ? ` by ${insp.reviewedBy}, ${insp.reviewedAt}` : ''}. Nothing can be changed.
         </p>
@@ -500,10 +502,10 @@ function Review({ insp, hasEarlier }: { insp: InspectionRecord; hasEarlier: bool
     const open = SIDES.filter((s) => !progress[s].done);
     const noPhoto = SIDES.filter((s) => !progress[s].hasPhoto);
     const name = session?.name ?? '';
-    const decide = (status: 'Approved' | 'Flagged') => {
-      if (!updateInspectionStatus(insp.id, status)) return;
+    const decide = async (status: 'Approved' | 'Flagged') => {
+      if (!(await updateInspectionStatus(insp.id, status))) return;
       if (status === 'Approved') router.push(`/reports?id=${insp.id}`);
-      else router.push('/');
+      else router.push('/approvals');
     };
     return (
       <section className={`${panel} max-w-3xl mx-auto p-5 md:p-6 space-y-5`} aria-label="Sign off">
@@ -538,7 +540,15 @@ function Review({ insp, hasEarlier }: { insp: InspectionRecord; hasEarlier: bool
             </div>
           </div>
         )}
-        {!locked && (
+        {!locked && !session?.supervisor && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-ink-2">
+              {open.length > 0 ? 'When every side is checked, a supervisor approves or flags this scan.' : 'Your check is done. A supervisor approves or flags this scan.'}
+            </p>
+            <Link href="/approvals" className={`${open.length > 0 ? btn.secondary : btn.primary} ${big}`}>Back to approvals</Link>
+          </div>
+        )}
+        {!locked && session?.supervisor && (
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" disabled={open.length > 0} onClick={() => decide('Approved')} className={`${btn.primary} ${big} px-6`}><Check className="w-4 h-4" />Approve{name ? ` as ${name}` : ''}</button>
             <button type="button" disabled={insp.status === 'Flagged'} onClick={() => decide('Flagged')} className={`${btn.secondary} ${big} hover:border-stop hover:text-stop`}><AlertTriangle className="w-4 h-4" />Flag for a second look</button>

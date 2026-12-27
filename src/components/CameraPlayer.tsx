@@ -22,7 +22,7 @@ function Frame({ label, badge, message, videoRef, ...events }: {
 } & Pick<React.ComponentProps<'video'>, 'onPlaying' | 'onTimeUpdate' | 'onEnded' | 'onLoadedData'>) {
   const box = useRef<HTMLElement>(null);
   return (
-    <figure ref={box} className="relative aspect-video overflow-hidden rounded-[10px] bg-stage">
+    <figure ref={box} className="relative aspect-video overflow-hidden rounded-[10px] border border-line bg-stage">
       <video ref={videoRef} muted playsInline aria-label={`${label} camera`} className="h-full w-full object-contain" {...events} />
       {message && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-stage px-4 text-center text-sm text-white/80">

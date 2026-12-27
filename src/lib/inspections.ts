@@ -43,6 +43,7 @@ interface InspectionRow {
   gate_name: string;
   captured_by: string;
   captured_by_id: string;
+  automatic: boolean;
   reviewed_by: string | null;
   reviewed_at: string | null;
   captures: {
@@ -52,6 +53,7 @@ interface InspectionRow {
     width: number;
     height: number;
     defects: DefectRow[];
+    scene_width_cm: number | null;
     locking_bars: { photo_no: number; status: LockingBarStatus; ai_status: LockingBarStatus; curve_percent: number | null }[] | null;
   }[];
 }
@@ -70,12 +72,12 @@ export const EMPTY_INSPECTION: InspectionRecord = {
   id: "", reportNumber: "", containerId: "", isoCode: "", capacity: "", containerType: "",
   stage: "At Entry", source: "Mobile Camera", gateName: "", trailerPlate: "",
   hazmatStatus: "N/A", sealStatus: "N/A", riskLevel: "LOW", status: "To Be Reviewed",
-  capturedBy: "", capturedById: "", reviewedBy: "", reviewedAt: "", reviewedOn: "", entryDate: "", surveyDate: "", surveyedAt: "",
+  capturedBy: "", capturedById: "", automatic: false, reviewedBy: "", reviewedAt: "", reviewedOn: "", entryDate: "", surveyDate: "", surveyedAt: "",
   ocrConfidence: 0, captures: emptyCaptures(),
 };
 
 const formatDate = (value: string | null) =>
-  value ? new Date(value).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" }) : "";
+  value ? new Date(value).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "";
 
 function toDefect(d: DefectRow, side: ContainerSide): DefectItem {
   const cx = d.x + d.w / 2;
@@ -114,6 +116,7 @@ function toRecord(row: InspectionRow): InspectionRecord {
       imageUrl: `/api/data/files/${c.asset_id}`,
       width: c.width,
       height: c.height,
+      sceneWidthCm: c.scene_width_cm ?? undefined,
       defects: c.defects.map((d) => toDefect(d, c.side)),
       lockingBars: c.locking_bars?.map((b) => ({
         photoNo: b.photo_no, status: b.status, aiStatus: b.ai_status, curvePercent: b.curve_percent,
@@ -138,6 +141,7 @@ function toRecord(row: InspectionRow): InspectionRecord {
     status: STATUS[row.status] ?? "To Be Reviewed",
     capturedBy: row.captured_by,
     capturedById: row.captured_by_id,
+    automatic: row.automatic,
     reviewedBy: row.reviewed_by ?? "",
     reviewedAt: formatDate(row.reviewed_at),
     reviewedOn: row.reviewed_at ?? "",
@@ -173,6 +177,7 @@ export async function saveInspection(insp: InspectionRecord): Promise<string> {
     captures.push({
       side,
       asset_id: await uploadPhoto(capture.imageUrl),
+      scene_width_cm: insp.source === "Gate CCTV" ? (capture.sceneWidthCm ?? null) : null,
       locking_bars: capture.lockingBars?.map((b) => ({
         photo_no: b.photoNo, status: b.status, ai_status: b.aiStatus, curve_percent: b.curvePercent,
       })) ?? null,
@@ -250,7 +255,7 @@ export function saveDefect(id: string, defectId: string, patch: Partial<DefectIt
   if ("lengthCm" in patch) body.length_cm = patch.lengthCm ?? null;
   if ("depthMm" in patch) body.depth_mm = patch.depthMm ?? null;
   if ("toMetal" in patch) body.to_metal = patch.toMetal ?? null;
-  if (patch.review) body.review = patch.review;
+  if ("review" in patch) body.review = patch.review ?? null;
   return send("PATCH", `${id}/defects/${defectId}`, body);
 }
 

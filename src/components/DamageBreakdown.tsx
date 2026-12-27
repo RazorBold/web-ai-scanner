@@ -83,7 +83,7 @@ export function DamageBreakdown({
                   {place && <span className="block text-xs text-ink-3">{capital(place)}</span>}
                 </td>
                 <td className="py-2 pr-3 tabular-nums">
-                  {Math.round(d.areaCm2).toLocaleString('id-ID')} cm²
+                  {Math.round(d.areaCm2).toLocaleString('en-US')} cm²
                   {showsLength(d.type) && d.lengthCm != null && (
                     <span className="block text-xs text-ink-3">{d.lengthCm.toFixed(0)} cm long{d.toMetal ? ', bare metal' : ''}</span>
                   )}

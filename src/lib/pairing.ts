@@ -1,9 +1,13 @@
 import type { CameraCapture, DefectItem, DefectType, InspectionRecord, RiskLevel } from '@/types/cdd';
+import type { Session } from '@/lib/auth';
 import { SIDES, allDefects } from '@/lib/damage-review';
 import { validateIso6346 } from '@/lib/iso6346';
 import { overlapOnSide, rustPanelAge } from '@/lib/rust';
 
 /* Memasangkan scan before dan after dari kontainer yang sama. */
+
+/** Nomor untuk ditampilkan. Kosong hanya kalau pemindai otomatis tidak bisa membacanya. */
+export const scanName = (scan: InspectionRecord) => scan.containerId || 'Number not read';
 
 const plainId = (insp: InspectionRecord) => insp.containerId.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
 
@@ -111,4 +115,25 @@ export function withComparison(inspections: InspectionRecord[]): InspectionRecor
     }
     return { ...insp, captures, riskLevel: riskOf(insp) };
   });
+}
+
+/** Boleh membetulkan scan ini, sama dengan lock_inspection_grant di database. */
+export const canCorrect = (scan: InspectionRecord, user: Session | null | undefined) =>
+  Boolean(user?.roles.some((r) => r !== 'Admin') && (user.supervisor || scan.automatic || scan.capturedById === user.id));
+
+/**
+ * Scan yang belum disetujui, terlama dulu. Supervisor melihat semuanya, yang lain hanya scan miliknya
+ * dan scan otomatis, yang boleh dibetulkan semua petugas.
+ */
+export function approvalQueue(scans: InspectionRecord[], user: { id: string; supervisor: boolean } | null | undefined) {
+  const mine = scans
+    .filter((s) => s.status !== 'Approved' && (user?.supervisor || s.automatic || s.capturedById === user?.id))
+    .sort((a, b) => (Date.parse(a.surveyedAt) || 0) - (Date.parse(b.surveyedAt) || 0));
+  const waiting = mine.filter((s) => s.status === 'To Be Reviewed');
+  return {
+    waiting,
+    /** Menunggu juga, tetapi nomornya harus dibetulkan dulu sebelum bisa disetujui. */
+    unread: waiting.filter((s) => !validateIso6346(s.containerId).isCheckDigitValid),
+    flagged: mine.filter((s) => s.status === 'Flagged'),
+  };
 }

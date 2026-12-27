@@ -48,7 +48,8 @@ import {
 import { fetchRates, type RateVersion, type Rates } from "@/lib/rates";
 import { buildAlerts, fetchReadAlerts, saveReadAlerts } from "@/lib/alerts";
 import { CameraProblem, CameraStatus, NoCctvAccess, cameraProblems, fetchCameras } from "@/lib/cameras";
-import { withComparison } from "@/lib/pairing";
+import { scanName, withComparison } from "@/lib/pairing";
+import { ask } from "@/components/Dialog";
 
 /* ================================================================== */
 /* 1. Interface                                                        */
@@ -108,8 +109,8 @@ interface ScannerContextValue {
 	/** Tarif yang berlaku saat scan itu disimpan. */
 	rateVersionOf: (scan: InspectionRecord | undefined) => RateVersion | undefined;
 	rateCardOf: (scan: InspectionRecord | undefined) => RateCard;
-	/** False kalau dibatalkan atau tidak ada yang berubah. */
-	updateInspectionStatus: (id: string, status: ReviewStatus) => boolean;
+	/** Approve bertanya dulu, karena scan terkunci setelahnya. False kalau dibatalkan atau tidak ada yang berubah. */
+	updateInspectionStatus: (id: string, status: ReviewStatus) => Promise<boolean>;
 	updateInspectionOcr: (
 		id: string,
 		containerId: string,
@@ -258,7 +259,9 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 		let scansVersion: string | null = null;
 		let readCount: number | null = null;
 		let ratesVersion: string | null | undefined;
-		let latestMessage: string | null | undefined;
+		// Waktu pesan terbaru yang sudah diketahui. Waktu, bukan id, supaya pesan lama tidak diumumkan
+		// lagi saat pesan sesudahnya dihapus
+		let latestMessage: number | undefined;
 		let known: Map<string, ReviewStatus> | null = null;
 
 		const notify = (notice: Notice) =>
@@ -269,13 +272,13 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 		const announceScans = (data: InspectionRecord[]) => {
 			for (const scan of known ? data : []) {
 				const before = known?.get(scan.id);
-				const open = { href: "/", scanId: scan.id };
+				const open = { href: "/inspection", scanId: scan.id };
 				if (before === undefined) {
 					if (scan.capturedBy === name) continue;
 					const count = allDefects(scan).length;
 					notify({
 						id: scan.id,
-						title: `New scan ${scan.containerId}`,
+						title: `New scan ${scanName(scan)}`,
 						detail: `${scan.stage}, ${count} ${count === 1 ? "finding" : "findings"}, by ${scan.capturedBy}`,
 						...open,
 					});
@@ -286,7 +289,7 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 				) {
 					notify({
 						id: scan.id,
-						title: `${scan.containerId} was ${scan.status.toLowerCase()}`,
+						title: `${scanName(scan)} was ${scan.status.toLowerCase()}`,
 						detail: `By ${scan.reviewedBy}`,
 						...open,
 					});
@@ -305,7 +308,8 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 				setUnreadMessages(now.unread);
 				setMessagesVersion(now.messages);
 				const latest = now.latest;
-				if (latest && latestMessage !== undefined && latest.id !== latestMessage) {
+				const latestAt = latest ? Date.parse(latest.created_at) : 0;
+				if (latest && latestMessage !== undefined && latestAt > latestMessage) {
 					notify({
 						id: `message-${latest.id}`,
 						title: `Message from ${latest.sender_name}`,
@@ -313,7 +317,7 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 						href: `/messages?to=${latest.sender_id}`,
 					});
 				}
-				latestMessage = latest?.id ?? latestMessage ?? null;
+				latestMessage = Math.max(latestAt, latestMessage ?? 0);
 
 				if (now.read_alerts !== readCount) {
 					const read = await fetchReadAlerts();
@@ -573,9 +577,19 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 			};
 		});
 
-	const updateInspectionStatus = (id: string, status: ReviewStatus) => {
+	/** Isi terbaru, untuk memastikan scan tidak berubah selama orang membaca pertanyaannya. */
+	const latest = useRef(inspections);
+	useEffect(() => {
+		latest.current = inspections;
+	}, [inspections]);
+
+	const updateInspectionStatus = async (id: string, status: ReviewStatus) => {
 		const scan = openScan(id);
 		if (!scan || scan.status === status) return false;
+		if (status === "Approved" && !scan.containerId) {
+			setSaveError("The camera could not read the container number. Fill it in before approving.");
+			return false;
+		}
 		// Saran yang belum diputuskan ikut disimpan, supaya isi bukti tidak berubah lagi nanti
 		const undecided =
 			status === "Approved"
@@ -587,16 +601,23 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 							review: decisionOf(scan, d),
 						}))
 				: [];
-		if (
-			status === "Approved" &&
-			!window.confirm(
-				`Approve ${scan.containerId}? The scan is locked afterwards and cannot be changed.` +
+		if (status === "Approved") {
+			const yes = await ask({
+				title: `Approve ${scan.containerId}?`,
+				body:
+					"The scan is locked afterwards and cannot be changed." +
 					(undecided.length > 0
-						? ` The suggested decision is used for ${undecided.length} findings nobody has decided on.`
+						? ` The suggested decision is used for ${undecided.length} ${undecided.length === 1 ? "finding" : "findings"} nobody has decided on.`
 						: ""),
-			)
-		)
-			return false;
+				confirm: "Approve scan",
+			});
+			if (!yes) return false;
+			const now = latest.current.find((item) => item.id === id);
+			if (JSON.stringify(now) !== JSON.stringify(scan)) {
+				setSaveError("The scan changed while you were deciding. Check it again, then approve.");
+				return false;
+			}
+		}
 		flushDefects();
 		flushRemoved(id);
 		const decided = new Map(undecided.map((d) => [d.id, d]));
@@ -604,7 +625,7 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 			...item,
 			status,
 			reviewedBy: session?.name ?? "",
-			reviewedAt: new Date().toLocaleString("id-ID", {
+			reviewedAt: new Date().toLocaleString("en-GB", {
 				dateStyle: "medium",
 				timeStyle: "short",
 			}),
@@ -861,6 +882,8 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 			if ("areaCm2" in patch) patch.areaMeasured = d.areaMeasured;
 			// Database tidak bisa kembali ke "belum dipilih", jadi kirim umur yang tampil waktu itu
 			if ("age" in patch && !patch.age) patch.age = d.isNewDamage ? "NEW" : "EXISTING";
+			// Tagihan hanya diputuskan supervisor, jadi petugas mengembalikannya ke "belum diputuskan"
+			if (patch.review?.billable && !session?.supervisor) delete patch.review;
 			if (Object.keys(patch).length > 0) updateDefect(item.id, d.side, d.id, patch);
 		}
 	};

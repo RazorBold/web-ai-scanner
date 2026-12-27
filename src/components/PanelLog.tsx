@@ -48,7 +48,7 @@ export function PanelLog({ inspection, rateCard }: { inspection: InspectionRecor
                     ) : (
                       <>
                         <div className="text-ink-2">
-                          {Math.round(area).toLocaleString('id-ID')} cm²
+                          {Math.round(area).toLocaleString('en-US')} cm²
                           {fresh > 0 && <span className="font-semibold text-signal-700">, new</span>}
                         </div>
                         {charged > 0 && <div className="font-semibold text-ink">{formatCurrency(charged, rateCard.currency)} charged</div>}

@@ -3,8 +3,9 @@
 import React, { Suspense, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { AlertTriangle, Check, FileText, ImageOff } from 'lucide-react';
+import { Check, FileText, ImageOff } from 'lucide-react';
 import { useScanner } from '@/context/ScannerContext';
+import { useSession } from '@/lib/auth';
 import { ContainerSide, DefectItem, DefectReview, InspectionRecord, SeverityLevel } from '@/types/cdd';
 import { calculateDefectCost, formatCurrency, getDefectColor } from '@/lib/iso6346';
 import {
@@ -17,7 +18,7 @@ import {
   reviewOf,
   reviewTotals,
 } from '@/lib/damage-review';
-import { findPreviousScan, findSimilarNumbers } from '@/lib/pairing';
+import { findPreviousScan, findSimilarNumbers, scanName } from '@/lib/pairing';
 import { assessMeasured, showsLength, takesDepth } from '@/lib/measure';
 import { depthText } from '@/components/DamageBreakdown';
 import { explainCost, groupByClass } from '@/lib/damage-class';
@@ -25,7 +26,8 @@ import { rustPanelCode } from '@/lib/rust';
 import { ConditionSummary, LockingBarTable } from '@/components/Condition';
 import { RateNote } from '@/components/RateNote';
 import { ImageFrame } from '@/components/ImageFrame';
-import { Box, ContainerMark, NoScans, PageHeader, btn, fieldInline, panel } from '@/components/ui';
+import { DamageOutline, hasOutline } from '@/components/DamageOutline';
+import { Box, ContainerMark, Loading, NoScans, Notice, PageHeader, Stat, Tabs, btn, fieldInline, panel, table } from '@/components/ui';
 
 const SIDE_LABEL: Record<ContainerSide, string> = { LEFT: 'Left side', TOP: 'Roof', RIGHT: 'Right side', REAR: 'Rear end' };
 
@@ -35,11 +37,13 @@ function Choice({
   options,
   onChange,
   label,
+  disabled = false,
 }: {
   value: boolean;
   options: [{ text: string; tone: string }, { text: string; tone: string }];
   onChange: (v: boolean) => void;
   label: string;
+  disabled?: boolean;
 }) {
   return (
     <div role="radiogroup" aria-label={label} className="inline-flex rounded-md border border-line-strong p-0.5 bg-paper">
@@ -51,8 +55,9 @@ function Choice({
             type="button"
             role="radio"
             aria-checked={on}
+            disabled={disabled}
             onClick={() => onChange(v)}
-            className={`px-2.5 h-7 rounded text-[13px] whitespace-nowrap transition-colors ${on ? `${options[i].tone} font-semibold` : 'text-ink-2 hover:text-ink'}`}
+            className={`px-2.5 h-7 rounded text-[13px] whitespace-nowrap transition-colors ${on ? `${options[i].tone} font-semibold` : `text-ink-2 ${disabled ? 'opacity-50' : 'hover:text-ink'}`}`}
           >
             {options[i].text}
           </button>
@@ -104,13 +109,14 @@ function Photo({
                 top: `${d.bbox.y}%`,
                 width: `${d.bbox.w}%`,
                 height: `${d.bbox.h}%`,
-                borderColor: color,
+                borderColor: hasOutline(d) ? 'transparent' : color,
                 borderStyle: fresh || selected ? 'solid' : 'dashed',
                 backgroundColor: selected ? 'rgba(47,139,255,0.25)' : fresh ? 'rgba(242,106,27,0.2)' : 'transparent',
                 zIndex: selected ? 2 : 1,
               }}
               className={`absolute rounded-[2px] ${selected ? 'border-[3px]' : 'border-2'} ${onSelect ? 'cursor-pointer' : 'cursor-default'}`}
             >
+              <DamageOutline defect={d} color={color} dashed={!fresh && !selected} />
               {mode === 'exit' && (
                 <span
                   style={{ backgroundColor: color, color: color === '#ffffff' ? '#16161a' : '#fff' }}
@@ -127,19 +133,11 @@ function Photo({
   );
 }
 
-function Notice({ children }: { children: React.ReactNode }) {
-  return (
-    <div role="status" className="rounded-lg border border-signal/40 bg-signal/5 p-3 text-sm text-signal-700 flex items-start gap-2">
-      <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
-      <span>{children}</span>
-    </div>
-  );
-}
-
 function CompareContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const { inspections, loadState, activeInspectionId, setActiveInspectionId, rateCardOf, rateVersionOf, updateDefect } = useScanner();
+  const supervisor = Boolean(useSession()?.supervisor);
 
   // Each scan with the earlier scan of the same container, in either direction (in then out, or out then in).
   // A scan that only serves as the "before" of a later one is not a row of its own.
@@ -187,6 +185,7 @@ function CompareContent() {
     updateDefect(current.id, side, d.id, { review: { tolerated, billable, ...patch } });
   };
   const setAge = (d: DefectItem, age: DefectItem['age']) => {
+    if (!supervisor) return updateDefect(current.id, side, d.id, { age });
     const { tolerated } = reviewOf(d, rateCard.measure);
     updateDefect(current.id, side, d.id, { age, review: { tolerated, billable: !tolerated && age === 'NEW' } });
   };
@@ -195,7 +194,9 @@ function CompareContent() {
     decide(d, { tolerated, billable: !tolerated && d.isNewDamage });
   const setSeverity = (d: DefectItem, severity: SeverityLevel) => {
     const { tolerated, billable } = reviewOf(d, rateCard.measure);
-    updateDefect(current.id, side, d.id, { severity, label: defectLabel(d.type, severity), review: { tolerated, billable } });
+    const label = defectLabel(d.type, severity);
+    // Operator hanya membetulkan datanya; keputusannya diulang supervisor
+    updateDefect(current.id, side, d.id, { severity, label, ...(supervisor && { review: { tolerated, billable } }) });
   };
   const acceptSide = () => {
     for (const d of rows) if (!d.review) updateDefect(current.id, side, d.id, { review: defaultReview(d, rateCard.measure) });
@@ -222,7 +223,7 @@ function CompareContent() {
           className={fieldInline}
         >
           {options.map((o) => (
-            <option key={o.id} value={o.id}>{o.containerId}, {o.stage}, {o.surveyDate}</option>
+            <option key={o.id} value={o.id}>{scanName(o)}, {o.stage}, {o.surveyDate}</option>
           ))}
         </select>
         <Link href={`/reports?id=${current.id}`} className={btn.primary}>
@@ -235,22 +236,11 @@ function CompareContent() {
         <div className="p-4 col-span-2 lg:col-span-1 flex items-center border-b lg:border-b-0 border-line">
           <ContainerMark id={current.containerId} size="md" />
         </div>
+        <div className="p-4"><Stat label="Decided">{totals.decided} <span className="text-base text-ink-3">of {totals.total}</span></Stat></div>
+        <div className="p-4"><Stat label="Normal wear">{totals.tolerated}</Stat></div>
+        <div className="p-4"><Stat label="Charged" tone={totals.billableCount > 0 ? 'text-signal-700' : undefined}>{totals.billableCount}</Stat></div>
         <div className="p-4">
-          <div className="text-sm text-ink-3">Decided</div>
-          <div className="font-display text-2xl font-semibold">{totals.decided} <span className="text-base text-ink-3">of {totals.total}</span></div>
-        </div>
-        <div className="p-4">
-          <div className="text-sm text-ink-3">Normal wear</div>
-          <div className="font-display text-2xl font-semibold">{totals.tolerated}</div>
-        </div>
-        <div className="p-4">
-          <div className="text-sm text-ink-3">Charged</div>
-          <div className="font-display text-2xl font-semibold text-signal-700">{totals.billableCount}</div>
-        </div>
-        <div className="p-4">
-          <div className="text-sm text-ink-3">Amount to charge</div>
-          <div className="font-display text-2xl font-semibold text-harbor">{formatCurrency(totals.billableCost, rateCard.currency)}</div>
-          <RateNote version={rateVersionOf(current)} />
+          <Stat label="Amount to charge" tone="text-harbor" note={<RateNote version={rateVersionOf(current)} />}>{formatCurrency(totals.billableCost, rateCard.currency)}</Stat>
         </div>
       </section>
 
@@ -267,7 +257,9 @@ function CompareContent() {
       )}
       {!before && (
         <Notice>
-          No earlier entry or exit scan of {current.containerId} to compare with, so new damage cannot be told from old.
+          {current.containerId
+            ? <>No earlier entry or exit scan of {current.containerId} to compare with, so new damage cannot be told from old.</>
+            : <>The camera could not read the container number. Fill it in on Gate inspection, then the earlier scan is found by itself.</>}
           {similar.length > 0 && <> A very similar number is on file: <b>{similar.join(', ')}</b>. Check the photos in case one was read wrong.</>}
         </Notice>
       )}
@@ -275,28 +267,12 @@ function CompareContent() {
       <Box
         title={SIDE_LABEL[side]}
         action={
-          <div role="tablist" aria-label="Side" className="inline-flex rounded-md border border-line p-0.5 bg-paper">
-            {SIDES.map((s) => {
-              const open = current.captures[s].defects.filter((d) => !d.review).length;
-              return (
-                <button
-                  key={s}
-                  type="button"
-                  role="tab"
-                  aria-selected={side === s}
-                  onClick={() => { setSide(s); setFocusId(null); }}
-                  className={`px-3 h-7 rounded text-sm inline-flex items-center gap-1.5 ${side === s ? 'bg-brand text-white font-semibold' : 'text-ink-2 hover:text-ink'}`}
-                >
-                  {SIDE_LABEL[s]}
-                  {open > 0 && (
-                    <span className={`min-w-5 h-5 px-1 rounded-full text-[11px] font-bold flex items-center justify-center ${side === s ? 'bg-paper text-harbor' : 'bg-signal-50 text-signal-700'}`}>
-                      {open}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+          <Tabs
+            label="Side"
+            value={side}
+            onChange={(s) => { setSide(s); setFocusId(null); }}
+            items={SIDES.map((s) => ({ id: s, label: SIDE_LABEL[s], count: current.captures[s].defects.filter((d) => !d.review).length }))}
+          />
         }
       >
         <div className={`grid grid-cols-1 gap-5 ${wide ? '' : 'xl:grid-cols-2'}`}>
@@ -346,6 +322,8 @@ function CompareContent() {
         action={
           locked ? (
             <span className="text-sm font-medium text-ok">Approved and locked</span>
+          ) : undecidedOnSide > 0 && !supervisor ? (
+            <span className="text-sm text-ink-2">A supervisor decides what is charged</span>
           ) : undecidedOnSide > 0 ? (
             <button type="button" onClick={acceptSide} className={btn.secondary}>
               <Check className="w-4 h-4" />
@@ -360,22 +338,22 @@ function CompareContent() {
           <p className="p-6 text-center text-ink-2">No damage found on this side.</p>
         ) : (
           <fieldset disabled={locked} className="overflow-x-auto min-w-0">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="text-ink-3 border-b border-line">
-                  <th className="py-2.5 pl-4 pr-3 font-medium w-12">No.</th>
-                  <th className="py-2.5 px-3 font-medium">Rust panel</th>
-                  <th className="py-2.5 px-3 font-medium">Finding</th>
-                  <th className="py-2.5 px-3 font-medium">Since</th>
-                  <th className="py-2.5 px-3 font-medium">Size</th>
-                  <th className="py-2.5 px-3 font-medium">How bad</th>
-                  <th className="py-2.5 px-3 font-medium">Normal wear?</th>
-                  <th className="py-2.5 px-3 font-medium">Charge</th>
-                  <th className="py-2.5 px-3 font-medium text-right">Estimate</th>
-                  <th className="py-2.5 pl-3 pr-4 font-medium">Decision</th>
+            <table className={table.base}>
+              <thead className={table.head}>
+                <tr>
+                  <th className="w-12">No.</th>
+                  <th>Rust panel</th>
+                  <th>Finding</th>
+                  <th>Since</th>
+                  <th>Size</th>
+                  <th>How bad</th>
+                  <th>Normal wear?</th>
+                  <th>Charge</th>
+                  <th className="text-right">Estimate</th>
+                  <th>Decision</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-line">
+              <tbody className={table.body}>
                 {rows.map((d) => {
                   const r = reviewOf(d, rateCard.measure);
                   const cost = calculateDefectCost(d, rateCard);
@@ -386,9 +364,9 @@ function CompareContent() {
                       key={d.id}
                       id={`row-${d.id}`}
                       onClick={() => setFocusId(d.id)}
-                      className={`${focused ? 'bg-harbor-50' : 'hover:bg-yard/70'} transition-colors`}
+                      className={`${focused ? 'bg-harbor-50' : ''}`}
                     >
-                      <td className="py-2.5 pl-4 pr-3">
+                      <td>
                         <span
                           className="inline-flex w-7 h-6 rounded text-xs font-bold items-center justify-center text-black"
                           style={{ backgroundColor: getDefectColor(d.type).stroke }}
@@ -396,9 +374,9 @@ function CompareContent() {
                           {d.markerNumber}
                         </span>
                       </td>
-                      <td className="py-2.5 px-3 font-semibold">{rustPanelCode(d)}</td>
-                      <td className="py-2.5 px-3 font-medium whitespace-nowrap">{d.label}</td>
-                      <td className="py-2.5 px-3 whitespace-nowrap">
+                      <td className="font-semibold">{rustPanelCode(d)}</td>
+                      <td className="font-medium whitespace-nowrap">{d.label}</td>
+                      <td className="whitespace-nowrap">
                         <select
                           aria-label={`Is finding ${d.markerNumber} new`}
                           value={d.ageUnknown ? '' : d.isNewDamage ? 'NEW' : 'EXISTING'}
@@ -410,7 +388,7 @@ function CompareContent() {
                           <option value="EXISTING">Already there</option>
                         </select>
                       </td>
-                      <td className="py-2.5 px-3 whitespace-nowrap">
+                      <td className="whitespace-nowrap">
                         <div className="tabular-nums text-ink-2">{d.areaCm2.toFixed(1)} cm² {d.areaMeasured ? 'measured' : 'estimated'}{takesDepth(d.type) && d.lengthCm != null ? `, ${Math.round(d.lengthCm)} cm wide` : ''}</div>
                         {d.type !== 'SCRATCH' && d.type !== 'SEAL_ANOMALY' && (
                           <span className="relative mt-1 mr-2 inline-block">
@@ -474,7 +452,7 @@ function CompareContent() {
                           </div>
                         )}
                       </td>
-                      <td className="py-2.5 px-3">
+                      <td>
                         <select
                           aria-label={`How bad is finding ${d.markerNumber}`}
                           value={d.severity}
@@ -488,10 +466,11 @@ function CompareContent() {
                           ))}
                         </select>
                       </td>
-                      <td className="py-2.5 px-3">
+                      <td>
                         <Choice
                           label={`Is finding ${d.markerNumber} normal wear`}
                           value={r.tolerated}
+                          disabled={!supervisor}
                           onChange={(v) => setTolerated(d, v)}
                           options={[
                             { text: 'Tolerated', tone: 'bg-ok-50 text-ok' },
@@ -499,24 +478,33 @@ function CompareContent() {
                           ]}
                         />
                       </td>
-                      <td className="py-2.5 px-3">
+                      <td>
                         <Choice
                           label={`Charge for finding ${d.markerNumber}`}
-                          value={r.billable}
-                          onChange={(v) => decide(d, v ? { billable: true, tolerated: false } : { billable: false })}
+                          value={supervisor || r.billable ? r.billable : !r.decided}
+                          disabled={!supervisor && r.decided && r.billable}
+                          onChange={(v) =>
+                            supervisor
+                              ? decide(d, v ? { billable: true, tolerated: false } : { billable: false })
+                              : v
+                                ? updateDefect(current.id, side, d.id, { review: undefined })
+                                : decide(d, { billable: false })
+                          }
                           options={[
-                            { text: 'Charge', tone: 'bg-brand text-white' },
+                            supervisor || (r.decided && r.billable)
+                              ? { text: 'Charge', tone: 'bg-brand text-white' }
+                              : { text: 'Supervisor decides', tone: 'bg-yard text-ink' },
                             { text: 'No charge', tone: 'bg-yard text-ink' },
                           ]}
                         />
                       </td>
-                      <td className="py-2.5 px-3 text-right tabular-nums whitespace-nowrap">
+                      <td className="text-right tabular-nums whitespace-nowrap">
                         <span className={r.billable ? 'font-semibold text-ink' : 'text-ink-3 line-through'}>{formatCurrency(cost, rateCard.currency)}</span>
                         <span className="block text-xs text-ink-3">
                           {explainCost(d, rateCard)}
                         </span>
                       </td>
-                      <td className="py-2.5 pl-3 pr-4 whitespace-nowrap">
+                      <td className="whitespace-nowrap">
                         {r.decided ? (
                           <span className="inline-flex items-center gap-1 text-ok font-medium"><Check className="w-4 h-4" />Decided</span>
                         ) : (
@@ -537,7 +525,7 @@ function CompareContent() {
 
 export default function ComparePage() {
   return (
-    <Suspense fallback={<p className="p-6 text-ink-3">Loading…</p>}>
+    <Suspense fallback={<Loading label="Loading the comparison" />}>
       <CompareContent />
     </Suspense>
   );

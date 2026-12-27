@@ -11,6 +11,9 @@ from app.api.files import scan_site
 
 router = APIRouter(prefix="/api/inspections", tags=["inspections"])
 
+# Akun milik pemindai otomatis. Tidak punya password, jadi tidak bisa dipakai login.
+CCTV_LOGIN = "cctv"
+
 # Setiap sumber foto punya gate sendiri di database
 GATE_BY_SOURCE = {
     "Mobile Camera": "Yard inspection bay",
@@ -47,6 +50,8 @@ class CaptureIn(BaseModel):
     asset_id: uuid.UUID
     defects: list[DefectIn] = Field(default=[], max_length=500)
     locking_bars: list[LockingBarIn] | None = Field(default=None, max_length=20)
+    # Lebar nyata yang terlihat, dari kalibrasi kamera CCTV
+    scene_width_cm: float | None = Field(default=None, ge=20, le=5000)
 
     @model_validator(mode="after")
     def bars_only_at_rear(self):
@@ -65,7 +70,8 @@ def check_digit(number: str) -> int:
 
 # Bentuk data satu scan lengkap
 class InspectionIn(BaseModel):
-    container_number: str = Field(pattern=r"^[A-Z]{4}[0-9]{7}$")
+    # Kosong hanya dari pemindai otomatis, kalau nomornya tidak terbaca
+    container_number: str | None = Field(pattern=r"^[A-Z]{4}[0-9]{7}$")
     iso_code: str | None = Field(default=None, pattern=r"^[A-Z0-9]{4}$")
     trailer_plate: str | None = Field(default=None, max_length=24)
     stage: Literal["At Entry", "At Exit", "In Yard"]
@@ -76,8 +82,8 @@ class InspectionIn(BaseModel):
 
     @field_validator("container_number")
     @classmethod
-    def number_must_match_check_digit(cls, value: str) -> str:
-        if check_digit(value) != int(value[10]):
+    def number_must_match_check_digit(cls, value: str | None) -> str | None:
+        if value and check_digit(value) != int(value[10]):
             raise ValueError("Check digit nomor kontainer tidak cocok")
         return value
 
@@ -90,15 +96,23 @@ def fit(start: float, size: float) -> tuple[float, float]:
 
 @router.post("", status_code=201)
 async def create(body: InspectionIn, request: Request, user: dict = Depends(get_current_user)):
+    if body.container_number is None:
+        raise HTTPException(status_code=422, detail="Nomor kontainer wajib diisi")
+    return await save_inspection(request.app.state.db_pool, user, body)
+
+
+async def save_inspection(pool, user: dict, body: InspectionIn) -> dict:
     if len({c.side for c in body.captures}) != len(body.captures):
         raise HTTPException(status_code=400, detail="Sisi foto tidak boleh dobel")
     if body.taken_at and body.source != "Gate CCTV":
         raise HTTPException(status_code=400, detail="Waktu pengambilan hanya untuk gambar CCTV")
+    if body.source != "Gate CCTV" and any(c.scene_width_cm for c in body.captures):
+        raise HTTPException(status_code=400, detail="Kalibrasi hanya untuk gambar CCTV")
     site_id = scan_site(user)
     inspection_id, lineage_id = uuid.uuid4(), uuid.uuid4()
     marker = 0
     try:
-        async with request.app.state.db_pool.connection() as conn:
+        async with pool.connection() as conn:
             # 1. Cari gate dan tarif, lalu cek hak pengguna
             cursor = await conn.execute(
                 """SELECT g.id AS gate_id, r.id AS rate_id,
@@ -135,12 +149,12 @@ async def create(body: InspectionIn, request: Request, user: dict = Depends(get_
                 await conn.execute(
                     """INSERT INTO captures (id, inspection_id, site_id, side, original_asset_id,
                         canonical_asset_id, canonical_profile, uploaded_by, captured_at,
-                        locking_bars)
-                    VALUES (%s, %s, %s, %s, %s, %s, 'original-v1', %s, %s, %s)""",
+                        locking_bars, scene_width_cm)
+                    VALUES (%s, %s, %s, %s, %s, %s, 'original-v1', %s, %s, %s, %s)""",
                     (capture_id, inspection_id, site_id, capture.side, capture.asset_id,
                      capture.asset_id, user["id"], body.taken_at,
                      None if capture.locking_bars is None
-                     else Jsonb([bar.model_dump() for bar in capture.locking_bars])),
+                     else Jsonb([bar.model_dump() for bar in capture.locking_bars]), capture.scene_width_cm),
                 )
 
                 # 4. Simpan kerusakan yang ditemukan AI di foto itu
@@ -151,9 +165,10 @@ async def create(body: InspectionIn, request: Request, user: dict = Depends(get_
                         """INSERT INTO defects (id, inspection_id, capture_id, marker_number,
                             damage_type, severity, source, confidence, bbox_x, bbox_y, bbox_w, bbox_h,
                             estimated_area_cm2, estimated_length_cm, measurement_formula_version, created_by)
-                        VALUES (%s, %s, %s, %s, %s, %s, 'AI', %s, %s, %s, %s, %s, %s, %s, 'iso-length-v1', %s)""",
+                        VALUES (%s, %s, %s, %s, %s, %s, 'AI', %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
                         (uuid.uuid4(), inspection_id, capture_id, marker, d.type, d.severity,
-                         d.confidence, x, y, w, h, d.area_cm2, d.length_cm, user["id"]),
+                         d.confidence, x, y, w, h, d.area_cm2, d.length_cm,
+                         "camera-scale-v1" if capture.scene_width_cm else "iso-length-v1", user["id"]),
                     )
     except psycopg.errors.ForeignKeyViolation as exc:
         raise HTTPException(status_code=400, detail="Foto belum tersimpan") from exc
@@ -170,12 +185,13 @@ async def list_inspections(request: Request, user: dict = Depends(get_current_us
             SELECT i.id, i.container_number, i.iso_code, i.trailer_plate, i.stage, i.source,
                 i.status, i.seal_status, i.hazmat_status, i.surveyed_at, i.rate_version_id,
                 g.name AS gate_name, u.display_name AS captured_by, u.id AS captured_by_id,
+                u.login_key = %s AS automatic,
                 s.display_name AS reviewed_by, i.submitted_at AS reviewed_at,
                 COALESCE((
                     SELECT json_agg(json_build_object(
                         'side', c.side, 'asset_id', c.canonical_asset_id,
                         'uploaded_at', c.uploaded_at, 'width', f.width_px, 'height', f.height_px,
-                        'locking_bars', c.locking_bars,
+                        'locking_bars', c.locking_bars, 'scene_width_cm', c.scene_width_cm,
                         'defects', COALESCE((
                             SELECT json_agg(json_build_object(
                                 'id', d.id, 'marker_number', d.marker_number,
@@ -206,6 +222,6 @@ async def list_inspections(request: Request, user: dict = Depends(get_current_us
             ORDER BY i.created_at DESC, i.id DESC
             LIMIT 200
             """,
-            (sites,),
+            (CCTV_LOGIN, sites),
         )
         return await cursor.fetchall()

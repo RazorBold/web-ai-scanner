@@ -52,7 +52,7 @@ export async function fetchRates(): Promise<Rates> {
 
 const FAILURE: Record<number, string> = {
   401: 'Your session has ended. Sign in again.',
-  403: 'Only a supervisor or admin can change the rates.',
+  403: 'Only an admin can change the rates.',
   409: 'Someone else changed the rates while you were editing. Discard your changes to see theirs.',
   422: 'Check the values. Size limits must go up from one row to the next, and prices cannot be negative.',
 };

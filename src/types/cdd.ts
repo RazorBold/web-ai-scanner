@@ -77,6 +77,11 @@ export interface DefectItem {
     w: number;
     h: number;
   };
+  /**
+   * Outline from a segmentation model, in the same percentages as bbox. The current model
+   * (container-damage-v2) only sends boxes, so this stays empty until that model is replaced.
+   */
+  polygon?: { x: number; y: number }[];
   /** Optional heatmap hotspot center in percentage [0..100] */
   hotspot: {
     cx: number;
@@ -119,6 +124,8 @@ export interface CameraCapture {
   /** Natural pixel size of imageUrl; boxes are % of this frame, so it must be shown uncropped. */
   width?: number;
   height?: number;
+  /** Real width in view, in cm, when a calibrated CCTV camera took the picture. */
+  sceneWidthCm?: number;
   defects: DefectItem[];
   /** Missing when the rust model did not check this photo. */
   rustScan?: RustScan;
@@ -148,6 +155,8 @@ export interface InspectionRecord {
   status: ReviewStatus;
   capturedBy: string;
   capturedById: string;
+  /** Disimpan sendiri oleh pemindai CCTV, tanpa petugas. */
+  automatic: boolean;
   /** Who approved or flagged this scan, and when; empty until then. */
   reviewedBy: string;
   reviewedAt: string;

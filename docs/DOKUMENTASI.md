@@ -1,6 +1,6 @@
 # Dokumentasi Teknis Web AI Scanner
 
-Catatan pekerjaan sampai 25 Desember 2026. Cara memakai aplikasinya ada di [Panduan Pengguna](PANDUAN-PENGGUNA.md).
+Catatan pekerjaan sampai 26 Desember 2026. Cara memakai aplikasinya ada di [Panduan Pengguna](PANDUAN-PENGGUNA.md).
 
 ## Ringkasan
 
@@ -26,6 +26,10 @@ flowchart LR
     N --> D[Damage-API, karat dan penyok<br/>port 4446]
     F --> V[Server video CCTV]
     C[Kamera CCTV] --> V
+    V --> G[Pemindai otomatis]
+    G --> O
+    G --> D
+    G --> P
 ```
 
 Browser hanya berbicara dengan Next.js. Alamat dan password database hanya diketahui backend.
@@ -50,9 +54,14 @@ Next.js memanggil Damage-API langsung, karena Damage-API butuh sisi, daftar mode
 - Kalau sudut kontainer ditandai di kedua foto, kerusakan lama dan baru dicocokkan di permukaan kontainer. Kalau tidak, dipakai jarak letaknya di foto.
 - Panel karat dibandingkan dari persentasenya: baru kalau sebelumnya di bawah batas dan naik paling sedikit 2 poin.
 - Temuan yang ditolak di Final check baru dihapus dari database saat petugas meninggalkan halaman itu atau menyetujui scan, supaya Undo tetap bisa.
-- **Hanya tersimpan di browser petugas**: garis tepi dan persentase karat, perkiraan kedalaman penyok, dan kemajuan Final check. Database belum punya tempat untuk itu. Di komputer lain temuan, harga, dan keputusannya tetap sama, tetapi garis karatnya tidak tampil.
+- **Hanya tersimpan di browser petugas**: garis tepi dan persentase karat, perkiraan kedalaman penyok, dan kemajuan Final check. Karena itu supervisor di komputer lain memeriksa ulang setiap sisi sebelum menyetujui. Database belum punya tempat untuk itu. Di komputer lain temuan, harga, dan keputusannya tetap sama, tetapi garis karatnya tidak tampil.
+- Pengolahan gambar menurut cuaca hanya dipakai untuk membaca nomor. Damage-API menerima foto asli, karena karat dinilai dari warnanya.
+- Kalibrasi kamera dipakai untuk ukuran penyok, lubang, dan goresan kalau sudut kontainer tidak ditandai. Luas panel karat selalu dari ukuran kontainer menurut kode ISO.
+- **Pemindai otomatis belum memakai Damage-API.** Scan dari CCTV masih memakai model lama (`damage-ocr`), jadi karatnya berupa kotak biasa, bukan panel.
 
 ## Yang terjadi saat scan
+
+Cara utamanya lewat pemindai CCTV, dijelaskan di bagian **Pemindai otomatis**. Diagram ini untuk foto yang diunggah petugas:
 
 ```mermaid
 sequenceDiagram
@@ -68,7 +77,7 @@ sequenceDiagram
         AI-->>P: Hasil untuk diperiksa
         P->>W: Koreksi, Save side
     end
-    P->>W: Finish inspection & submit
+    P->>W: Finish inspection
     W->>B: Unggah foto
     B->>DB: Catat foto
     W->>B: Kirim data scan
@@ -127,7 +136,6 @@ Kalau pesannya gagal dicatat, filenya ikut dihapus.
 
 1. Pasang HTTPS, lalu isi `COOKIE_SECURE=true`. Selama masih `http`, password dan cookie bisa disadap di jaringan. Reverse proxy-nya harus meneruskan header `Host` yang asli, kalau tidak semua penyimpanan ditolak.
 2. Tutup port 4444, 4445, dan 4446 dari luar. Model AI di sana masih bisa dipakai tanpa login.
-3. Putuskan apakah petugas boleh menyetujui scan miliknya sendiri. Sekarang masih boleh.
 
 ## Cara menghitung biaya
 
@@ -158,10 +166,11 @@ Untuk sisi kiri, kanan, dan atap, ukuran nyata dihitung dari ukuran kontainer me
 
 | Foto | Lebar yang dipakai |
 |---|---|
+| Dari kamera yang sudah dikalibrasi | Lebar hasil kalibrasi |
 | Lebih panjang dari 2:1, yaitu foto satu sisi penuh | Panjang kontainer dari huruf pertama kode ISO: `2` = 6,06 m (20 kaki), `4` = 12,19 m (40 kaki), `L` = 13,72 m (45 kaki). Tanpa kode ISO dipakai 12,19 m |
 | Selain itu | 3 m |
 
-Ini hanya benar kalau foto sisi penuh dipotong pas selebar kontainer. Jarak kamera yang berbeda membuatnya keliru, dan salah jarak sedikit saja berpengaruh besar karena luas dihitung kuadrat. Karena itu petugas bisa mengisi luas hasil ukur.
+Tanpa kalibrasi, ini hanya benar kalau foto sisi penuh dipotong pas selebar kontainer. Jarak kamera yang berbeda membuatnya keliru, dan salah jarak sedikit saja berpengaruh besar karena luas dihitung kuadrat. Karena itu petugas bisa mengisi luas hasil ukur.
 
 Kerusakan light dan minor yang belum diputuskan dianggap keausan wajar. **Lubang dan retak tidak pernah dianggap wajar secara otomatis**, karena air bisa masuk. Aturannya ada di `src/lib/damage-review.ts`.
 
@@ -175,8 +184,17 @@ Tarif disimpan di tabel `rate_versions`. Setiap perubahan menjadi versi baru, da
 2. **Login dan sesi.** Login, logout, dan pilihan tetap masuk. Token sesi disimpan di cookie yang tidak bisa dibaca JavaScript.
 3. **Foto.** Unggah dan buka foto, dengan pemeriksaan format, ukuran, dan hak akses lokasi.
 4. **Scan dan riwayat.** Menyimpan scan empat sisi beserta kerusakannya, dan menampilkan 200 scan terbaru.
-5. **Frontend.** Supabase dilepas. Alert contoh, kamera contoh, antrean sync, integrasi, dan foto sampel dihapus.
-6. **Pemasangan.** Frontend dan backend berjalan sebagai container Docker.
+5. **Review.** Koreksi, keputusan tagihan, Flag, dan Approve tersimpan dan tercatat di `audit_events`. Haknya dibatasi per peran.
+6. **Tarif.** Tersimpan per versi di database.
+7. **Pesan, alert, dan CCTV.** Termasuk lampiran, balasan, hapus pesan, video live, dan putar ulang.
+8. **Pemindai otomatis.** Kontainer yang lewat di CCTV dipindai dan disimpan sendiri. Sudah terpasang, menunggu kamera.
+9. **Approvals.** Daftar scan yang menunggu disetujui atau perlu dibetulkan.
+10. **Frontend.** Supabase dilepas. Alert contoh, kamera contoh, antrean sync, integrasi, dan foto sampel dihapus.
+11. **Tampilan baru.** Semua halaman memakai satu gaya dan komponen bersama, halaman **Gate inspection** dibagi tiga, dan ada halaman **Sync & rates**. Backend, alamat API, dan tabel tidak berubah, jadi pemasangannya cukup mengganti frontend.
+12. **Dashboard per peran.** Halaman pertama berbeda untuk operator, supervisor, dan admin. Halaman **Gate inspection** pindah dari `/` ke `/inspection`.
+13. **Kelola akun.** Admin menambah operator dan supervisor, mengganti password, dan menonaktifkan akun dari halaman **Accounts**.
+14. **Atur kamera.** Admin menyambungkan CCTV, memilih kondisi cuaca, dan mengalibrasi ukuran dari halaman **Camera setup**. Sudah terpasang, menunggu kamera.
+15. **Pemasangan.** Frontend, backend, server video, dan pemindai berjalan sebagai container Docker.
 
 ### Perubahan tabel `defects`
 
@@ -226,9 +244,66 @@ SQL-nya ada di `backend/migrations/006_message_replies.sql`. Jalankan **sebelum*
 
 Backend hanya menerima balasan untuk pesan di percakapan yang sama, supaya isi percakapan orang lain tidak bisa dikutip.
 
+### Kolom `messages.deleted_at`
+
+SQL-nya ada di `backend/migrations/007_message_delete.sql`. Jalankan **setelah** `006` dan **sebelum** memasang backend yang memakainya. Skrip ini hanya menambah satu kolom kosong.
+
+Menghapus pesan hanya mengisi waktu di kolom ini. Isi dan lampirannya **tetap ada di database dan disk** sebagai bukti, tetapi backend tidak mengirimnya lagi ke siapa pun.
+
+### Akun `cctv`
+
+SQL-nya ada di `backend/migrations/008_cctv_account.sql`. Jalankan **sebelum** menyalakan pemindai otomatis. Skrip ini hanya menambah satu akun tanpa password, dan aman dijalankan ulang.
+
 ### Menambah akun
 
-`python -m app.create_user` menambah akun petugas atau supervisor. Skripnya perlu password pemilik database, sama seperti `create_admin`.
+Admin menambah operator dan supervisor di halaman **Accounts**. SQL-nya ada di `backend/migrations/009_accounts.sql`. Jalankan **sebelum** memasang backend yang memakainya. Skrip ini hanya menambah fungsi, tidak mengubah tabel atau data, dan aman dijalankan ulang.
+
+Akun database aplikasi tetap tidak punya hak menulis ke tabel akun. Yang boleh hanya menjalankan tiga fungsi:
+
+| Fungsi | Kegunaan |
+|---|---|
+| `create_account` | Menambah akun `OPERATOR` atau `SUPERVISOR` di lokasi admin |
+| `set_account_active` | Menonaktifkan atau mengaktifkan akun |
+| `reset_account_password` | Mengganti password |
+
+- Setiap fungsi memeriksa lagi bahwa pelakunya admin yang aktif, dan mencatatnya di `audit_events`.
+- Tidak satu pun bisa membuat atau mengubah akun `ADMIN`, akun sendiri, akun `cctv`, atau akun di lokasi lain.
+- Menonaktifkan akun atau mengganti password langsung mengakhiri semua sesi login akun itu.
+- Akun tidak bisa dihapus, karena namanya menjadi bukti di scan, pesan, dan catatan perubahan.
+
+Skrip `python -m app.create_user` masih ada sebagai cadangan. Skripnya perlu password pemilik database, sama seperti `create_admin`.
+
+### Peran
+
+| Peran | Hak di backend |
+|---|---|
+| `OPERATOR` | Membuat scan. Mengoreksi scan miliknya sendiri dan scan otomatis dari CCTV, dan memutuskan kerusakan **tidak ditagih**. Berkirim pesan dengan supervisor |
+| `SUPERVISOR` | Seperti operator, untuk semua scan di lokasinya. Approve, Flag, dan memutuskan kerusakan yang ditagih |
+| `ADMIN` | Mengubah tarif, dan mengelola akun operator dan supervisor. Tidak bisa membuat atau mengubah scan kecuali juga punya peran `SUPERVISOR` |
+
+Satu akun bisa punya lebih dari satu peran. Hak mengubah scan diperiksa fungsi `lock_inspection_grant` di database. Approve, Flag, dan tagihan diperiksa `is_supervisor` di `reviews.py`, dan tarif di `rates.py`. Tombol yang disembunyikan di halaman hanya untuk memudahkan, bukan pengamannya.
+
+`create_admin` membuat akun dengan peran `ADMIN` saja, sedangkan `create_user` membuat `OPERATOR` atau `SUPERVISOR`.
+
+### Alur persetujuan
+
+```mermaid
+stateDiagram-v2
+    state "Perlu diperiksa" as A
+    state "FLAGGED" as B
+    state "APPROVED" as C
+    [*] --> A: Scan disimpan
+    A --> B: Flag, supervisor
+    A --> C: Approve, supervisor
+    B --> B: Dikoreksi petugas atau supervisor
+    B --> C: Approve, supervisor
+    C --> [*]: Terkunci
+```
+
+- Operator tidak bisa mengganti keputusan **ditagih** dari supervisor. Tetapi kalau operator mengubah data kerusakannya, keputusan itu batal dan supervisor harus memutuskan lagi.
+- Mengirim `review: null` membatalkan keputusan sebuah kerusakan.
+- Scan percobaan bisa dibatalkan lewat SQL dengan mengubah `status` menjadi `CANCELLED`, dan dicatat di `audit_events`. Scan itu hilang dari semua halaman, tetapi datanya tetap ada. Pembatalan tidak bisa dikembalikan, dan scan yang sudah `APPROVED` tidak bisa dibatalkan.
+- Permintaan yang tidak sesuai hak dijawab `403`, dan tidak ada yang tersimpan.
 
 ## Alamat API backend
 
@@ -244,13 +319,22 @@ Backend hanya menerima balasan untuk pesan di percakapan yang sama, supaya isi p
 | PATCH | `/api/inspections/{id}` | Koreksi nomor, tipe, dan plat |
 | POST | `/api/inspections/{id}/defects` | Tambah kotak kerusakan |
 | PATCH, DELETE | `/api/inspections/{id}/defects/{defect_id}` | Ubah atau hapus kerusakan, simpan keputusan |
-| POST | `/api/inspections/{id}/status` | Approve atau Flag |
-| GET, POST | `/api/rates` | Baca semua versi tarif, atau simpan versi baru. Menyimpan hanya untuk supervisor dan admin |
+| POST | `/api/inspections/{id}/status` | Approve atau Flag, hanya supervisor |
+| GET, POST | `/api/rates` | Baca semua versi tarif, atau simpan versi baru. Menyimpan hanya untuk admin |
+| GET, POST | `/api/accounts` | Baca daftar akun, atau tambah operator dan supervisor. Hanya admin |
+| POST | `/api/accounts/{id}/status` | Aktifkan atau nonaktifkan akun. Hanya admin |
+| POST | `/api/accounts/{id}/password` | Ganti password akun. Hanya admin |
+| GET | `/api/camera-settings` | Setelan delapan kamera, tanpa username dan passwordnya. Hanya admin |
+| POST | `/api/camera-settings/{kamera}/address` | Isi, ganti, atau lepas alamat RTSP. Hanya admin |
+| POST | `/api/camera-settings/{kamera}/conditions` | Pilih kondisi cuaca. Hanya admin |
+| POST, DELETE | `/api/camera-settings/{kamera}/calibration` | Simpan atau hapus kalibrasi. Hanya admin |
+| GET | `/api/camera-settings/{kamera}/picture` | Satu gambar terbaru, untuk memeriksa dan mengalibrasi. Hanya admin |
 | GET | `/api/updates` | Tanda ada data atau pesan baru, ditanya browser setiap 3 detik |
 | GET | `/api/messages` | Daftar orang yang bisa dikirimi pesan, dan pesan terakhirnya |
 | GET, POST | `/api/messages/{user_id}` | Baca atau kirim pesan, termasuk balasan (`reply_to_id`) |
 | POST | `/api/messages/{user_id}/files` | Kirim gambar atau dokumen, dengan keterangan kalau ada |
 | GET | `/api/messages/files/{id}` | Buka lampiran |
+| DELETE | `/api/messages/{message_id}` | Hapus pesan sendiri, untuk kedua pihak |
 | POST | `/api/messages/{user_id}/read` | Tandai sudah dibaca |
 | GET, POST | `/api/alerts` | Baca atau simpan tanda alert sudah dibaca |
 | POST | `/api/ai/scan` | Baca nomor, tipe, dan plat |
@@ -268,6 +352,7 @@ Backend hanya menerima balasan untuk pesan di percakapan yang sama, supaya isi p
 | `sites`, `gates` | Lokasi dan gate |
 | `inspection_lineages`, `inspections` | Data scan |
 | `captures`, `file_assets` | Foto setiap sisi |
+| `camera_settings` | Alamat, kondisi cuaca, dan kalibrasi setiap kamera |
 | `defects` | Kerusakan. Yang dihapus hanya disembunyikan |
 | `defect_reviews` | Keputusan wajar atau ditagih |
 | `messages` | Pesan petugas dan supervisor |
@@ -284,16 +369,25 @@ Semua tabel ada di skema `scanner`.
 |---|---|
 | `src/app/` | Halaman aplikasi |
 | `src/app/api/` | Penghubung browser ke backend |
+| `src/app/globals.css` | Warna, font, dan gaya dasar, untuk mode gelap dan terang. Ubah warna di sini, jangan di halaman |
+| `src/components/ui.tsx` | Komponen bersama: tombol, kartu, tab, tabel, label status, pemberitahuan, dan tampilan kosong |
+| `src/components/AppShell.tsx` | Header, menu, dan lonceng |
+| `src/components/dashboard/` | Dashboard operator, supervisor, dan admin. `src/app/page.tsx` memilihnya menurut peran di sesi login |
+| `src/components/inspection/` | Bagian-bagian halaman **Gate inspection** |
+| `src/components/Dialog.tsx` | Pertanyaan sebelum tindakan yang tidak bisa dibatalkan: `if (await ask({...}))` |
+| `src/components/DamageOutline.tsx` | Garis tepi kerusakan dari model segmentasi. Hanya tampil kalau `polygon` di `DefectItem` terisi. Backend belum mengirim dan menyimpannya |
 | `src/context/ScannerContext.tsx` | Data scan yang dipakai semua halaman |
 | `src/lib/inspections.ts` | Mengambil dan menyimpan scan |
-| `src/lib/pairing.ts` | Memasangkan scan before dan after, menandai kerusakan baru, keparahan, dan risiko |
+| `src/lib/pairing.ts` | Memasangkan scan before dan after, menandai kerusakan baru, keparahan, dan risiko. `approvalQueue` menyusun daftar **Approvals** |
 | `src/lib/auth.ts` | Login di sisi browser |
 | `src/lib/backend.ts` | Meneruskan permintaan ke backend, dan menolak yang mencurigakan |
 | `src/lib/messages.ts`, `src/components/ChatBubble.tsx` | Pesan dan lampiran |
 | `backend/app/main.py` | Awal program backend, OCR, dan deteksi |
-| `backend/app/api/` | Login, foto, dan scan. `reviews.py` menyimpan koreksi, keputusan, dan persetujuan |
-| `backend/app/core/` | Pengaturan dan koneksi database. `uploads.py` memeriksa file, `limits.py` membatasi ukuran dan percobaan login |
-| `backend/app/create_admin.py` | Membuat akun admin pertama |
+| `backend/app/api/` | Alamat API, satu file per bagian. `reviews.py` menyimpan koreksi, keputusan, dan persetujuan. `rates.py` menyimpan tarif, `accounts.py` mengelola akun, `camera_settings.py` mengatur kamera |
+| `backend/app/gate_scanner.py` | Pemindai otomatis CCTV, dijalankan sebagai container terpisah |
+| `backend/migrations/` | Skrip SQL perubahan tabel, dijalankan berurutan |
+| `backend/app/core/` | Pengaturan dan koneksi database. `measure.py` menghitung luas dan keparahan, dan harus sama dengan `src/lib/measure.ts`. `uploads.py` memeriksa file, `limits.py` membatasi ukuran dan percobaan login |
+| `backend/app/create_admin.py`, `create_user.py` | Membuat akun admin pertama, dan akun petugas atau supervisor |
 
 ## Pengaturan backend
 
@@ -305,10 +399,14 @@ Semua tabel ada di skema `scanner`.
 | `COOKIE_SECURE` | `true` | Isi `false` hanya kalau aplikasi dibuka lewat `http` |
 | `FILE_DIR` | `/data/files` | Tempat menyimpan foto dan lampiran pesan, harus berupa volume |
 | `VIDEO_HOST` | `cctv-video` | Nama container server video CCTV |
+| `OCR_API_URL`, `DAMAGE_API_URL` | `http://kontainer-ocr-api:4444`, `http://damage-ocr:4445` | Alamat kedua model AI |
+| `GATE_LANES` | Jalur keluar dan masuk, masing-masing 4 kamera | Hanya untuk pemindai otomatis. Lihat bagian **Pemindai otomatis** |
 
 **Jangan pernah menyimpan password, token, atau file backup di repository ini.**
 
-## Memperbarui frontend di server
+## Memperbarui aplikasi di server
+
+Urutannya: ambil kode, build, jalankan SQL baru di `backend/migrations/` kalau ada, ganti backend, ganti frontend, lalu ganti pemindai kalau perlu.
 
 Ganti `vBARU` dan `vLAMA` dengan nomor versinya. Jalankan satu per satu, dan lanjut hanya kalau langkah sebelumnya berhasil.
 
@@ -317,12 +415,34 @@ git pull --ff-only origin ocr-rear-end
 ```
 
 ```bash
-sudo docker build -t web-ai-scanner:vBARU .
+sudo docker build -t web-ai-scanner-backend:vBARU ./backend && sudo docker build -t web-ai-scanner:vBARU .
 ```
+
+Hanya kalau ada skrip SQL baru. Hasilnya harus berakhir dengan `COMMIT`. Kalau muncul `already exists, skipping` padahal skripnya baru pertama kali dijalankan, berhenti dan periksa tabelnya dengan `\d`, karena susunannya bisa berbeda:
+
+```bash
+sudo docker exec -i scanner-db psql -U postgres -d scanner -v ON_ERROR_STOP=1 < backend/migrations/NAMA_SKRIP.sql
+```
+
+Ganti `LOKASI_FILE_PASSWORD` dengan lokasi file password database di server:
+
+```bash
+sudo docker stop web-ai-scanner-backend && sudo docker rename web-ai-scanner-backend web-ai-scanner-backend-vLAMA && sudo docker run -d --name web-ai-scanner-backend --restart unless-stopped --network scanner-network -p 127.0.0.1:8001:8001 -e COOKIE_SECURE=false -v LOKASI_FILE_PASSWORD:/run/secrets/scanner_runtime_password:ro -v web-ai-scanner-files:/data/files web-ai-scanner-backend:vBARU
+```
+
+`curl -s http://127.0.0.1:8001/health/db` harus menjawab `healthy` sebelum lanjut:
 
 ```bash
 sudo docker stop web-ai-scanner && sudo docker rename web-ai-scanner web-ai-scanner-vLAMA && sudo docker run -d --name web-ai-scanner --restart unless-stopped --network scanner-network -p 3000:3000 web-ai-scanner:vBARU
 ```
+
+`gate-scanner` memakai image backend juga, tetapi hanya perlu diganti kalau kode yang dipakainya berubah: `gate_scanner.py`, `api/files.py`, `api/inspections.py`, atau `core/`. Selama belum diganti, jangan hapus image versi yang dipakainya.
+
+```bash
+sudo docker stop gate-scanner && sudo docker rename gate-scanner gate-scanner-vLAMA && sudo docker run -d --name gate-scanner --restart unless-stopped --network scanner-network -v LOKASI_FILE_PASSWORD:/run/secrets/scanner_runtime_password:ro -v web-ai-scanner-files:/data/files web-ai-scanner-backend:vBARU python -m app.gate_scanner
+```
+
+Di `sudo docker logs gate-scanner`, tulisan `tidak mengirim video` wajar selama kameranya belum disambungkan. Status `Exited (137)` pada pemindai lama juga wajar.
 
 Container lama tetap tersimpan sebagai cadangan. Hapus setelah versi baru terbukti jalan.
 
@@ -337,10 +457,35 @@ Container lama tetap tersimpan sebagai cadangan. Hapus setelah versi baru terbuk
 | Tarif resmi | Masih harga contoh. Isi di Repair rates, lalu centang sebagai tarif resmi |
 | Tiang pintu bengkok | Perlu lebih banyak foto tiang bengkok, lalu latih ulang modelnya |
 | Umur kerusakan | Disarankan di browser dengan membandingkan scan sebelumnya. Baru tercatat di database setelah diputuskan atau disetujui |
-| Pengelolaan akun | Belum ada halamannya, masih lewat skrip `create_user` |
+| Ganti password sendiri | Belum ada. Password hanya bisa diganti admin, dan akun admin masih diurus di server |
+| Batas 200 scan | Halaman hanya memuat 200 scan terbaru. Scan lebih lama yang belum disetujui tidak muncul di **Approvals** |
 | HTTPS | Perlu dipasang sebelum dipakai umum |
+| Kirim ke sistem lain | Sambungan ke PMS/TOS, WMS, dan pelacakan logistik belum dibuat |
+| PDF Penjelasan Fitur | Masih menjelaskan prototipe: akun demo, nama menu lama, dan lebar foto 16 meter |
 | Kamera CCTV asli | Baru diuji dengan video contoh. Kamera direncanakan hidup Januari 2027 |
-| Ambil gambar otomatis | Sekarang petugas menekan **Take pictures**. Belum ada yang mendeteksi kontainer lewat |
+| Pemindai otomatis | Baru diuji dengan video contoh. Batas-batas di awal `gate_scanner.py` perlu dicocokkan lagi dengan kamera asli |
+| Pembagian kamera | Disiapkan untuk 4 kamera per jalur. Kalau jumlahnya 4 untuk kedua jalur, `GATE_LANES` harus disusun ulang |
+| Deteksi kerusakan yang tidak konsisten | Dalam uji, gambar berbeda dari kontainer yang sama bisa memberi jumlah temuan berbeda. Pemindai hanya memeriksa satu gambar per sisi. Dari dua uji dengan video yang sama, tidak ada temuan yang muncul di keduanya |
+| Salah deteksi di luar kontainer | Model kerusakan pernah menandai atap bangunan di belakang truk sebagai penyok. Petugas harus menghapusnya. Perbaikannya: latih ulang dengan foto dari gate, atau buang temuan di luar area kontainer |
+| Garis tepi kerusakan (polygon) | Tampilannya sudah siap, tetapi model hanya mengirim kotak. Perlu model segmentasi, lalu kolom untuk menyimpannya |
+| Angka keyakinan OCR | Tidak disimpan di database, jadi setelah scan disimpan tertulis **Not stored** |
+| Setelan kamera | Penyambungan dan kalibrasi baru diuji dengan kamera tiruan. Kondisi cuaca harus dipilih manual |
+| Password kamera | Tersimpan di database tanpa enkripsi. Selama belum ada HTTPS, isi hanya lewat VPN |
+| Kamera jalur masuk | Pemindai sudah membacanya, tetapi halaman CCTV baru menampilkan 4 kamera jalur keluar |
+
+### Ada di desain database, belum dibuat
+
+Dari dokumen *Database Design & Data Architecture*:
+
+| Bagian | Keadaan sekarang |
+|---|---|
+| Laporan EIR yang dibekukan saat Approve | Tabel `eir_reports` sudah ada, tetapi belum dipakai. Laporan dihitung ulang dari data scan, yang sudah terkunci, dan versi tarifnya |
+| Revisi scan yang sudah disetujui | Belum ada. Kalau ada yang salah setelah Approve, harus scan ulang |
+| Membatalkan scan | Status `CANCELLED` ada di database, tetapi belum ada tombolnya |
+| Kunjungan kontainer (`container_visits`) | Belum dipakai. Scan masuk dan keluar dipasangkan lewat nomor kontainer |
+| Verifikasi ukuran oleh supervisor | Belum ada. Aplikasi hanya mencatat siapa yang mengukur |
+
+Desain itu menahan tagihan resmi sampai kebijakan penagihan, standar ukur, dan tarif disahkan. Sampai saat itu, semua biaya di aplikasi adalah **perkiraan**. Desainnya juga membandingkan scan masuk dengan scan keluar sesudahnya. Alur yang dipakai sekarang sebaliknya: keluar dulu, lalu dibandingkan saat kembali. Aplikasi menerima kedua urutan. Pemilik proses perlu mengesahkannya, karena itu menentukan siapa yang ditagih.
 
 ## CCTV
 
@@ -366,8 +511,56 @@ Server video memakai [MediaMTX](https://github.com/bluenviron/mediamtx) dengan p
 
 `{kamera}` adalah `rear`, `left`, `right`, atau `top`.
 
-- **Alamat kamera** diisi lewat environment container server video, misalnya `MTX_PATHS_REAR_SOURCE`. Alamat itu berisi password, jadi jangan ditulis di repository.
+- **Alamat kamera** diisi admin di halaman **Camera setup**. Lihat [Setelan kamera](#setelan-kamera).
 - **Format video** harus H.264. Banyak browser tidak bisa memutar H.265.
 - **Status kamera** dihitung dari server video. `unstable` berarti ada jeda di rekaman 10 menit terakhir. `down` berarti mati padahal alamatnya sudah diisi, atau ada rekamannya dalam 24 jam terakhir. Selain itu `off`.
 - **Waktu scan CCTV** diambil dari jam gambarnya (`taken_at`), bukan jam disimpan, supaya urutan masuk dan keluar benar meski gambarnya dari rekaman.
 - **Rekaman** disimpan 24 jam. Ubah `recordDeleteAfter` sesuai sisa disk server.
+
+### Setelan kamera
+
+Admin mengaturnya di halaman **Camera setup**, untuk empat kamera jalur keluar dan empat kamera jalur masuk (`entry_rear`, `entry_left`, `entry_right`, `entry_top`). SQL-nya ada di `backend/migrations/010_cameras.sql`. Jalankan **sebelum** memasang backend yang memakainya. Skrip ini hanya menambah tabel `camera_settings` dan satu kolom kosong di `captures`; data lama tidak diubah.
+
+- **Tabel `cameras`** berbeda dari `camera_settings`. Tabel itu dari rancangan awal database, kosong, dan tidak dipakai aplikasi. Jangan dihapus.
+- **Alamat RTSP** disimpan di tabel `camera_settings`, lalu dipasang ke server video lewat API-nya. Server video lupa alamat itu setiap dinyalakan ulang, jadi backend mencocokkannya lagi setiap 15 detik.
+- **Password kamera** ikut tersimpan di database tanpa enkripsi, karena server video harus memakainya. Password itu tidak pernah dikirim balik ke browser dan tidak masuk log atau catatan perubahan. Pakai akun kamera yang hanya bisa menonton.
+- **Kondisi cuaca** mengolah gambar sebelum dibaca AI: `RAIN` menghilangkan bintik, `GLARE` meratakan terang, `NIGHT_IR` menghaluskan lalu meratakan. `DAYLIGHT` tidak mengubah apa pun. Foto yang disimpan sebagai bukti tetap gambar aslinya. Pilihannya diganti manual, tidak mengikuti cuaca sendiri.
+- **Kalibrasi** memakai satu garis yang panjang aslinya diketahui, misalnya lebar kontainer 244 cm. Dari situ dihitung lebar nyata yang terlihat kamera, lalu dipakai untuk luas dan panjang kerusakan. Lebar yang berlaku ikut disimpan di setiap foto, jadi laporan lama tidak berubah. Kalau alamat atau bentuk gambarnya berubah, kamera perlu dikalibrasi lagi.
+
+Pengaruh pengolahan cuaca pada pembacaan nomor, diuji dengan 10 foto yang sengaja dibuat buruk:
+
+| Kondisi | Tanpa diolah | Diolah |
+|---|---|---|
+| Malam | 9 dari 10 | 10 dari 10 |
+| Hujan | 9 dari 10 | 10 dari 10 |
+| Silau | 10 dari 10 | 10 dari 10 |
+
+Bedanya kecil dan gambarnya tiruan. Uji lagi dengan kamera asli.
+
+### Pemindai otomatis
+
+```mermaid
+flowchart TD
+    A[Kendaraan menutupi sebagian besar gambar] --> B[Kumpulkan gambar paling tajam<br/>dari setiap kamera]
+    B --> C[Jalur kosong lagi:<br/>simpan ke folder antrean]
+    C --> D{Ada tanda kontainer<br/>di kamera belakang?}
+    D -- Tidak --> X[Dilewati]
+    D -- Ya --> E[Baca nomor, tipe, plat, tiang<br/>dan cari kerusakan]
+    E --> F[Simpan sebagai At Exit atau At Entry]
+    F --> G[Dibandingkan dengan scan sebelumnya]
+```
+
+- **Arah** ditentukan oleh jalurnya. Bentuk `GATE_LANES`: `At Exit=REAR:rear,LEFT:left;At Entry=REAR:entry_rear`. Nama kameranya harus ada di `cctv/mediamtx.yml`.
+- **Nomor** baru dipercaya kalau lolos check digit **dan** terbaca sama di dua gambar. Kalau tidak, scan disimpan tanpa nomor untuk diisi petugas, supaya tidak dicocokkan dengan kontainer lain.
+- **Dua truk yang rapat** dipisah lewat nomornya. Nomor yang sama di jalur yang sama dalam 10 menit tidak disimpan dua kali.
+- **Kalau AI atau database mati**, gambarnya menunggu di folder `pemindai/antrean` pada volume foto dan diperiksa setelah hidup lagi. Yang gagal 5 kali dipindah ke `pemindai/gagal`.
+- **Kecepatan** mengikuti model OCR, sekitar 7 detik per gambar tanpa GPU, jadi kira-kira satu menit per truk. Kalau truk datang lebih cepat, antreannya bertambah.
+- **Akun** `cctv` menjadi pemilik scan otomatis. Akun ini tanpa password, jadi tidak bisa dipakai login, dan haknya hanya di gate CCTV.
+
+Sebelum memasang pemindai, jalankan `backend/migrations/008_cctv_account.sql`. Pemindai memakai image backend yang sama:
+
+```bash
+sudo docker run -d --name gate-scanner --restart unless-stopped --network scanner-network -v LOKASI_FILE_PASSWORD:/run/secrets/scanner_runtime_password:ro -v web-ai-scanner-files:/data/files web-ai-scanner-backend:vBARU python -m app.gate_scanner
+```
+
+Jalankan satu saja. Dua pemindai akan memeriksa kendaraan yang sama dua kali. Catatannya dibaca dengan `sudo docker logs gate-scanner`.
