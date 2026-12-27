@@ -50,6 +50,8 @@ Next.js memanggil Damage-API langsung, karena Damage-API butuh sisi, daftar mode
 
 ### Karat, penyok, dan Final check
 
+Alur lengkapnya, pemakaian file `.pt`, dan cara menyesuaikannya ke project lain ada di [Panduan Deteksi Kerusakan](PANDUAN-DETEKSI-KERUSAKAN.md).
+
 - Setiap sisi dibagi 2 × 2 panel: L1 sampai L4, R1 sampai R4, T1 sampai T4. Panel yang karatnya melebihi batas di halaman Repair rates menjadi satu temuan seluas panel. Karat di sisi belakang belum diperiksa.
 - Kalau sudut kontainer ditandai di kedua foto, kerusakan lama dan baru dicocokkan di permukaan kontainer. Kalau tidak, dipakai jarak letaknya di foto.
 - Panel karat dibandingkan dari persentasenya: baru kalau sebelumnya di bawah batas dan naik paling sedikit 2 poin.
