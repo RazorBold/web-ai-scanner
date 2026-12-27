@@ -1,0 +1,102 @@
+# One entry per damage model. To add a model:
+#   1. copy the weights to models/<file>.pt
+#   2. check its entry below (class names, tile, conf)
+#   3. docker compose restart
+# An entry whose weights file is missing is reported as "waiting" and skipped.
+
+prepare:                     # done once per photo, before any model runs (prepare.py)
+  wall_weights: wall.pt      # finds the container wall when no corners were marked
+  height: 566                # size at which the photo is judged
+  # Light is only corrected when it is far off: on normal photos any "improvement" made the models worse.
+  too_dark: 60               # light parts darker than this (0-255): brighten
+  too_faded: 125             # dark parts lighter than this: restore contrast
+  dark_parts: [65, 111]      # range of the training photos, the goal of the correction
+  light_parts: [102, 191]
+  no_contrast: 10            # below this nothing can be saved: ask for a new photo
+  blurry: 0.10               # sharp photos score 0.18 or more; slightly soft ones still work
+  min_height: 400            # training photos are ~566 px tall
+
+models:
+  rust:
+    weights: rust.pt
+    task: segment            # must match the task the model was trained for
+    classes: {rust: RUST}    # class name in the model -> damage type in the web app
+    conf: 0.10               # chosen on the validation set (REPORT.md, UNLIMITED)
+    imgsz: 1024
+    tile: 640                # same tiling as training; null = whole photo at once
+    tile_overlap: 0.25
+    train_height: 566        # training photos are ~566 px tall; taller ones are shrunk to this first
+    colour_check:            # delete this block to switch the check off
+      min_share: 0.30        # a spot is dropped if less of it than this is rust-coloured
+      red_body: 0.35         # container more rust-coloured than this = red paint, check is skipped
+    colour_fill:             # adds large rust patches the model leaves out; delete this block to switch it off
+      train_height: 566      # the limits below were chosen on photos of this height
+      core_colour: 115       # colour strength (saturation, 0-255) of solid rust; lower finds more but also red paint
+      edge_colour: 85        # and of the weaker edge around it
+      min_size: 0.002        # smallest patch, as a share of the photo
+      skip_top: 0.05         # top and bottom of the wall that are ignored: the bottom rail looks like rust
+      skip_rail: 0.10
+      red_body: 0.35         # as above: skipped on red containers
+
+  dent:                      # dent_v3: three models vote (dent.py)
+    weights: [dent_0.pt, dent_1.pt, dent_2.pt]
+    task: detect
+    classes: {dent: DENT}
+    conf: 0.24               # average of the three models; 0.24 = strict, 0.15 = finds more but more mistakes
+    imgsz: 1024
+    tile: 640
+    tile_overlap_px: 160
+    train_height: 566        # as for rust: taller photos are shrunk to the size used in training
+    shading_gain: 3.0        # PLACEHOLDER: turns shading into depth. Measure ~10 dents with a gauge to set it
+
+  hole:
+    weights: hole.pt
+    task: detect
+    classes: {hole: HOLE}
+    conf: 0.25
+    imgsz: 1024
+    tile: null
+    tile_overlap: 0.25
+
+  scratch:
+    weights: scratch.pt
+    task: detect
+    classes: {scratch: SCRATCH}
+    conf: 0.25
+    imgsz: 1024
+    tile: null
+    tile_overlap: 0.25
+
+panels: [2, 2]               # columns, rows: 1 top left, 2 top right, 3 bottom left, 4 bottom right
+
+# Rupiah per cm2 and severity factors: feature PDF page 3, same as the web app.
+severity_factor: {SLIGHTLY: 0.75, MINOR: 1.0, MODERATE: 1.45, MAJOR: 2.1}
+billable_severities: [MODERATE, MAJOR]   # PDF page 4: lighter damage is normal wear
+
+billing:
+  RUST:
+    rule: panel              # one panel over the threshold -> its full area is billed
+    rate: 95
+    threshold_pct: 10        # PLACEHOLDER: decide with the depot
+    min_increase_pct: 2      # rise since entry needed to call it new (model error is ~1 point)
+    # severity from rust % of the panel. PLACEHOLDER: the PDF only has cm2 limits.
+    severity: [[0, MODERATE], [20, MAJOR]]
+  DENT:
+    rule: item               # every new finding is billed on its own area
+    rate: 135
+    severity: [[0, MINOR], [600, MODERATE], [2500, MAJOR]]   # cm2, PDF page 3
+    deep_mm: 35              # PLACEHOLDER: an estimated depth from here up makes it one level worse
+  DEFORMATION:
+    rule: item
+    rate: 210
+    severity: [[0, MINOR], [600, MODERATE], [2500, MAJOR]]   # PLACEHOLDER: not in the PDF
+  HOLE:
+    rule: item
+    rate: 320
+    severity: [[0, MAJOR]]                                   # PLACEHOLDER: not in the PDF
+  SCRATCH:
+    rule: item
+    rate: 65
+    severity: [[0, MINOR], [600, MODERATE], [2500, MAJOR]]   # PLACEHOLDER: not in the PDF
+
+same_damage_iou: 0.3         # box overlap that makes an entry and exit finding the same one

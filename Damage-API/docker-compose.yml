@@ -1,0 +1,12 @@
+services:
+  damage-api:
+    build: .
+    container_name: damage-api
+    restart: unless-stopped
+    ports:
+      - "4446:4446"
+    environment:
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - ./models:/app/models:ro
+      - ./config.yaml:/app/config.yaml:ro

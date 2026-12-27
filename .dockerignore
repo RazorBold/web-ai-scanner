@@ -11,3 +11,6 @@ docker-compose.yml
 # Datasets and training material are not needed to run the web app
 *.zip
 ml
+
+# Separate service with its own image
+Damage-API

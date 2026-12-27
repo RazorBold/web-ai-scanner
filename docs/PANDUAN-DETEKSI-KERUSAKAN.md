@@ -39,7 +39,7 @@ flowchart LR
 
 | Bagian | Fungsi | Lokasi |
 |---|---|---|
-| Damage-API | Menjalankan semua model, satu foto satu permintaan | Folder `kontainer-api/Damage-API` di server, **tidak ada di repository ini** |
+| Damage-API | Menjalankan semua model, satu foto satu permintaan | Folder [`Damage-API/`](../Damage-API/) di repository ini, tanpa file `.pt` |
 | Perantara deteksi | Memeriksa login dan peran, lalu meneruskan foto | `detectDamage` di `src/lib/backend.ts` |
 | Penanda area kontainer | Petugas menandai 4 sudut kontainer di foto | `src/components/DetectionArea.tsx` |
 | Aturan karat | Panel 2 × 2, batas karat, ukuran nyata, baru atau lama | `src/lib/rust.ts` |
@@ -60,7 +60,7 @@ Keadaan tiap jenis kerusakan:
 
 ## 2. File model `.pt`
 
-File `.pt` berisi bobot model YOLO26 hasil latihan. Ukurannya sekitar 91 MB seluruhnya dan **tidak disimpan di repository ini**. Mintalah ke pemilik modul deteksi, atau salin dari folder `Damage-API/models/` di server.
+File `.pt` berisi bobot model YOLO26 hasil latihan. Ukurannya sekitar 91 MB seluruhnya dan **tidak disimpan di repository ini**. Mintalah ke pemilik modul deteksi, atau salin dari folder `kontainer-api/Damage-API/models/` di server, lalu taruh di `Damage-API/models/`. Git mengabaikan isi folder itu, jadi `.pt` tidak ikut ter-commit.
 
 | File | Tugas | Dilatih dari | Hasil |
 |---|---|---|---|
@@ -492,7 +492,7 @@ curl -s http://127.0.0.1:4446/models
 
 `rust` dan `dent` harus `ready`. `hole` dan `scratch` wajar `waiting`.
 
-Pemeriksaan bahwa hasilnya sama dengan pelatihan. Keduanya harus berakhir dengan `PASS`:
+Pemeriksaan bahwa hasilnya sama dengan pelatihan. Keduanya harus berakhir dengan `PASS`. Foto ujinya (`1.png` sampai `4.png`) tidak ada di repository ini, jadi salin dulu dari `kontainer-api/Damage-API/tests/reference/` di server. Tanpa foto itu, `check_dent.py` tetap menulis `PASS` padahal tidak memeriksa apa pun:
 
 ```bash
 docker compose run --rm -v ./tests:/app/tests damage-api python tests/check_model.py

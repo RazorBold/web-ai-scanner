@@ -36,7 +36,7 @@ Browser hanya berbicara dengan Next.js. Alamat dan password database hanya diket
 
 ### Model AI
 
-Model berjalan di container terpisah. Kode dan file modelnya **belum ada di repository ini**.
+Model berjalan di container terpisah. Kode Damage-API ada di folder `Damage-API/`. Kode OCR dan semua file model (`.pt`) **belum ada di repository ini**.
 
 | Model | Container | Tugas |
 |---|---|---|
@@ -387,6 +387,7 @@ Semua tabel ada di skema `scanner`.
 | `backend/app/main.py` | Awal program backend, OCR, dan deteksi |
 | `backend/app/api/` | Alamat API, satu file per bagian. `reviews.py` menyimpan koreksi, keputusan, dan persetujuan. `rates.py` menyimpan tarif, `accounts.py` mengelola akun, `camera_settings.py` mengatur kamera |
 | `backend/app/gate_scanner.py` | Pemindai otomatis CCTV, dijalankan sebagai container terpisah |
+| `Damage-API/` | Layanan deteksi karat dan penyok, dijalankan sebagai container terpisah. File `.pt` dibagikan terpisah |
 | `backend/migrations/` | Skrip SQL perubahan tabel, dijalankan berurutan |
 | `backend/app/core/` | Pengaturan dan koneksi database. `measure.py` menghitung luas dan keparahan, dan harus sama dengan `src/lib/measure.ts`. `uploads.py` memeriksa file, `limits.py` membatasi ukuran dan percobaan login |
 | `backend/app/create_admin.py`, `create_user.py` | Membuat akun admin pertama, dan akun petugas atau supervisor |
