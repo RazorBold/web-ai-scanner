@@ -36,12 +36,12 @@ Browser hanya berbicara dengan Next.js. Alamat dan password database hanya diket
 
 ### Model AI
 
-Model berjalan di container terpisah. Kode dan file modelnya **belum ada di repository ini**.
+Model berjalan di container terpisah. Kode dan file modelnya **belum ada di repository ini**. Cara kerja OCR dan tiang pintu dijelaskan di [Dokumentasi AI Server](AI-SERVER.md).
 
 | Model | Container | Tugas |
 |---|---|---|
 | `rapidOCR.pt` dan library RapidOCR | `kontainer-ocr-api`, alamat `/scan` | Model mencari letak nomor, tipe, dan plat, lalu RapidOCR membaca tulisannya |
-| `best_batang.pt` | `kontainer-ocr-api`, ikut dalam `/scan`, atau `/locking-bar` untuk tiang saja | Mencari tiang pintu dan mengukur lengkungannya |
+| `best_batang.pt` | `kontainer-ocr-api`, ikut dalam `/scan` | Mencari tiang pintu dan mengukur lengkungannya |
 | Model kerusakan | `damage-ocr`, alamat `/detect` | Mencari kerusakan |
 
 Tiang pintu dinilai **BENGKOK** kalau lengkungannya lebih dari 1% panjang tiang, dan **CEK MANUAL** kalau 0,6% sampai 1%. Dataset-nya baru punya 5 foto tiang bengkok, dan belum satu pun dinilai BENGKOK. Karena itu petugas memeriksa dan bisa membetulkannya sebelum disimpan.
@@ -309,7 +309,7 @@ stateDiagram-v2
 | GET, POST | `/api/alerts` | Baca atau simpan tanda alert sudah dibaca |
 | POST | `/api/ai/scan` | Baca nomor, tipe, dan plat |
 | POST | `/api/ai/detect` | Deteksi kerusakan |
-| POST | `/api/ai/locking-bar` | Cek tiang pintu |
+| POST | `/api/ai/locking-bar` | Cek tiang pintu saja. Tidak dipakai halaman mana pun, karena sudah termasuk di `/api/ai/scan` |
 | GET | `/health`, `/health/db` | Cek backend dan koneksi database |
 
 ## Tabel utama

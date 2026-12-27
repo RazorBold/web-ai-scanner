@@ -4,6 +4,7 @@ Aplikasi untuk memeriksa kontainer yang lewat di gate. CCTV memotretnya saat kel
 
 - [Panduan Pengguna](docs/PANDUAN-PENGGUNA.md): cara memakai aplikasi
 - [Dokumentasi Teknis](docs/DOKUMENTASI.md): arsitektur, API, dan cara memperbarui server
+- [Dokumentasi AI Server](docs/AI-SERVER.md): program AI pembaca nomor dan tiang pintu, beserta hasil ujinya
 - [Proof of Concept](docs/POC-Web-AI-Scanner.docx): apa yang sudah terbukti, hasil uji, dan batasannya
 - [PRD](PRD.md): kebutuhan dan rencana produk
 
