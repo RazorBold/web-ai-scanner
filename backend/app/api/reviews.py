@@ -186,14 +186,15 @@ async def delete_scan(inspection_id: uuid.UUID, request: Request, user: dict = D
         scan = await cursor.fetchone()
         if scan is None:
             raise HTTPException(status_code=404, detail="Scan tidak ditemukan")
-        if scan["status"] == "APPROVED":  # database juga menolaknya
-            raise HTTPException(status_code=409, detail="Scan yang sudah disetujui adalah bukti dan tidak bisa dihapus")
         # Sekaligus dalam satu perintah, karena setelah CANCELLED database mengunci barisnya
-        await conn.execute(
-            """UPDATE inspections SET status = 'CANCELLED', resource_version = resource_version + 1,
-                updated_at = statement_timestamp() WHERE id = %s""",
-            (scan["id"],),
-        )
+        try:
+            await conn.execute(
+                """UPDATE inspections SET status = 'CANCELLED', resource_version = resource_version + 1,
+                    updated_at = statement_timestamp() WHERE id = %s""",
+                (scan["id"],),
+            )
+        except psycopg.errors.CheckViolation as exc:  # migrasi 011 belum dijalankan
+            raise HTTPException(status_code=409, detail="Database belum mengizinkan scan yang disetujui dihapus") from exc
         await record(conn, scan, user, "CANCELLED",
                      {"status": [scan["status"], "CANCELLED"], "container_number": scan["container_number"],
                       "stage": scan["stage"]})

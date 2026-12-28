@@ -335,7 +335,7 @@ export default function GateInspectionPage() {
 			<h1 className='mr-2 font-display text-2xl font-semibold'>Gate inspection</h1>
 			<label className='sr-only' htmlFor='insp-select'>Switch inspection</label>
 			<select id='insp-select' value={scan?.id ?? ""} onChange={(e) => setActiveInspectionId(e.target.value)} className={`${fieldInline} w-full sm:w-72`}>
-				{!scan && <option value=''>Choose a saved scan</option>}
+				<option value=''>{scan ? "Close this scan" : "Choose a saved scan"}</option>
 				{inspections.map((i) => (
 					<option key={i.id} value={i.id}>
 						{scanName(i)}, {i.stage}, {i.status === "To Be Reviewed" ? "Needs review" : i.status}, {i.surveyDate}
@@ -381,12 +381,7 @@ export default function GateInspectionPage() {
 						Survey report
 					</Link>
 					{roles?.includes("Admin") && (
-						<button
-							type='button'
-							onClick={() => deleteInspection(scan.id)}
-							disabled={locked}
-							title={locked ? "Approved scans are evidence and cannot be deleted" : undefined}
-							className={btn.secondary}>
+						<button type='button' onClick={() => deleteInspection(scan.id)} className={btn.secondary}>
 							<Trash2 className='w-4 h-4' />
 							Delete
 						</button>

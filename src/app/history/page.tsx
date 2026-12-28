@@ -180,13 +180,7 @@ function HistoryContent() {
                         )}
                         <Link href={`/reports?id=${item.id}`} className={btn.ghost}>Report</Link>
                         {admin && (
-                          <button
-                            type="button"
-                            onClick={() => deleteInspection(item.id)}
-                            disabled={item.status === 'Approved'}
-                            title={item.status === 'Approved' ? 'Approved scans are evidence and cannot be deleted' : undefined}
-                            className={`${btn.ghost} disabled:opacity-50 disabled:cursor-not-allowed`}
-                          >
+                          <button type="button" onClick={() => deleteInspection(item.id)} className={btn.ghost}>
                             <Trash2 className="w-4 h-4" />
                             Delete
                           </button>

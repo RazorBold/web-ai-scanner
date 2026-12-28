@@ -88,7 +88,7 @@ Videonya tidak dikirim ke server dan tidak disimpan; hanya gambar yang Anda pili
 
 ## 3. Lihat hasil
 
-Halaman **Gate inspection** kosong sampai Anda menyelesaikan scan di **Upload photos**, atau memilih scan lama di daftar atas. Scan itu tetap terbuka sampai Anda memilih yang lain, keluar dari akun, atau menutup tab-nya.
+Halaman **Gate inspection** kosong sampai Anda menyelesaikan scan di **Upload photos**, atau memilih scan lama di daftar atas. Scan itu tetap terbuka sampai Anda memilih yang lain, keluar dari akun, atau menutup tab-nya. Untuk mengosongkannya, pilih **Close this scan** di daftar atas; datanya tidak terhapus.
 
 Setelah ada scan, halamannya dibagi tiga:
 
@@ -245,7 +245,7 @@ Selain dashboard dan menu khusus admin atau supervisor, halamannya sama untuk se
 | Memutuskan wajar atau ditagih | Tidak | Ya | Tidak |
 | Membuka **Approvals** | Tidak | Ya | Ya, hanya melihat |
 | Approve dan Flag | Tidak | Ya | Tidak |
-| Menghapus scan yang belum disetujui | Tidak | Tidak | Ya |
+| Menghapus scan | Tidak | Tidak | Ya |
 | Mengubah harga | Tidak, hanya melihat | Tidak, hanya melihat | Ya |
 | Mengelola akun | Tidak | Tidak | Ya |
 | Mengatur kamera CCTV | Tidak | Tidak | Ya |
@@ -269,7 +269,7 @@ Semua perubahan berikut **langsung tersimpan** ke database, tanpa tombol simpan 
 - Kalau jenis, ukuran, atau tingkat kerusakan diubah, keputusan sebelumnya batal dan perlu diputuskan lagi.
 - Di **Entry vs exit**, petugas hanya bisa memilih **Supervisor decides** atau **No charge**. Kalau supervisor sudah memilih **Charge**, petugas tidak bisa menggantinya.
 - **Flag** menandai scan yang bermasalah. Scan masih bisa dibetulkan, lalu disetujui.
-- **Approve** mengunci scan sebagai bukti. **Setelah itu scan tidak bisa diubah lagi**, termasuk oleh admin. Kerusakan yang belum diputuskan memakai saran aplikasi, dan jumlahnya disebutkan sebelum Anda menyetujui.
+- **Approve** mengunci scan sebagai bukti. **Setelah itu isinya tidak bisa diubah lagi**, termasuk oleh admin. Admin hanya bisa menghapus scannya. Kerusakan yang belum diputuskan memakai saran aplikasi, dan jumlahnya disebutkan sebelum Anda menyetujui.
 
 Nama petugas dan waktunya tercatat di setiap perubahan.
 
@@ -280,7 +280,7 @@ Nama petugas dan waktunya tercatat di setiap perubahan.
 
 - Scan hilang dari semua halaman untuk semua akun, dan tidak dipakai lagi untuk perbandingan. Aplikasi tidak punya tombol untuk mengembalikannya.
 - Foto dan datanya tetap tersimpan di database sebagai jejak, bersama nama admin yang menghapusnya.
-- Scan yang sudah **Approved** tidak bisa dihapus, karena sudah menjadi bukti.
+- Scan yang sudah **Approved** juga bisa dihapus. Laporannya ikut hilang, jadi pastikan sudah tidak diperlukan untuk tagihan.
 
 ### Menambah akun (admin)
 

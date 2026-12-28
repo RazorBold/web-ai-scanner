@@ -103,7 +103,7 @@ interface ScannerContextValue {
 	rateCardOf: (scan: InspectionRecord | undefined) => RateCard;
 	/** Approve bertanya dulu, karena scan terkunci setelahnya. */
 	updateInspectionStatus: (id: string, status: ReviewStatus) => Promise<void>;
-	/** Hanya admin, dan bertanya dulu. Scan yang sudah disetujui tidak bisa dihapus. */
+	/** Hanya admin, dan bertanya dulu. Scan yang sudah disetujui juga bisa dihapus. */
 	deleteInspection: (id: string) => Promise<void>;
 	updateInspectionOcr: (
 		id: string,
@@ -595,11 +595,13 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 	};
 
 	const deleteInspection = async (id: string) => {
-		const scan = openScan(id);
+		setSaveError("");
+		const scan = inspections.find((item) => item.id === id);
 		if (!scan) return;
+		const approved = scan.status === "Approved" ? ` It was already approved${scan.reviewedBy ? ` by ${scan.reviewedBy}` : ""}, so its survey report disappears too.` : "";
 		const yes = await ask({
 			title: `Delete ${scanName(scan)}?`,
-			body: `The ${scan.stage.toLowerCase()} scan from ${scan.surveyDate} disappears from every page, for everyone. It is no longer used for comparison, and it cannot be brought back here.`,
+			body: `The ${scan.stage.toLowerCase()} scan from ${scan.surveyDate} disappears from every page, for everyone. It is no longer used for comparison, and it cannot be brought back here.${approved}`,
 			confirm: "Delete scan",
 		});
 		if (!yes) return;

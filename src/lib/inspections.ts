@@ -277,7 +277,7 @@ export async function saveMarker(id: string, d: DefectItem, capture: CameraCaptu
 
 export const removeDefect = (id: string, defectId: string) => send("DELETE", `${id}/defects/${defectId}`);
 
-/** Hanya admin. Scan yang sudah disetujui ditolak backend. */
+/** Hanya admin, termasuk untuk scan yang sudah disetujui. */
 export const removeInspection = (id: string) => send("DELETE", id);
 
 /** Setujui atau tandai scan. Saran yang belum diputuskan ikut dikirim supaya tersimpan apa adanya. */
