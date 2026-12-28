@@ -529,7 +529,7 @@ flowchart TD
 - **Nomor** baru dipercaya kalau lolos check digit **dan** terbaca sama di dua gambar. Kalau tidak, scan disimpan tanpa nomor untuk diisi petugas, supaya tidak dicocokkan dengan kontainer lain.
 - **Dua truk yang rapat** dipisah lewat nomornya. Nomor yang sama di jalur yang sama dalam 10 menit tidak disimpan dua kali.
 - **Kalau AI atau database mati**, gambarnya menunggu di folder `pemindai/antrean` pada volume foto dan diperiksa setelah hidup lagi. Yang gagal 5 kali dipindah ke `pemindai/gagal`.
-- **Kecepatan** mengikuti model OCR, sekitar 7 detik per gambar tanpa GPU, jadi kira-kira satu menit per truk. Kalau truk datang lebih cepat, antreannya bertambah.
+- **Kecepatan** mengikuti model OCR, sekitar 5 detik per gambar tanpa GPU. Satu truk memerlukan beberapa gambar, jadi totalnya bisa mendekati satu menit. Hasil ukurnya ada di [Dokumentasi AI Server](AI-SERVER.md#kecepatan-before-dan-after). Kalau truk datang lebih cepat, antreannya bertambah.
 - **Akun** `cctv` menjadi pemilik scan otomatis. Akun ini tanpa password, jadi tidak bisa dipakai login, dan haknya hanya di gate CCTV.
 
 Sebelum memasang pemindai, jalankan `backend/migrations/008_cctv_account.sql`. Pemindai memakai image backend yang sama:

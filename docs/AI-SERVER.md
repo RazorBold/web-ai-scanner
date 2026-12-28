@@ -46,7 +46,7 @@ flowchart TD
     F --> G[Hasil dan foto bertanda dikirim balik]
 ```
 
-- Foto diproses satu per satu tanpa GPU, umumnya 1 sampai 6 detik per foto. Foto berikutnya menunggu.
+- Foto diproses satu per satu tanpa GPU, umumnya 1 sampai 6 detik per foto. Foto berikutnya menunggu. Hasil ukurnya ada di [Kecepatan](#kecepatan-before-dan-after).
 - Kalau pemeriksaan tiang gagal, nomor tetap dikirim dan `locking_bar` berisi `null`.
 
 ### Aturan membaca nomor, tipe, dan plat
@@ -200,9 +200,49 @@ Uji foto truk dari jauh (versi 5, dari dua video buatan AI, bukan rekaman gate a
 
 Di gambar video yang truknya paling dekat, dua tiang yang tampak lurus masih `CEK MANUAL`. Di dua foto truk lama, 3 tiang yang tadinya `LURUS` menjadi `CEK MANUAL`, karena aturannya dibuat lebih hati-hati.
 
+## Kecepatan: before dan after
+
+Diukur 28 Desember 2026 di server 8 inti CPU tanpa GPU. Foto belakang diperiksa OCR dan `damage-ocr` bersamaan, jadi lama tunggunya mengikuti yang paling lama.
+
+| Yang diukur | Before | After | Perubahan |
+|---|---|---|---|
+| **Foto belakang, total** | **13,4 detik** | **5,8 detik** | **-57%** |
+| OCR dan tiang, saat bersamaan | 13,3 detik | 5,8 detik | -56% |
+| AI kerusakan, saat bersamaan | 12,3 detik | 4,2 detik | -66% |
+| OCR dan tiang, sendirian | 5,0 detik | 5,2 detik | Hampir sama |
+| AI kerusakan foto belakang, sendirian | 2,8 detik | 3,3 detik | Sedikit lebih lambat |
+| Foto kiri dari jauh | 1,4 detik | 1,5 detik | Hampir sama |
+
+```mermaid
+flowchart LR
+    A[Awal<br/>berebut 8 inti<br/>13,4 detik] --> B[OCR 4 inti<br/>kerusakan 4 inti<br/>11,5 detik]
+    B --> C[OCR 8 inti<br/>kerusakan 4 inti<br/>9,2 detik]
+    C --> D[OCR v6 4 inti<br/>kerusakan 4 inti<br/>5,8 detik]
+```
+
+**Penyebab lambatnya** adalah OCR dan AI kerusakan yang berebut inti CPU. Jaringan (sekitar 4 milidetik) dan web tidak bermasalah.
+
+**Yang diubah:**
+
+1. CPU dibagi: OCR memakai inti 0-3, `damage-ocr` memakai inti 4-7.
+2. Jumlah thread RapidOCR mengikuti inti yang boleh dipakai container (`deteksi_ocr.py`). Sebelumnya, OCR yang dibatasi 4 inti malah melambat dari 5,0 menjadi 10,3 detik.
+3. Hitungan posisi tiang hanya menyisir area tiangnya, bukan seluruh foto (`titik_mask` di `cek_locking_bar.py`).
+
+Hasil bacanya tidak berubah: nomor, tipe, plat, dan status tiang versi 5 dan 6 sama persis di 5 foto.
+
+**Batas pengukuran ini:**
+
+- Satu foto belakang dan satu foto kiri, masing-masing diukur 2 sampai 3 kali, langsung ke layanan AI tanpa lewat web. Satu scan foto belakang lewat dashboard butuh 6,3 detik.
+- Before diukur setelah `damage-ocr` memakai model baru. Model lama lebih ringan, tetapi gabungannya dengan OCR tidak pernah diukur.
+- Foto dinding dari dekat lebih lama, sekitar 10 detik sebelum CPU dibagi, dan belum diukur ulang.
+
+**Mengukur sendiri:** di halaman **Upload photos** tekan F12, buka tab **Network**, pilih **Fetch/XHR**, lalu klik **Analyse photo**. Kolom **Time** di baris `scan` adalah waktu OCR dan tiang, dan di baris `detect` adalah waktu AI kerusakan.
+
 ## Memperbarui `ai-server`
 
-Lakukan saat tidak ada yang sedang scan. Ganti `vBARU` dan `vLAMA` dengan nomor versinya. Versi yang berjalan sekarang `v5`.
+Lakukan saat tidak ada yang sedang scan. Ganti `vBARU` dan `vLAMA` dengan nomor versinya. Versi yang berjalan sekarang `v6`.
+
+**Pembagian CPU.** Server punya 8 inti. OCR memakai inti 0-3 dan `damage-ocr` memakai inti 4-7, karena foto belakang diperiksa keduanya bersamaan. Tanpa pembagian ini keduanya berebut dan scan jauh lebih lambat. Jadi `--cpuset-cpus` wajib ditulis lagi setiap kali container dibuat ulang: `0-3` untuk OCR, `4-7` untuk `damage-ocr`.
 
 1. Salin file yang berubah ke folder `ai-server`. Untuk mengganti model, nama file dan nama kelasnya harus tetap sama.
 2. Dari folder `ai-server`, buat image baru. Program yang berjalan belum berubah:
@@ -214,7 +254,7 @@ Lakukan saat tidak ada yang sedang scan. Ganti `vBARU` dan `vLAMA` dengan nomor 
 3. Coba dulu di port lain yang hanya bisa dibuka dari server:
 
    ```bash
-   sudo docker run -d --name ocr-uji -p 127.0.0.1:4450:4444 kontainer-ocr-api:vBARU && sleep 15 && curl -s http://127.0.0.1:4450/health
+   sudo docker run -d --name ocr-uji --cpuset-cpus 0-3 -p 127.0.0.1:4450:4444 kontainer-ocr-api:vBARU && sleep 40 && curl -s http://127.0.0.1:4450/health
    ```
 
    Jawabannya harus `{"status":"healthy"}`. Coba juga satu foto:
@@ -229,10 +269,10 @@ Lakukan saat tidak ada yang sedang scan. Ganti `vBARU` dan `vLAMA` dengan nomor 
    sudo docker rm -f ocr-uji
    ```
 
-5. Ganti yang lama. Scan berhenti sekitar 15 detik:
+5. Ganti yang lama. Scan berhenti kurang dari 1 menit:
 
    ```bash
-   sudo docker create --name ocr-baru --restart unless-stopped --network scanner-network -p 4444:4444 kontainer-ocr-api:vBARU && sudo docker network connect --alias ocr-api --alias kontainer-ocr-api ocr_default ocr-baru && sudo docker stop kontainer-ocr-api && sudo docker rename kontainer-ocr-api kontainer-ocr-api-vLAMA && sudo docker rename ocr-baru kontainer-ocr-api && sudo docker start kontainer-ocr-api && sleep 15 && curl -s http://localhost:4444/health
+   sudo docker create --name ocr-baru --restart unless-stopped --network scanner-network --cpuset-cpus 0-3 -p 4444:4444 kontainer-ocr-api:vBARU && sudo docker network connect --alias ocr-api --alias kontainer-ocr-api ocr_default ocr-baru && sudo docker stop kontainer-ocr-api && sudo docker rename kontainer-ocr-api kontainer-ocr-api-vLAMA && sudo docker rename ocr-baru kontainer-ocr-api && sudo docker start kontainer-ocr-api && sleep 40 && curl -s http://localhost:4444/health
    ```
 
 Nama container harus tetap `kontainer-ocr-api`, karena backend dan pemindai CCTV mencarinya dengan nama itu.
