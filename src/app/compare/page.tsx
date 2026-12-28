@@ -21,6 +21,7 @@ import {
 import { findPreviousScan, findSimilarNumbers, scanName } from '@/lib/pairing';
 import { assessMeasured, showsLength, takesDepth } from '@/lib/measure';
 import { ConditionSummary, LockingBarTable } from '@/components/Condition';
+import { ContainerTrips } from '@/components/ContainerTrips';
 import { RateNote } from '@/components/RateNote';
 import { ImageFrame } from '@/components/ImageFrame';
 import { DamageOutline, hasOutline } from '@/components/DamageOutline';
@@ -228,6 +229,12 @@ function CompareContent() {
           Open survey report
         </Link>
       </PageHeader>
+
+      <ContainerTrips
+        inspections={inspections}
+        selected={current.id}
+        onOpen={(id) => { setSelectedId(id); setFocusId(null); }}
+      />
 
       <section className={`${panel} grid grid-cols-2 lg:grid-cols-[auto_1fr_1fr_1fr_1fr] divide-x divide-line overflow-hidden`}>
         <div className="p-4 col-span-2 lg:col-span-1 flex items-center border-b lg:border-b-0 border-line">

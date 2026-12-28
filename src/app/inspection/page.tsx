@@ -11,7 +11,7 @@ import { CountUp } from "@/components/CountUp";
 import { InspectionInfo } from "@/components/inspection/InspectionInfo";
 import { MarkerForm, type MarkerBox, type MarkerDetails } from "@/components/inspection/MarkerForm";
 import { InspectionDetails, PortalCameras, VIEWS } from "@/components/inspection/PortalCameras";
-import { Box, ContainerMark, NoScans, RiskChip, Stat, StatusTag, Tabs, btn, fieldInline, panel } from "@/components/ui";
+import { Box, ContainerMark, Empty, NoScans, RiskChip, Stat, StatusTag, Tabs, btn, fieldInline, panel } from "@/components/ui";
 import { HEAT_INTENSITY, SIDES, allDefects, defectLabel } from "@/lib/damage-review";
 import { describeIso, formatCurrency } from "@/lib/iso6346";
 import { findPreviousScan, scanName } from "@/lib/pairing";
@@ -326,7 +326,35 @@ function RecentScans({ activeId }: { activeId: string }) {
 
 export default function GateInspectionPage() {
 	const { inspections, loadState, activeInspection: scan, setActiveInspectionId, activeViewMode } = useScanner();
+	const canUpload = useSession()?.roles.some((r) => r !== "Admin");
 	if (inspections.length === 0) return <NoScans state={loadState} />;
+
+	const picker = (
+		<>
+			<h1 className='mr-2 font-display text-2xl font-semibold'>Gate inspection</h1>
+			<label className='sr-only' htmlFor='insp-select'>Switch inspection</label>
+			<select id='insp-select' value={scan?.id ?? ""} onChange={(e) => setActiveInspectionId(e.target.value)} className={`${fieldInline} w-full sm:w-72`}>
+				{!scan && <option value=''>Choose a saved scan</option>}
+				{inspections.map((i) => (
+					<option key={i.id} value={i.id}>
+						{scanName(i)}, {i.stage}, {i.status === "To Be Reviewed" ? "Needs review" : i.status}, {i.surveyDate}
+					</option>
+				))}
+			</select>
+		</>
+	);
+
+	// Tetap kosong sampai ada scan yang dimasukkan atau dipilih
+	if (!scan) {
+		return (
+			<div className='space-y-4'>
+				<div className='flex flex-wrap items-center gap-2'>{picker}</div>
+				<Empty title='No container scanned yet' action={canUpload && <Link href='/scan' className={btn.primary}>Upload photos</Link>}>
+					{canUpload ? "Upload photos of a container and the result shows up here. " : ""}To see an earlier scan, choose it above.
+				</Empty>
+			</div>
+		);
+	}
 
 	// Setelah Approve, scan jadi bukti dan database menolak perubahan
 	const locked = scan.status === "Approved";
@@ -337,15 +365,7 @@ export default function GateInspectionPage() {
 	return (
 		<div className='space-y-4'>
 			<div className='flex flex-wrap items-center gap-2'>
-				<h1 className='mr-2 font-display text-2xl font-semibold'>Gate inspection</h1>
-				<label className='sr-only' htmlFor='insp-select'>Switch inspection</label>
-				<select id='insp-select' value={scan.id} onChange={(e) => setActiveInspectionId(e.target.value)} className={`${fieldInline} w-full sm:w-72`}>
-					{inspections.map((i) => (
-						<option key={i.id} value={i.id}>
-							{scanName(i)}, {i.stage}, {i.status === "To Be Reviewed" ? "Needs review" : i.status}, {i.surveyDate}
-						</option>
-					))}
-				</select>
+				{picker}
 				<div className='flex flex-wrap gap-2 md:ml-auto'>
 					<Link href={`/compare?id=${scan.id}`} className={btn.secondary}>
 						<GitCompare className='w-4 h-4' />

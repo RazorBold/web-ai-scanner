@@ -24,7 +24,6 @@ import { estimateAreaCm2 } from "@/lib/measure";
 import { useSession } from "@/lib/auth";
 import { BACKGROUND, SessionEnded, fetchUpdates } from "@/lib/messages";
 import {
-	EMPTY_INSPECTION,
 	SaveError,
 	fetchInspections,
 	removeDefect,
@@ -60,6 +59,8 @@ export interface Notice {
 /** Jeda antar pengecekan kamera. */
 const CAMERA_MS = 5000;
 
+const ACTIVE_SCAN_KEY = "activeInspectionId";
+
 /** Jeda antar pengecekan data baru. */
 const REFRESH_MS = 3000;
 
@@ -76,7 +77,8 @@ interface ScannerContextValue {
 	/** Perubahan terakhir yang gagal disimpan; layar sudah kembali ke isi database. */
 	saveError: string;
 	clearSaveError: () => void;
-	activeInspection: InspectionRecord;
+	/** Scan yang baru dimasukkan atau dipilih. Kosong kalau belum ada. */
+	activeInspection: InspectionRecord | undefined;
 	activeInspectionId: string;
 	setActiveInspectionId: (id: string) => void;
 	activeSide: ContainerSide;
@@ -183,17 +185,17 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 
 	const [rates, setRates] = useState<Rates | null>(null);
 
-	// --- Active inspection ID: localStorage (kecil, cepat) ---
+	// --- Scan yang sedang dibuka: hanya diingat selama tab ini terbuka ---
 	const [activeInspectionId, setActiveInspectionId] = useState<string>(() => {
 		if (typeof window !== "undefined") {
-			const saved = localStorage.getItem("activeInspectionId");
+			const saved = sessionStorage.getItem(ACTIVE_SCAN_KEY);
 			if (saved) return saved;
 		}
 		return "";
 	});
 
 	useEffect(() => {
-		localStorage.setItem("activeInspectionId", activeInspectionId);
+		sessionStorage.setItem(ACTIVE_SCAN_KEY, activeInspectionId);
 	}, [activeInspectionId]);
 
 	// --- Pembaruan otomatis ---
@@ -308,10 +310,6 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 						scansVersion = now.scans;
 						announceScans(data);
 						setInspections(data);
-						// Scan yang sedang dibuka tetap terbuka walaupun ada scan yang lebih baru
-						setActiveInspectionId((id) =>
-							data.some((scan) => scan.id === id) ? id : (data[0]?.id ?? ""),
-						);
 					}
 				}
 				setLoadState("ready");
@@ -339,6 +337,7 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 			clearTimeout(timer);
 			document.removeEventListener("visibilitychange", onVisible);
 			setInspections([]);
+			setActiveInspectionId("");
 			setNotices([]);
 			setUnreadMessages(0);
 			setMessagesVersion("");
@@ -417,13 +416,10 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 	const rateCardOf = (scan: InspectionRecord | undefined) =>
 		rateVersionOf(scan)?.card ?? rateCard;
 
-	const activeInspection = useMemo(() => {
-		return (
-			inspections.find((item) => item.id === activeInspectionId) ??
-			inspections[0] ??
-			EMPTY_INSPECTION
-		);
-	}, [inspections, activeInspectionId]);
+	const activeInspection = useMemo(
+		() => inspections.find((item) => item.id === activeInspectionId),
+		[inspections, activeInspectionId],
+	);
 
 	const unreadAlertsCount = useMemo(
 		() => alerts.filter((a) => !a.read).length + cameraAlerts.length,

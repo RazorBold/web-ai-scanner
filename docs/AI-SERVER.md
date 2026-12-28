@@ -1,6 +1,6 @@
 # Dokumentasi AI Server
 
-`ai-server` adalah program AI yang membaca nomor kontainer, tipe, dan plat, sekaligus memeriksa tiang pintu dari foto belakang kontainer. Keadaannya per 27 Desember 2026.
+`ai-server` adalah program AI yang membaca nomor kontainer, tipe, dan plat, sekaligus memeriksa tiang pintu dari foto belakang kontainer. Keadaannya per 28 Desember 2026.
 
 Aplikasi web, database, CCTV, dan deteksi kerusakan dijelaskan di [Dokumentasi Teknis](DOKUMENTASI.md).
 
@@ -45,8 +45,15 @@ flowchart TD
     F --> G[Hasil dan foto bertanda dikirim balik]
 ```
 
-- Foto diproses satu per satu, sekitar 7 detik per foto tanpa GPU. Foto berikutnya menunggu.
+- Foto diproses satu per satu tanpa GPU, umumnya 1 sampai 6 detik per foto. Foto berikutnya menunggu.
 - Kalau pemeriksaan tiang gagal, nomor tetap dikirim dan `locking_bar` berisi `null`.
+
+### Aturan membaca nomor, tipe, dan plat
+
+- **Nomor** boleh ditulis sebaris (`TAKU 253622 0`) atau dua baris, dengan angka tepat di bawah hurufnya.
+- **Check digit** dihitung dari 4 huruf dan 6 angka dengan rumus ISO 6346. Kalau angka di pintu berbeda dari hitungannya, nomornya tetap ditampilkan seperti yang tertulis, tetapi berwarna merah dan `id_valid` bernilai `false`. Program tidak menggantinya sendiri, karena yang salah bisa angka mana saja.
+- **Tipe** tetap dicari walaupun nomornya tidak terbaca, asal tertulis utuh dan jelas.
+- **Plat** yang tidak ditemukan model tetap diambil kalau terbaca di bawah nomor kontainer. Hasilnya selalu `unclear`, jadi petugas perlu memeriksanya.
 
 ## Alamat API
 
@@ -84,9 +91,18 @@ Setiap tiang di `bars` berisi `no`, `status`, `alasan`, `lengkungan_persen`, `co
 | Sampai 0,6% | `LURUS` |
 
 - `CEK MANUAL` juga dipakai kalau bentuknya tidak bisa diukur, atau tiangnya hanya terlihat sebagian dan modelnya kurang yakin.
+- Kalau minimal dua pengukuran melihat lengkungan tetapi pengukuran lainnya tidak, statusnya `CEK MANUAL`.
 - Status gabungan mengikuti yang terburuk. Satu tiang bengkok membuat statusnya `BENGKOK`. Kalau tidak ada tiang yang ditemukan, statusnya `CEK MANUAL`.
 - Di foto dari jauh, tiangnya terlalu tipis sehingga bengkok halus tidak terlihat.
 - Batasnya ada di `BATAS` dan `RAGU` dalam `cek_locking_bar.py`.
+
+### Supaya benda lain tidak ikut ditandai
+
+Letak kamera dan tempatnya boleh berbeda-beda, karena patokannya adalah pintu kontainer itu sendiri:
+
+1. Letak pintu dihitung dari letak dan lebar nomor kontainer. Tiang gerbang, garis lantai, dan benda lain di luar pintu dibuang.
+2. Kalau nomornya tidak terbaca, program mencari 3 sampai 4 tiang yang sejajar, hampir sama tinggi, dan berdekatan. Kalau susunan itu tidak ditemukan, semua temuan tetap ditampilkan supaya tidak ada yang hilang diam-diam.
+3. Di foto truk dari jauh, paling banyak 4 tiang yang dipakai. Tepi pintu yang mirip tiang dibuang.
 
 **Petugas tetap harus memeriksa tiangnya sendiri.** Alasannya ada di hasil uji di bawah.
 
@@ -103,9 +119,20 @@ Modelnya YOLO26n, diuji dengan 27 foto validasi:
 | Keduanya | 54 | 0,997 | 0,979 | 1 | 0,892 |
 
 - **Precision** 0,997 berarti hampir semua yang ditandai memang benar. **Recall** 0,979 berarti hampir semua yang ada berhasil ditemukan.
-- Angka ini menilai **letak kotaknya**, bukan ketepatan membaca hurufnya. Pembacaan dilakukan RapidOCR dan belum diukur di sini.
+- Angka ini menilai **letak kotaknya**, bukan ketepatan membaca hurufnya. Ketepatan membacanya ada di bagian berikut.
 - Model juga mencari plat (`vehicle_plate`), tetapi plat tidak ada di hasil validasi ini. Jadi ketepatannya belum diketahui.
 - 27 foto masih sedikit. Uji lagi dengan foto dari kamera gate.
+
+### Ketepatan membaca
+
+Diuji dengan 99 foto yang jawabannya sudah diketahui:
+
+| Yang dibaca | Benar |
+|---|---|
+| Nomor kontainer | 99 dari 99 |
+| Tipe | 98 dari 99. Satu yang gagal, tulisannya rusak |
+
+Fotonya diambil dari dekat, nomornya sebaris, dan tidak ada platnya. Jadi angka ini belum mewakili foto dari kamera gate.
 
 ### Tiang bengkok (`best_batang.pt`)
 
@@ -126,6 +153,15 @@ Tiang bengkok di dataset ternyata lebih halus dari itu, yaitu 0,23% sampai 0,64%
 | Lebih dari 0,5% | 4 dari 5 | 8 dari 104 |
 
 Contoh tiang bengkoknya baru 5, jadi angka ini belum cukup untuk memastikan batas terbaik.
+
+Uji foto truk dari jauh (versi 5, dari dua video buatan AI, bukan rekaman gate asli):
+
+| Yang diuji | Hasil |
+|---|---|
+| 9 gambar truk, 36 tiang lurus | 34 `LURUS`, 2 `CEK MANUAL`, 0 `BENGKOK`. Tidak ada benda di luar pintu yang ditandai |
+| 2 gambar yang tiangnya sengaja dilengkungkan, 32 tiang | 26 `BENGKOK`, 6 `CEK MANUAL`, 0 `LURUS` |
+
+Di gambar video yang truknya paling dekat, dua tiang yang tampak lurus masih `CEK MANUAL`. Di dua foto truk lama, 3 tiang yang tadinya `LURUS` menjadi `CEK MANUAL`, karena aturannya dibuat lebih hati-hati.
 
 ## Memperbarui `ai-server`
 
@@ -172,6 +208,7 @@ Nama container harus tetap `kontainer-ocr-api`, karena backend dan pemindai CCTV
 | Ingin tahu penyebabnya | `sudo docker logs --tail 50 kontainer-ocr-api` |
 | Build gagal dengan pesan `Model OCR salah` | File `rapidOCR.pt` tertukar dengan model lain |
 | Nomor terbaca, tetapi tiang kosong | Cari `Cek tiang pintu gagal` di log |
+| Nomor terbaca tetapi merah | Bandingkan dengan foto. Kalau bacaannya sama, check digit yang tertulis di pintu memang tidak cocok |
 | Scan lama | Foto diproses bergantian. Tunggu antreannya selesai |
 
 ## Yang belum selesai

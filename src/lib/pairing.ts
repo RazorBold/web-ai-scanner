@@ -1,4 +1,4 @@
-import type { DefectItem, DefectType, InspectionRecord, RiskLevel } from '@/types/cdd';
+import type { DefectItem, DefectType, InspectionRecord, InspectionStage, RiskLevel } from '@/types/cdd';
 import { SIDES, allDefects } from '@/lib/damage-review';
 import { validateIso6346 } from '@/lib/iso6346';
 
@@ -36,6 +36,33 @@ export function lastGateScan(containerId: string, all: InspectionRecord[]): Insp
     .filter((scan) => plainId(scan) === id && scan.stage !== 'In Yard')
     .reduce<InspectionRecord | null>((last, scan) => (!last || isEarlier(last, scan) ? scan : last), null);
 }
+
+export interface ContainerTrip {
+  /** Scan masuk atau keluar yang terakhir. */
+  last: InspectionRecord;
+  /** Masih di luar: scan terakhirnya saat keluar. */
+  out: boolean;
+  /** Scan saat keluar. Kosong kalau kontainernya masuk tanpa pernah discan keluar. */
+  exit: InspectionRecord | null;
+}
+
+/** Satu baris per kontainer, yang paling baru discan di atas. Nomor yang salah tidak bisa dicocokkan, jadi hanya dihitung. */
+export function containerTrips(all: InspectionRecord[]): { trips: ContainerTrip[]; skipped: number } {
+  const gate = all.filter((scan) => scan.stage !== 'In Yard');
+  const readable = gate.filter((scan) => validateIso6346(scan.containerId).isCheckDigitValid);
+  const trips = [...new Set(readable.map(plainId))]
+    .map((id) => {
+      const last = lastGateScan(id, readable)!;
+      const out = last.stage === 'At Exit';
+      return { last, out, exit: out ? last : findPreviousScan(last, readable) };
+    })
+    .sort((a, b) => (Date.parse(b.last.surveyedAt) || 0) - (Date.parse(a.last.surveyedAt) || 0));
+  return { trips, skipped: gate.length - readable.length };
+}
+
+/** Tahap yang masuk akal: yang terakhir keluar berarti sekarang kembali, selain itu sekarang keluar. */
+export const suggestStage = (containerId: string, all: InspectionRecord[]): InspectionStage =>
+  validateIso6346(containerId).isCheckDigitValid && lastGateScan(containerId, all)?.stage === 'At Exit' ? 'At Entry' : 'At Exit';
 
 /** Nomor lain yang hanya beda satu karakter: mungkin kontainer yang sama, tetapi salah baca. */
 export function findSimilarNumbers(current: InspectionRecord, all: InspectionRecord[]): string[] {

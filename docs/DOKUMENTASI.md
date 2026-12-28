@@ -178,7 +178,8 @@ Tarif disimpan di tabel `rate_versions`. Setiap perubahan menjadi versi baru, da
 13. **Kelola akun.** Admin menambah operator dan supervisor, mengganti password, dan menonaktifkan akun dari halaman **Accounts**.
 14. **Atur kamera.** Admin menyambungkan CCTV, memilih kondisi cuaca, dan mengalibrasi ukuran dari halaman **Camera setup**. Sudah terpasang, menunggu kamera.
 15. **Uji coba dengan video.** Di **Upload photos**, gambar diambil dari video di browser, lalu diperiksa seperti foto biasa. Videonya tidak diunggah.
-16. **Pemasangan.** Frontend, backend, server video, dan pemindai berjalan sebagai container Docker.
+16. **Kontainer keluar dan kembali.** Halaman **Entry vs exit** menampilkan semua kontainer: yang masih di luar, yang sudah kembali, dan apakah kerusakannya bertambah. **Gate inspection** kosong sampai ada scan yang dimasukkan atau dipilih.
+17. **Pemasangan.** Frontend, backend, server video, dan pemindai berjalan sebagai container Docker.
 
 ### Perubahan tabel `defects`
 
@@ -345,6 +346,7 @@ Semua tabel ada di skema `scanner`.
 | `src/components/AppShell.tsx` | Header, menu, dan lonceng |
 | `src/components/dashboard/` | Dashboard operator, supervisor, dan admin. `src/app/page.tsx` memilihnya menurut peran di sesi login |
 | `src/components/inspection/` | Bagian-bagian halaman **Gate inspection** |
+| `src/components/ContainerTrips.tsx` | Tabel kontainer yang masih di luar dan yang sudah kembali |
 | `src/components/VideoPicker.tsx` | Memutar video dan mengambil satu gambar darinya untuk diperiksa |
 | `src/components/Dialog.tsx` | Pertanyaan sebelum tindakan yang tidak bisa dibatalkan: `if (await ask({...}))` |
 | `src/components/DamageOutline.tsx` | Garis tepi kerusakan dari model segmentasi. Hanya tampil kalau `polygon` di `DefectItem` terisi. Backend belum mengirim dan menyimpannya |

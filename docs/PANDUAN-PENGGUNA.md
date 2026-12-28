@@ -63,7 +63,7 @@ Siapkan empat foto: belakang (**Rear end**), kiri (**Left side**), kanan (**Righ
 4. Periksa kolom di sebelah kanan. Perbaiki kalau ada yang salah baca.
    Tiang pintu juga ditandai di foto: hijau untuk lurus, merah untuk bengkok, kuning untuk cek manual.
    Di bawah foto, kondisi tiap tiang tertulis dari kiri ke kanan. Kalau AI salah, betulkan di situ **sebelum disimpan**, karena setelah itu tidak bisa diubah.
-5. Pilih **Stage** (masuk, keluar, atau di yard) dan **Taken with** (sumber foto).
+5. Periksa **Stage** (masuk, keluar, atau di yard) dan **Taken with** (sumber foto).
 6. Klik **Save rear end**. Aplikasi pindah ke sisi berikutnya.
 7. Ulangi untuk tiga sisi lainnya.
 8. Setelah keempatnya selesai, klik **Finish inspection**.
@@ -88,7 +88,9 @@ Videonya tidak dikirim ke server dan tidak disimpan; hanya gambar yang Anda pili
 
 ## 3. Lihat hasil
 
-Halaman **Gate inspection** dibagi tiga:
+Halaman **Gate inspection** kosong sampai Anda menyelesaikan scan di **Upload photos**, atau memilih scan lama di daftar atas. Scan itu tetap terbuka sampai Anda memilih yang lain, keluar dari akun, atau menutup tab-nya.
+
+Setelah ada scan, halamannya dibagi tiga:
 
 - **Kiri**: nomor, check digit, tipe, plat, segel, dan tiang pintu. Tulisan **Not stored** di **OCR confidence** berarti angka itu tidak disimpan database.
 - **Tengah**: foto yang dipilih. Ganti sisi di baris atas, dan ganti tampilan (**Damage**, **Photo**, **Heat map**, **Repair cost**, **All four**) di baris bawahnya. Tombol panah di kanan atas foto membukanya sepenuh layar; tekan **Esc** untuk kembali.
@@ -114,7 +116,19 @@ Kerusakan ditandai dengan **kotak**, karena model AI yang sekarang hanya mengiri
 
 **Entry vs exit** perlu dua scan dari kontainer yang sama: **At exit** saat berangkat, lalu **At entry** saat kembali. Scan yang lebih lama menjadi **Before**, yang lebih baru menjadi **After**. Kalau urutannya terbalik, aplikasi tetap membandingkannya.
 
-Kalau mengunggah foto sendiri, pilih **Stage** dengan benar. Setelah nomor kontainernya terisi, tulisan di bawah pilihan **Stage** memberi tahu scan mana yang akan jadi pembandingnya, atau mengingatkan kalau belum ada.
+Kontainer yang keluar boleh banyak sekaligus, dan urutan kembalinya bebas. Setiap kontainer dicocokkan dengan nomornya sendiri. Tabel **Containers** di halaman ini menampilkan semuanya:
+
+| Kolom Result | Artinya |
+|---|---|
+| **Still out** | Sudah discan keluar, belum kembali |
+| **No new damage** | Sudah kembali, tidak ada kerusakan tambahan |
+| **More damage** | Sudah kembali, dan ada kerusakan tambahan |
+| **Needs your check** | Sudah kembali, tetapi ada bagian yang tidak bisa dibandingkan |
+| **No exit scan** | Discan masuk, tetapi tidak pernah discan keluar |
+
+Klik **Open** untuk membandingkan fotonya. Tabel ini memakai 200 scan terbaru.
+
+Kalau mengunggah foto sendiri, **Stage** terisi sendiri dari nomornya: **At entry** kalau scan terakhirnya keluar, selain itu **At exit**. Ganti kalau tidak sesuai. Setelah nomor kontainernya terisi, tulisan di bawah pilihan **Stage** memberi tahu scan mana yang akan jadi pembandingnya, atau mengingatkan kalau belum ada.
 
 Pastikan kode ISO benar, misalnya `22G1` untuk 20 kaki dan `45G1` untuk 40 kaki. Kode ini dipakai untuk menghitung luas kerusakan.
 
@@ -148,9 +162,9 @@ Pasangannya dicari dari nomor kontainer yang sama persis. Kalau muncul peringata
 - Tabel **Cameras** menampilkan sambungan, resolusi, frame rate, dan berapa kali videonya putus. Kolom **Calibration** menunjukkan kamera mana yang ukurannya sudah dikalibrasi. Admin mengaturnya di **Camera setup**.
 - **Live** menampilkan keempat kamera, beserta resolusi dan frame rate yang benar-benar diterima. Kamera yang mati menyambung sendiri setelah hidup lagi.
 - **Unstable** berarti videonya sempat putus dalam 10 menit terakhir.
-- **View this angle in the inspection** membuka sisi yang sama di **Gate inspection**, pada scan yang terakhir dibuka.
+- **View this angle in the inspection** membuka sisi yang sama di **Gate inspection**, pada scan yang sedang dibuka. Kalau belum ada, pilih dulu scan-nya di sana.
 - Kamera yang mati lebih dari 30 detik muncul di ikon lonceng, dan tetap di sana sampai hidup lagi. Kamera yang belum pernah dipasang tidak dianggap mati.
-- **Take pictures** mengambil gambar semua kamera sekaligus, lalu membuka halaman **Upload photos**. Setiap sisi langsung diperiksa. Pilih **Stage**, cocokkan hasilnya, lalu simpan seperti biasa.
+- **Take pictures** mengambil gambar semua kamera sekaligus, lalu membuka halaman **Upload photos**. Setiap sisi langsung diperiksa. Periksa **Stage**, cocokkan hasilnya, lalu simpan seperti biasa.
 - **Replay** memutar ulang rekaman. Pilih waktunya di **Go to**, atau klik bagian berwarna pada garis waktu. **Take pictures** juga bisa dipakai di sini kalau kontainernya sudah lewat.
 - Tombol **Replay** di sebuah scan CCTV membuka rekaman beberapa detik sebelum gambarnya diambil.
 

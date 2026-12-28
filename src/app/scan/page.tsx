@@ -33,7 +33,7 @@ import { BAR_STATUS, toLockingBars, type DetectedBar } from "@/lib/locking-bars"
 import { estimateAreaCm2, severityFromArea } from "@/lib/measure";
 import { typeWord } from "@/lib/damage-review";
 import { EMPTY_INSPECTION } from "@/lib/inspections";
-import { findPreviousScan, lastGateScan } from "@/lib/pairing";
+import { findPreviousScan, lastGateScan, suggestStage } from "@/lib/pairing";
 import { ContainerMark, Notice, PageHeader, btn, field, fieldInline, panel } from "@/components/ui";
 
 /* ================================================================== */
@@ -514,7 +514,9 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 	// Form — TIDAK direset saat ganti sisi, hanya saat pindah halaman
 	const [containerId, setContainerId] = useState("");
 	const [isoCode, setIsoCode] = useState("");
-	const [stage, setStage] = useState<InspectionStage>("At Entry");
+	// Selama petugas belum memilih, tahapnya mengikuti scan terakhir kontainer itu
+	const [chosenStage, setStage] = useState<InspectionStage | null>(null);
+	const stage = chosenStage ?? suggestStage(containerId, inspections);
 	const [source, setSource] = useState<CaptureSource>(shots ? "Gate CCTV" : "Mobile Camera");
 	const [side, setSide] = useState<ContainerSide>(
 		SIDES.find((s) => s === "REAR" && shots?.photos[s]) ??
