@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from contextlib import asynccontextmanager
+from typing import Literal
 
 from fastapi import Depends, FastAPI, UploadFile, File, Form, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
@@ -112,6 +113,7 @@ async def forward_image(
     target_url: str,
     service_name: str,
     conditions: str = "DAYLIGHT",
+    data: dict | None = None,
 ):
     image_bytes = await upload.read(MAX_BYTES + 1)
     if len(image_bytes) > MAX_BYTES:
@@ -132,6 +134,7 @@ async def forward_image(
                         media_type,
                     )
                 },
+                data=data,
             )
 
         if response.status_code >= 400:
@@ -176,12 +179,17 @@ async def scan_ocr(file: UploadFile = File(...), conditions: str = Depends(camer
 
 
 @app.post("/api/ai/detect", dependencies=[Depends(may_scan)])
-async def detect_damage(file: UploadFile = File(...), conditions: str = Depends(camera_conditions)):
+async def detect_damage(
+    file: UploadFile = File(...),
+    side: Literal["LEFT", "RIGHT", "TOP", "REAR"] = Form("LEFT"),
+    conditions: str = Depends(camera_conditions),
+):
     return await forward_image(
         upload=file,
         target_url=f"{DAMAGE_API_URL}/detect",
         service_name="Damage-OCR",
         conditions=conditions,
+        data={"side": side},  # di sisi belakang yang diperiksa hanya pintunya
     )
 
 

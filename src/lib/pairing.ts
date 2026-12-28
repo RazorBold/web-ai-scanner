@@ -127,13 +127,13 @@ export function withComparison(inspections: InspectionRecord[]): InspectionRecor
 }
 
 /**
- * Scan yang belum disetujui, terlama dulu. Supervisor melihat semuanya, yang lain hanya scan miliknya
+ * Scan yang belum disetujui, terbaru dulu. Supervisor melihat semuanya, yang lain hanya scan miliknya
  * dan scan otomatis, yang boleh dibetulkan semua petugas.
  */
 export function approvalQueue(scans: InspectionRecord[], user: { id: string; supervisor: boolean } | null | undefined) {
   const mine = scans
     .filter((s) => s.status !== 'Approved' && (user?.supervisor || s.automatic || s.capturedById === user?.id))
-    .sort((a, b) => (Date.parse(a.surveyedAt) || 0) - (Date.parse(b.surveyedAt) || 0));
+    .sort((a, b) => (Date.parse(b.surveyedAt) || 0) - (Date.parse(a.surveyedAt) || 0));
   const waiting = mine.filter((s) => s.status === 'To Be Reviewed');
   return {
     waiting,

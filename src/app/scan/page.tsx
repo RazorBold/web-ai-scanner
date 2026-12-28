@@ -153,9 +153,11 @@ async function postImage<T>(
 	file: File,
 	serviceName: string,
 	camera?: CameraInfo,
+	side?: ContainerSide,
 ): Promise<T> {
 	const body = new FormData();
 	body.append("file", file);
+	if (side) body.append("side", side); // di sisi belakang yang diperiksa hanya pintunya
 	if (camera) body.append("camera", camera.id); // supaya gambarnya diolah sesuai cuaca kamera itu
 
 	const controller = new AbortController();
@@ -710,6 +712,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 						photo.file,
 						"Damage API",
 						camera,
+						side,
 					),
 				),
 			]);

@@ -33,7 +33,7 @@ export function SupervisorDashboard() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Supervisor dashboard" description="Decide on the scans that are waiting, oldest first. An approved scan is locked." />
+      <PageHeader title="Supervisor dashboard" description="Decide on the scans that are waiting, newest first. An approved scan is locked." />
       <WhenLoaded>
         <Figures>
           <Stat label="Waiting for your decision" tone={waiting.length ? 'text-harbor' : 'text-ok'}>{waiting.length}</Stat>

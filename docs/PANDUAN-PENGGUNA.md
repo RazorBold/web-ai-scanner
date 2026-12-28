@@ -221,7 +221,7 @@ flowchart LR
     D -- Sudah --> F[Approve, scan terkunci]
 ```
 
-Semua scan yang belum disetujui ada di menu **Approvals**, yang paling lama di atas. Menu ini hanya untuk supervisor dan admin. Admin yang bukan supervisor bisa melihat daftarnya, tetapi tidak bisa menyetujui.
+Semua scan yang belum disetujui ada di menu **Approvals**, yang terbaru di atas. Menu ini hanya untuk supervisor dan admin. Admin yang bukan supervisor bisa melihat daftarnya, tetapi tidak bisa menyetujui.
 
 Petugas tidak punya menu ini. Scan yang harus dibetulkan, yaitu yang di-flag atau yang nomornya belum benar, ada di **Dashboard**.
 

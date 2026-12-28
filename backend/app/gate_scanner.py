@@ -268,8 +268,8 @@ class Processor:
         self.pool, self.client = pool, client
         self.lanes = read_lanes(settings.gate_lanes)
 
-    async def ask(self, url: str, image: bytes) -> dict:
-        response = await self.client.post(url, files={"file": ("cctv.jpg", image, "image/jpeg")})
+    async def ask(self, url: str, image: bytes, data: dict | None = None) -> dict:
+        response = await self.client.post(url, files={"file": ("cctv.jpg", image, "image/jpeg")}, data=data)
         response.raise_for_status()
         return response.json()
 
@@ -367,7 +367,7 @@ class Processor:
         checked = {}
         for side, frame in views.items():
             image = await asyncio.to_thread(prepare, load(frame), cameras[side]["conditions"])
-            checked[side] = load(frame), await self.ask(f"{settings.damage_api_url}/detect", image)
+            checked[side] = load(frame), await self.ask(f"{settings.damage_api_url}/detect", image, {"side": side})
         captures = []
         for side, (image, damage) in checked.items():
             bars = (rear or {}).get("locking_bar") if side == "REAR" else None

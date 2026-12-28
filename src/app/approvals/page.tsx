@@ -85,8 +85,8 @@ export default function ApprovalsPage() {
         title="Approvals"
         description={
           supervisor
-            ? 'Scans that need your decision, oldest first. Open one to check the photos, then approve or flag it.'
-            : 'Scans that a supervisor has not approved yet, oldest first. Only a supervisor can approve or flag them.'
+            ? 'Scans that need your decision, newest first. Open one to check the photos, then approve or flag it.'
+            : 'Scans that a supervisor has not approved yet, newest first. Only a supervisor can approve or flag them.'
         }
       />
       <Box title={`Waiting for approval (${waiting.length})`} bodyClassName="p-0">
