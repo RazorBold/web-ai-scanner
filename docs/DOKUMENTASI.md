@@ -36,13 +36,13 @@ Browser hanya berbicara dengan Next.js. Alamat dan password database hanya diket
 
 ### Model AI
 
-Model berjalan di container terpisah. Kode dan file modelnya **belum ada di repository ini**. Cara kerja OCR dan tiang pintu dijelaskan di [Dokumentasi AI Server](AI-SERVER.md).
+Model berjalan di container terpisah. Kode dan file modelnya **belum ada di repository ini**. Cara kerja OCR, tiang pintu, dan Region of Interest (ROI) dijelaskan di [Dokumentasi AI Server](AI-SERVER.md).
 
 | Model | Container | Tugas |
 |---|---|---|
 | `rapidOCR.pt` dan library RapidOCR | `kontainer-ocr-api`, alamat `/scan` | Model mencari letak nomor, tipe, dan plat, lalu RapidOCR membaca tulisannya |
 | `best_batang.pt` | `kontainer-ocr-api`, ikut dalam `/scan` | Mencari tiang pintu dan mengukur lengkungannya |
-| Model kerusakan | `damage-ocr`, alamat `/detect` | Mencari kerusakan |
+| Model kerusakan | `damage-ocr`, alamat `/detect` | Mencari karat, penyok, dan lubang. Kalau kontainernya kecil di gambar, kontainernya dicari dulu dan hanya dindingnya yang diperiksa (ROI). Batas skor tiap jenis diatur di `config.yaml` layanan ini, tidak disaring lagi di web |
 
 Tiang pintu dinilai **BENGKOK** kalau lengkungannya lebih dari 1% panjang tiang, dan **CEK MANUAL** kalau 0,6% sampai 1%. Dataset-nya baru punya 5 foto tiang bengkok, dan belum satu pun dinilai BENGKOK. Karena itu petugas memeriksa dan bisa membetulkannya sebelum disimpan.
 
@@ -440,7 +440,8 @@ Container lama tetap tersimpan sebagai cadangan. Hapus setelah versi baru terbuk
 | Pemindai otomatis | Baru diuji dengan video contoh. Batas-batas di awal `gate_scanner.py` perlu dicocokkan lagi dengan kamera asli |
 | Pembagian kamera | Disiapkan untuk 4 kamera per jalur. Kalau jumlahnya 4 untuk kedua jalur, `GATE_LANES` harus disusun ulang |
 | Deteksi kerusakan yang tidak konsisten | Dalam uji, gambar berbeda dari kontainer yang sama bisa memberi jumlah temuan berbeda. Pemindai hanya memeriksa satu gambar per sisi. Dari dua uji dengan video yang sama, tidak ada temuan yang muncul di keduanya |
-| Salah deteksi di luar kontainer | Model kerusakan pernah menandai atap bangunan di belakang truk sebagai penyok. Petugas harus menghapusnya. Perbaikannya: latih ulang dengan foto dari gate, atau buang temuan di luar area kontainer |
+| Salah deteksi di luar kontainer | Sudah dikurangi: kalau kontainernya kecil di gambar, hanya dindingnya yang diperiksa. Dalam uji satu video, ban dan jalan tidak lagi ditandai. Kalau kontainernya tidak ditemukan, seluruh gambar tetap diperiksa |
+| Goresan, retak, dan noda | Belum dikenali model, jadi ditandai petugas. Goresan kadang ditandai sebagai penyok. Batas skor lubang (14%) masih percobaan, dipilih dari 4 lubang asli |
 | Garis tepi kerusakan (polygon) | Tampilannya sudah siap, tetapi model hanya mengirim kotak. Perlu model segmentasi, lalu kolom untuk menyimpannya |
 | Angka keyakinan OCR | Tidak disimpan di database, jadi setelah scan disimpan tertulis **Not stored** |
 | Setelan kamera | Penyambungan dan kalibrasi baru diuji dengan kamera tiruan. Kondisi cuaca harus dipilih manual |

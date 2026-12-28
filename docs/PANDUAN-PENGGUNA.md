@@ -320,7 +320,7 @@ Harga baru berlaku untuk scan berikutnya. **Scan lama tetap memakai harga saat s
 
 ## 5. Cara membaca hasil
 
-- **Kerusakan** adalah temuan AI, jadi tetap perlu diperiksa orang. AI bisa menemukan kerusakan di satu gambar, tetapi melewatkannya di gambar lain dari kontainer yang sama. AI juga bisa menandai benda di luar kontainer, misalnya atap bangunan di belakangnya. Selalu lihat isi kotaknya, bukan hanya jumlahnya. Temuan dengan keyakinan di bawah 50% tidak ditampilkan.
+- **Kerusakan** adalah temuan AI, jadi tetap perlu diperiksa orang. AI bisa menemukan kerusakan di satu gambar, tetapi melewatkannya di gambar lain dari kontainer yang sama. AI juga bisa menandai benda di luar kontainer, misalnya atap bangunan di belakangnya. Selalu lihat isi kotaknya, bukan hanya jumlahnya. Temuan dengan keyakinan rendah juga ditampilkan, jadi hapus tanda yang keliru lewat **Edit markers**.
 - **Tiang pintu** hanya info tambahan. Model masih sering menilai tiang bengkok sebagai lurus, jadi selalu periksa langsung.
 - **Luas dan panjang** diperkirakan dari ukuran kotak di foto. Hasilnya lebih tepat kalau kameranya sudah dikalibrasi. Kalau sudah diukur langsung, isi luasnya dalam cm² di **Entry vs exit**, kolom **Size**. Untuk penyok, dalamnya (mm) juga bisa diisi di sana. Keparahan dan harganya ikut dihitung ulang. Kosongkan untuk kembali ke perkiraan.
 - **Biaya** adalah luas × harga per cm² × faktor keparahan. Rumusnya ditulis di bawah setiap harga. Selama tertulis **example prices**, jangan dipakai untuk menagih.

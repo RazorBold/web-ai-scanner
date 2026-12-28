@@ -41,7 +41,8 @@ flowchart TD
     B --> C[RapidOCR membaca tulisannya]
     C --> D[Nomor diperiksa dengan check digit]
     D --> E[best_batang.pt mencari tiang pintu]
-    E --> F[Lengkungan setiap tiang diukur]
+    E --> R[ROI: temuan di luar pintu dibuang]
+    R --> F[Lengkungan setiap tiang diukur]
     F --> G[Hasil dan foto bertanda dikirim balik]
 ```
 
@@ -96,13 +97,49 @@ Setiap tiang di `bars` berisi `no`, `status`, `alasan`, `lengkungan_persen`, `co
 - Di foto dari jauh, tiangnya terlalu tipis sehingga bengkok halus tidak terlihat.
 - Batasnya ada di `BATAS` dan `RAGU` dalam `cek_locking_bar.py`.
 
-### Supaya benda lain tidak ikut ditandai
+### Region of Interest (ROI): hanya pintu yang dinilai
 
-Letak kamera dan tempatnya boleh berbeda-beda, karena patokannya adalah pintu kontainer itu sendiri:
+ROI adalah bagian foto yang dianggap penting. Di sini ROI-nya pintu kontainer. Tanpa ROI, tiang gerbang ikut dianggap tiang pintu karena sama-sama panjang dan lurus.
 
-1. Letak pintu dihitung dari letak dan lebar nomor kontainer. Tiang gerbang, garis lantai, dan benda lain di luar pintu dibuang.
-2. Kalau nomornya tidak terbaca, program mencari 3 sampai 4 tiang yang sejajar, hampir sama tinggi, dan berdekatan. Kalau susunan itu tidak ditemukan, semua temuan tetap ditampilkan supaya tidak ada yang hilang diam-diam.
-3. Di foto truk dari jauh, paling banyak 4 tiang yang dipakai. Tepi pintu yang mirip tiang dibuang.
+ROI dihitung ulang di setiap foto dari letak nomor kontainer, bukan digambar tetap di layar. Jadi tidak ada yang perlu diatur ulang kalau kamera atau tempatnya berubah.
+
+```mermaid
+flowchart TD
+    A[Tiang dicari di seluruh foto] --> B{Nomor kontainer terbaca?}
+    B -- Ya --> C[ROI dihitung dari letak dan lebar nomor]
+    B -- Tidak --> D{Ada 3 sampai 4 tiang yang sejajar,<br/>hampir sama tinggi, dan berdekatan?}
+    D -- Ya --> E[Letak pintu ditebak dari susunan tiang itu]
+    D -- Tidak --> F[Semua temuan tetap ditampilkan]
+    C --> G[Temuan di luar pintu dibuang]
+    E --> G
+    G --> H[Lengkungan setiap tiang diukur]
+    F --> H
+```
+
+Ukuran ROI memakai lebar nomor kontainer (`w`) sebagai satuan:
+
+| Arah | Nomor satu baris | Nomor dua baris |
+|---|---|---|
+| Kiri | 2,6 `w` dari sisi kanan nomor | 3,64 `w` dari sisi kiri nomor |
+| Kanan | 0,35 `w` dari sisi kanan nomor | 3,64 `w` dari sisi kanan nomor |
+| Atas | 0,6 `w` dari sisi atas nomor | 0,84 `w` dari sisi atas nomor |
+| Bawah | 2,6 `w` dari sisi atas nomor | 3,64 `w` dari sisi atas nomor |
+
+Nomor satu baris ada di kanan atas pintu, jadi ROI-nya melebar ke kiri. Nomor dua baris bisa ada di daun pintu kiri atau kanan, jadi ROI-nya melebar ke dua arah. Temuan dipakai kalau titik tengahnya ada di dalam ROI.
+
+Untuk foto truk dari jauh, yaitu lebar nomornya kurang dari 30% lebar foto, ada langkah tambahan:
+
+1. Area pintu dipotong lalu diperbesar, supaya tiang yang tipis lebih mudah ditemukan dan diukur.
+2. Paling banyak 4 tiang yang dipakai, yaitu yang jaraknya paling teratur. Tepi pintu yang mirip tiang dibuang.
+3. Setiap tiang diukur beberapa kali dan dipakai nilai tengahnya, supaya satu ukuran yang meleset tidak menentukan hasil.
+
+Batasnya:
+
+- Kalau nomor tidak terbaca dan susunan tiangnya tidak ditemukan, atau tidak ada temuan sama sekali di dalam ROI, benda lain masih bisa ikut ditandai.
+- ROI hanya dipakai untuk tiang pintu. Nomor, tipe, dan plat dicari oleh `rapidOCR.pt`.
+- Angka di tabel ditentukan dari foto dan video uji, belum dari rekaman gate asli.
+
+Kodenya ada di `batang.py`: `daerah_pintu` (ukuran ROI), `di_pintu` (membuang temuan di luar pintu), `kelompok_pintu` (kalau nomor tidak terbaca), dan `periksa_daun_pintu` (potong dan perbesar).
 
 **Petugas tetap harus memeriksa tiangnya sendiri.** Alasannya ada di hasil uji di bawah.
 
@@ -165,7 +202,7 @@ Di gambar video yang truknya paling dekat, dua tiang yang tampak lurus masih `CE
 
 ## Memperbarui `ai-server`
 
-Lakukan saat tidak ada yang sedang scan. Ganti `vBARU` dan `vLAMA` dengan nomor versinya. Versi yang berjalan sekarang `v4`.
+Lakukan saat tidak ada yang sedang scan. Ganti `vBARU` dan `vLAMA` dengan nomor versinya. Versi yang berjalan sekarang `v5`.
 
 1. Salin file yang berubah ke folder `ai-server`. Untuk mengganti model, nama file dan nama kelasnya harus tetap sama.
 2. Dari folder `ai-server`, buat image baru. Program yang berjalan belum berubah:

@@ -50,7 +50,6 @@ MAX_FRAMES = 24           # gambar yang disimpan per kamera untuk satu kendaraan
 MAX_REAR_FRAMES = 48      # kamera belakang lebih banyak, untuk membaca nomor
 EXTRA_READS = 6           # gambar tambahan yang dibaca kalau nomornya masih ragu
 SAME_PASS = timedelta(minutes=10)  # nomor yang sama di jalur yang sama tidak disimpan dua kali
-MIN_CONFIDENCE = 0.5      # sama dengan halaman Upload photos
 RETRY_SECONDS = 15
 MAX_ATTEMPTS = 5
 
@@ -385,13 +384,13 @@ class Processor:
 
 
 def to_defects(result: dict, iso: str | None, limits: dict, scale: float | None = None) -> list[dict]:
-    """Aturannya sama dengan convertDetectionsToDefects di src/app/scan/page.tsx."""
+    """Aturannya sama dengan convertDetectionsToDefects di src/app/scan/page.tsx. Batas skor diatur di damage-ocr."""
     width, height, defects = result["image_width"], result["image_height"], []
     for d in result["detections"]:
         kind, confidence = DAMAGE_TYPES.get(d["class_name"].lower().strip()), min(1.0, d["confidence"])
         x1, x2 = (min(max(d[k], 0), width) / width * 100 for k in ("x1", "x2"))
         y1, y2 = (min(max(d[k], 0), height) / height * 100 for k in ("y1", "y2"))
-        if kind is None or confidence < MIN_CONFIDENCE or x2 <= x1 or y2 <= y1:
+        if kind is None or x2 <= x1 or y2 <= y1:
             continue
         area = area_cm2(x2 - x1, y2 - y1, width, height, iso, scale)
         defects.append({"type": kind, "severity": severity(kind, area, limits), "confidence": confidence,

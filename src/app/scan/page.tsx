@@ -83,7 +83,6 @@ const CLASS_TO_DEFECT = new Map<string, DefectType>([
 ]);
 
 const PANEL_COUNT = 6;
-const MIN_DAMAGE_CONFIDENCE = 0.5;
 
 /* ================================================================== */
 /* 2. Tipe                                                             */
@@ -240,9 +239,9 @@ function convertDetectionsToDefects(
 	const defects: DefectItem[] = [];
 
 	for (const detection of detections) {
+		// Batas skornya diatur di config.yaml milik damage-ocr, tidak disaring lagi di sini
 		const type = mapDamageType(detection.class_name);
 		if (!type) continue;
-		if ((Number(detection.confidence) || 0) < MIN_DAMAGE_CONFIDENCE) continue;
 
 		const x1 = clamp(detection.x1, 0, imageWidth);
 		const y1 = clamp(detection.y1, 0, imageHeight);
@@ -565,11 +564,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 	const mappedCount = useMemo(
 		() =>
 			damage
-				? (damage.detections ?? []).filter(
-						(d) =>
-							mapDamageType(d.class_name) &&
-							d.confidence >= MIN_DAMAGE_CONFIDENCE,
-					).length
+				? (damage.detections ?? []).filter((d) => mapDamageType(d.class_name)).length
 				: 0,
 		[damage],
 	);
