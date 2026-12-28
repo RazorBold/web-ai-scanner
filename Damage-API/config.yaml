@@ -53,10 +53,11 @@ models:
     weights: hole.pt
     task: detect
     classes: {hole: HOLE}
-    conf: 0.25
+    conf: 0.14               # TRIAL: chosen on only 4 real TANTO holes; a person must check every hole
     imgsz: 1024
-    tile: null
+    tile: 640                # same tiling as training
     tile_overlap: 0.25
+    train_height: 566
 
   scratch:
     weights: scratch.pt

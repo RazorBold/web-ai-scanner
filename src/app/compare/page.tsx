@@ -174,7 +174,9 @@ function CompareContent() {
   const typeDiffers = Boolean(before?.isoCode && current.isoCode && before.isoCode !== current.isoCode);
   const rows = groupByClass(exitCap.defects, rateCard).flatMap((g) => g.defects);
   const locked = current.status === 'Approved';
-  const undecidedOnSide = rows.filter((d) => !d.review).length;
+  // A possible hole is left out: a person has to look at it, not accept it along with the rest.
+  const suggested = rows.filter((d) => !d.review && !d.unconfirmed);
+  const undecidedOnSide = suggested.length;
   // Portal line scans are ~4.5:1; stacked full-width they show the whole box and line up top to bottom.
   const exitRatio = (exitCap.width ?? 16) / (exitCap.height ?? 9);
   const wide = exitRatio > 2.5;
@@ -195,11 +197,12 @@ function CompareContent() {
   const setSeverity = (d: DefectItem, severity: SeverityLevel) => {
     const { tolerated, billable } = reviewOf(d, rateCard.measure);
     const label = defectLabel(d.type, severity);
-    // Operator hanya membetulkan datanya; keputusannya diulang supervisor
-    updateDefect(current.id, side, d.id, { severity, label, ...(supervisor && { review: { tolerated, billable } }) });
+    // Operator hanya membetulkan datanya; keputusannya diulang supervisor. Lubang yang belum dikonfirmasi
+    // tetap tanpa keputusan, supaya masih bisa ditagih setelah dikonfirmasi
+    updateDefect(current.id, side, d.id, { severity, label, ...(supervisor && !d.unconfirmed && { review: { tolerated, billable } }) });
   };
   const acceptSide = () => {
-    for (const d of rows) if (!d.review) updateDefect(current.id, side, d.id, { review: defaultReview(d, rateCard.measure) });
+    for (const d of suggested) updateDefect(current.id, side, d.id, { review: defaultReview(d, rateCard.measure) });
   };
   const measure = (d: DefectItem, change: Pick<Partial<DefectItem>, 'areaCm2' | 'areaMeasured' | 'lengthCm' | 'depthMm' | 'toMetal'>) =>
     updateDefect(current.id, side, d.id, measurementPatch(d, change, rateCard));

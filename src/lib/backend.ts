@@ -3,7 +3,7 @@
 /** Nama container di server. Untuk mencoba dari laptop, isi BACKEND_URL di .env.local. */
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://web-ai-scanner-backend:8001/api";
 
-/** Damage-API untuk karat dan penyok. */
+/** Damage-API untuk karat, penyok, dan lubang. */
 const DAMAGE_API_URL = process.env.DAMAGE_API_URL ?? "http://damage-api:4446";
 
 /** Sama dengan batas di backend: 15 MB ditambah pembungkus formulir. */
@@ -39,7 +39,7 @@ export const forward = (request: Request, path: string, timeoutMs?: number) =>
   send(request, `${BACKEND_URL}/${path}`, "Backend", timeoutMs);
 
 /**
- * Deteksi karat dan penyok. Damage-API butuh sisi, model, dan sudut kontainer, yang tidak diteruskan
+ * Deteksi karat, penyok, dan lubang. Damage-API butuh sisi, model, dan sudut kontainer, yang tidak diteruskan
  * /api/ai/detect di backend, jadi dipanggil langsung. Hak akses tetap ditanyakan ke backend.
  */
 export async function detectDamage(request: Request, timeoutMs: number): Promise<Response> {

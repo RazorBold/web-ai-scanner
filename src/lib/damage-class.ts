@@ -11,12 +11,14 @@ export interface DamageClass {
   types: DefectType[];
   /** False while no model looks for it: only what a person marks shows up. */
   detected: boolean;
+  /** The model is still being tried out: every finding needs a person's yes before it counts. */
+  trial?: boolean;
 }
 
 export const DAMAGE_CLASSES: DamageClass[] = [
   { id: 'rust', label: 'Rust', types: ['RUST'], detected: true },
   { id: 'dent', label: 'Dent', types: ['DENT', 'DEFORMATION'], detected: true },
-  { id: 'hole', label: 'Hole', types: ['HOLE'], detected: false },
+  { id: 'hole', label: 'Hole', types: ['HOLE'], detected: true, trial: true },
   { id: 'scratch', label: 'Scratch', types: ['SCRATCH'], detected: false },
 ];
 /** Cracks, stains and seal problems on older surveys. Shown only when there are any. */
@@ -59,6 +61,7 @@ const rp = (v: number) => `Rp ${v.toLocaleString('id-ID', { maximumFractionDigit
 
 /** How a finding's price comes about, e.g. "880.4 cm² × Rp 135 × 1.45 (moderate)". Rates are always in rupiah. */
 export function explainCost(d: DefectItem, rateCard: RateCard): string {
+  if (d.unconfirmed) return 'No price until a person confirms it';
   const measured = assessMeasured(d, rateCard.measure);
   if (measured?.belowMinimum) return `Normal wear, ${measured.reason}`;
   if (measured?.basis === 'length') {
@@ -80,6 +83,7 @@ export function explainCharge(d: DefectItem, rateCard: RateCard): string {
   const r = reviewOf(d, rateCard.measure);
   if (r.decided) return r.billable ? 'Decided by a person' : r.tolerated ? 'Accepted as normal wear' : 'Not charged, decided by a person';
   if (r.billable) return 'New, needs repair';
+  if (d.unconfirmed) return 'Not confirmed by a person yet';
   if (r.tolerated) return 'Normal wear';
   if (d.ageUnknown) return 'No earlier scan to compare';
   return d.ageNote ?? 'Already there in the earlier scan';
@@ -94,7 +98,7 @@ export function classRule(c: DamageClass, rateCard: RateCard, rustLimitPct: numb
     case 'dent':
       return `Dent area × ${rate('DENT')} per cm² × severity. Moderate from ${num(rateCard.areaLimits.dentModerateCm2)} cm², major above ${num(rateCard.areaLimits.dentMajorCm2)} cm², and one level worse when the depth, estimated from shading in the photo, is ${DENT_DEEP_MM} mm or more.`;
     case 'hole':
-      return `Hole area × ${rate('HOLE')} per cm² × severity.`;
+      return `Hole area × ${rate('HOLE')} per cm² × severity. Holes found by the AI count only after a person confirms them.`;
     case 'scratch':
       return 'Priced by length from the scratch price list.';
     default:

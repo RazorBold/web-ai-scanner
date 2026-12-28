@@ -105,10 +105,11 @@ export const DEFAULT_RATE_CARD: RateCard = {
   measure: DEFAULT_MEASURE_RULES,
 };
 
-type Priced = Pick<DefectItem, 'type' | 'severity' | 'areaCm2' | 'lengthCm' | 'depthMm' | 'toMetal'>;
+type Priced = Pick<DefectItem, 'type' | 'severity' | 'areaCm2' | 'lengthCm' | 'depthMm' | 'toMetal' | 'unconfirmed'>;
 
 /** Harga satu kerusakan, dan cara menghitungnya untuk ditampilkan. */
 export function priceDefect(d: Priced, rateCard: RateCard): { cost: number; how: string } {
+  if (d.unconfirmed) return { cost: 0, how: 'No price until a person confirms it' };
   const measured = assessMeasured(d, rateCard.measure);
   const { factor } = CURRENCY_RATES_FROM_IDR[rateCard.currency];
   // Dibulatkan per kerusakan, supaya jumlah barisnya selalu sama dengan totalnya

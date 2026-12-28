@@ -34,12 +34,13 @@ const NEVER_NORMAL: DefectType[] = ['HOLE', 'CRACK'];
 /**
  * What applies to a finding nobody has decided on yet. With a measured size,
  * anything the price list charges nothing for is normal wear. Without one,
- * light and minor marks count as normal wear, except holes and cracks. Anything new and not normal wear is billed.
+ * light and minor marks count as normal wear, except holes and cracks. Anything new and not normal wear is billed,
+ * but a hole from the trial model only once a person has confirmed it.
  */
 export function defaultReview(d: DefectItem, rules: MeasureRules): DefectReview {
   const measured = assessMeasured(d, rules);
   const tolerated = measured ? measured.costIdr === 0 : !NEVER_NORMAL.includes(d.type) && (d.severity === 'SLIGHTLY' || d.severity === 'MINOR');
-  return { tolerated, billable: d.isNewDamage && !tolerated };
+  return { tolerated, billable: d.isNewDamage && !tolerated && !d.unconfirmed };
 }
 
 export function reviewOf(d: DefectItem, rules: MeasureRules): DefectReview & { decided: boolean } {

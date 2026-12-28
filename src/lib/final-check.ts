@@ -203,7 +203,7 @@ export function writeLocal(id: string, data: LocalData): boolean {
 
 /** A scan from the database, completed with what this computer knows about it. */
 export function withLocal(insp: InspectionRecord): InspectionRecord {
-  const { gone, rust, dents } = readLocal(insp.id);
+  const { check, gone, rust, dents } = readLocal(insp.id);
   const captures = { ...insp.captures };
   for (const side of SIDES) {
     const rustScan = rust[side];
@@ -216,6 +216,8 @@ export function withLocal(insp: InspectionRecord): InspectionRecord {
           const d: DefectItem = {
             ...raw,
             ...dents[raw.id],
+            // A person who charged it has confirmed it too; after approval the stored decision counts everywhere.
+            unconfirmed: raw.type === 'HOLE' && !raw.manual && !raw.review?.billable && !check.checked.includes(raw.id),
             panelSection: panelOf(raw.bbox, rustScan),
             rustPanel: raw.type === 'RUST' && (raw.rustPanel || (rustScan !== undefined && coversPanel(raw, rustScan))),
           };

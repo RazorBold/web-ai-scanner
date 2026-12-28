@@ -1,9 +1,9 @@
 # Damage API (port 4446)
 
-One service, several damage models. Rust and dent work now; hole and scratch switch on when their weights arrive.
+One service, several damage models. Rust and dent work now, hole is a trial; scratch switches on when its weights arrive.
 
 ## Not in this repository
-- **Weights**: put `rust.pt`, `dent_0.pt`, `dent_1.pt`, `dent_2.pt` and `wall.pt` in `models/`. Checksums and where to get them:
+- **Weights**: put `rust.pt`, `dent_0.pt`, `dent_1.pt`, `dent_2.pt`, `hole.pt` and `wall.pt` in `models/`. Checksums and where to get them:
   [docs/PANDUAN-DETEKSI-KERUSAKAN.md](../docs/PANDUAN-DETEKSI-KERUSAKAN.md) (Indonesian).
 - **Test photos**: `check_model.py` and `check_dent.py` need `1.png` to `4.png` in `tests/reference/`. Without them
   `check_model.py` stops with an error, and `check_dent.py` prints PASS without having checked anything.

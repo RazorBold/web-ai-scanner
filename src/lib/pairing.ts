@@ -97,7 +97,7 @@ function markAge(now: CameraCapture, before: CameraCapture | null): DefectItem[]
 
 function riskOf(insp: InspectionRecord): RiskLevel {
   const defects = allDefects(insp);
-  if (defects.some((d) => d.severity === 'MAJOR')) return 'HIGH';
+  if (defects.some((d) => d.severity === 'MAJOR' && !d.unconfirmed)) return 'HIGH';
   return defects.length > 0 ? 'MEDIUM' : 'LOW';
 }
 

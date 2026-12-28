@@ -127,6 +127,7 @@ export function DamageBreakdown({
           <p className="mt-1 text-sm text-ink-3 max-w-4xl">
             {classRule(g, rateCard, rustLimitOf(inspection, rateCard))}
             {!g.detected && g.id !== 'other' && ' The AI does not look for this yet, so mark it by hand.'}
+            {g.trial && ' Hole detection is a trial: it misses holes and marks some that are not there.'}
           </p>
 
           {g.id === 'rust' && (

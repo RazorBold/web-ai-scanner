@@ -30,7 +30,7 @@ import { BAR_STATUS, toLockingBars, type DetectedBar } from "@/lib/locking-bars"
 import {
 	finishScan,
 	sideSizeCm,
-	toDents,
+	toFindings,
 	toRustScan,
 	type DetectResult,
 } from "@/lib/rust";
@@ -55,11 +55,12 @@ const REQUEST_TIMEOUT_MS = 120_000;
 
 // OCR juga memeriksa tiang pintu, yang hanya ada di sisi belakang.
 // Karat di REAR belum dicek: metode untuk pintu belum ditentukan.
-const SIDE_ANALYSIS: Record<ContainerSide, { ocr: boolean; rust: boolean }> = {
-	REAR: { ocr: true, rust: false },
-	LEFT: { ocr: false, rust: true },
-	RIGHT: { ocr: false, rust: true },
-	TOP: { ocr: false, rust: true },
+// Lubang (uji coba) juga belum: di pintu modelnya masih sering salah.
+const SIDE_ANALYSIS: Record<ContainerSide, { ocr: boolean; rust: boolean; hole: boolean }> = {
+	REAR: { ocr: true, rust: false, hole: false },
+	LEFT: { ocr: false, rust: true, hole: true },
+	RIGHT: { ocr: false, rust: true, hole: true },
+	TOP: { ocr: false, rust: true, hole: true },
 };
 
 const SIDES: ContainerSide[] = ["LEFT", "RIGHT", "TOP", "REAR"];
@@ -285,14 +286,20 @@ function OcrResultCard({ result }: { result: ScanResult }) {
 }
 
 /** Apa yang ditemukan di foto ini, per kelas kerusakan. */
-function DamageResultCard({ capture }: { capture: CameraCapture }) {
+function DamageResultCard({ capture, holesFailed }: { capture: CameraCapture; holesFailed: boolean }) {
 	const over = capture.rustScan?.panels.filter((p) => p.over).length ?? 0;
 	const dents = capture.defects.filter((d) => d.type === "DENT").length;
+	const holes = capture.defects.filter((d) => d.type === "HOLE").length;
 	const found: Record<string, string> = {
 		rust: capture.rustScan
 			? `${over} of 4 panels over the ${capture.rustScan.thresholdPct}% limit`
 			: "Not checked on this side",
 		dent: `${dents} found`,
+		hole: !SIDE_ANALYSIS[capture.side].hole
+			? "Not checked on this side"
+			: holesFailed
+				? "Not checked"
+				: holes > 0 ? `${holes} possible, to be confirmed` : "None found",
 	};
 	return (
 		<ul className='grid grid-cols-2 gap-2 text-sm' aria-label='Damage found'>
@@ -301,7 +308,7 @@ function DamageResultCard({ capture }: { capture: CameraCapture }) {
 					key={c.id}
 					className='rounded-md border border-line border-l-4 px-3 py-2'
 					style={{ borderLeftColor: classColor(c) }}>
-					<span className='block font-semibold text-ink'>{c.label}</span>
+					<span className='block font-semibold text-ink'>{c.label}{c.trial && <span className='ml-1.5 text-xs font-normal text-ink-3'>trial</span>}</span>
 					<span className='text-ink-2'>
 						{found[c.id] ?? "No AI model yet"}
 					</span>
@@ -430,6 +437,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 	const [damageError, setDamageError] = useState<string | null>(null);
 	const [photoCheck, setPhotoCheck] = useState<DetectResult["photo"]>();
 	const [rustError, setRustError] = useState<string | null>(null);
+	const [holeError, setHoleError] = useState<string | null>(null);
 	const [finishError, setFinishError] = useState<string | null>(null);
 
 	// 4 sudut area deteksi (% foto); null = seluruh foto diperiksa
@@ -466,6 +474,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 		setOcrError(null);
 		setDamageError(null);
 		setRustError(null);
+		setHoleError(null);
 		setPhotoCheck(undefined);
 	};
 
@@ -587,7 +596,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 						"Damage API",
 						{
 							side,
-							models: plan.rust ? "rust,dent" : "dent",
+							models: [plan.rust && "rust", "dent", plan.hole && "hole"].filter(Boolean).join(),
 							include_image: "false",
 							corners: areaToCorners(area, photo.width, photo.height),
 						},
@@ -595,7 +604,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 				),
 			]);
 
-			// Satu jawaban untuk dua model; jika satu belum siap, yang lain tetap dipakai.
+			// Satu jawaban untuk semua model; jika satu belum siap, yang lain tetap dipakai.
 			const result =
 				damageOutcome.status === "done" ? damageOutcome.data : null;
 			setPhotoCheck(result?.photo);
@@ -606,7 +615,10 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 			const rustScan =
 				rustOutcome.status === "done" ? rustOutcome.data : undefined;
 			const dentOutcome = await runService(result !== null, async () =>
-				toDents(result!, side, id, rustScan),
+				toFindings(result!, "DENT", side, id, rustScan),
+			);
+			const holeOutcome = await runService(plan.hole && result !== null, async () =>
+				toFindings(result!, "HOLE", side, id, rustScan),
 			);
 
 			let defects: DefectItem[] = [];
@@ -632,6 +644,10 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 				setDamageError(`Damage could not be checked. ${damageOutcome.error}`);
 			}
 			if (dentOutcome.status === "done") defects = dentOutcome.data;
+			if (holeOutcome.status === "done") defects = [...defects, ...holeOutcome.data];
+			if (holeOutcome.status === "failed") {
+				setHoleError(`This side was not checked for holes. ${holeOutcome.error}`);
+			}
 			if (dentOutcome.status === "failed") {
 				setDamageError(`This side was not checked for dents. ${dentOutcome.error}`);
 			}
@@ -1028,7 +1044,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 
 					{ocr && <OcrResultCard result={ocr} />}
 					{pending && !damageError && (
-						<DamageResultCard capture={pending.capture} />
+						<DamageResultCard capture={pending.capture} holesFailed={holeError !== null} />
 					)}
 					{pending?.capture.rustScan && (
 						<RustPanels
@@ -1057,6 +1073,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 						</p>
 					))}
 					{rustError && <Notice tone='error'>{rustError}</Notice>}
+					{holeError && <Notice tone='error'>{holeError}</Notice>}
 				</div>
 
 				{/* Kolom kanan: detail inspeksi */}
@@ -1244,7 +1261,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 					<p className='text-sm text-ink-3'>
 						{allSidesCompleted
 							? "All four sides are done. Finish the inspection to save it."
-							: "The AI reads the number and looks for rust and dents. Check its result before saving each side."}
+							: "The AI reads the number and looks for rust, dents and holes. Check its result before saving each side."}
 					</p>
 				</div>
 			</form>

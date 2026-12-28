@@ -60,6 +60,8 @@ export interface DefectItem {
   confidence: number; // 0..1
   /** Drawn by a person, so there is no model confidence. */
   manual?: boolean;
+  /** A hole the trial model found and nobody has confirmed yet: it has no price and is not charged. */
+  unconfirmed?: boolean;
   /** Rust that covers a whole panel over the limit, billed as one finding. */
   rustPanel?: boolean;
   /** Suggested by comparing with the earlier scan; false while there is nothing to compare with. */

@@ -268,7 +268,7 @@ function Review({ insp, hasEarlier }: { insp: InspectionRecord; hasEarlier: bool
       );
     }
     if (!here.looked) {
-      const blind = DAMAGE_CLASSES.filter((c) => !c.detected || (c.id === 'rust' && !capture.rustScan)).map((c) => c.label.toLowerCase());
+      const blind = DAMAGE_CLASSES.filter((c) => !c.detected || (c.id === 'rust' && !capture.rustScan) || (c.id === 'hole' && !hasPanels(side))).map((c) => c.label.toLowerCase());
       return (
         <Task title="Did the AI miss anything?" text="Look over the whole photo once, from left to right.">
           {blind.length > 0 && (
@@ -276,6 +276,7 @@ function Review({ insp, hasEarlier }: { insp: InspectionRecord; hasEarlier: bool
               The AI does not look for <strong>{blind.join(', ').replace(/, ([^,]*)$/, ' or $1')}</strong> here. Only you can find those.
             </p>
           )}
+          {hasPanels(side) && <p className="rounded-md bg-harbor-50 px-3 py-2 text-sm text-harbor-700">Finding holes is still a trial and small ones are often missed. Look for them yourself too.</p>}
           <button type="button" onClick={finishSide} className={`${btn.primary} ${big} w-full`}><Check className="w-4 h-4" />Nothing is missing</button>
         </Task>
       );
@@ -306,6 +307,7 @@ function Review({ insp, hasEarlier }: { insp: InspectionRecord; hasEarlier: bool
     ];
     const left = here.main.filter(isOpen).length;
     const also = [
+      d.unconfirmed ? `Hole detection is a trial. Is this really a hole? It gets a price only after you press Correct.${d.isNewDamage ? ' Check the earlier photo too: older scans were not checked for holes.' : ''}` : null,
       !isManual(d) && !isPanel && d.confidence < UNSURE ? `The AI is only ${Math.round(d.confidence * 100)}% sure of this one.` : null,
       o.rust >= 0.1 ? `Rust covers ${Math.round(o.rust * 100)}% of this spot.` : null,
       ...o.others.map((x) => `${typeWord(x.type)} ${x.markerNumber} is on the same spot.`),
@@ -317,6 +319,7 @@ function Review({ insp, hasEarlier }: { insp: InspectionRecord; hasEarlier: bool
           <h2 className="flex items-center gap-2 font-display text-2xl font-semibold text-ink">
             <span className="w-3.5 h-3.5 rounded-sm" style={{ backgroundColor: getDefectColor(d.type).stroke }} />
             {cls.label} {d.markerNumber}
+            {d.unconfirmed && <span className="rounded bg-signal-50 px-1.5 py-0.5 font-sans text-xs font-semibold text-signal-700">Trial</span>}
           </h2>
           <span className="text-sm text-ink-3">{isOpen(d) ? (here.main.includes(d) ? `${left} to check` : 'Small mark') : isManual(d) ? 'Added by hand' : 'Checked'}</span>
         </div>
@@ -520,7 +523,7 @@ function Review({ insp, hasEarlier }: { insp: InspectionRecord; hasEarlier: bool
           <tbody className="tabular-nums">
             {groups.map((g) => (
               <tr key={g.id} className="border-b border-line">
-                <td className="py-2"><span className="inline-flex items-center gap-2"><span className="w-3 h-3 rounded-sm" style={{ backgroundColor: classColor(g) }} />{g.label}{!g.detected && <span className="text-xs text-ink-3">by hand only</span>}</span></td>
+                <td className="py-2"><span className="inline-flex items-center gap-2"><span className="w-3 h-3 rounded-sm" style={{ backgroundColor: classColor(g) }} />{g.label}{!g.detected && <span className="text-xs text-ink-3">by hand only</span>}{g.trial && <span className="text-xs text-ink-3">trial</span>}</span></td>
                 <td className="py-2 text-right">{g.defects.length}</td>
                 <td className="py-2 text-right">{g.chargedCount}</td>
                 <td className="py-2 text-right font-semibold">{money(g.charged)}</td>

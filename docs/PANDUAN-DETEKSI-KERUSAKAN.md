@@ -55,17 +55,18 @@ Keadaan tiap jenis kerusakan:
 |---|---|---|
 | Karat | Siap | Kiri, kanan, atap. Sisi belakang menunggu metode sendiri |
 | Penyok | Siap | Semua sisi |
-| Lubang | Belum ada `.pt` | Hanya ditandai manual di Final check |
+| Lubang | Uji coba | Kiri, kanan, atap. Biayanya baru dihitung setelah dikonfirmasi orang di Final check |
 | Goresan | Belum ada `.pt` | Hanya ditandai manual di Final check |
 
 ## 2. File model `.pt`
 
-File `.pt` berisi bobot model YOLO26 hasil latihan. Ukurannya sekitar 91 MB seluruhnya dan **tidak disimpan di repository ini**. Mintalah ke pemilik modul deteksi, atau salin dari folder `kontainer-api/Damage-API/models/` di server, lalu taruh di `Damage-API/models/`. Git mengabaikan isi folder itu, jadi `.pt` tidak ikut ter-commit.
+File `.pt` berisi bobot model YOLO26 hasil latihan. Ukurannya sekitar 112 MB seluruhnya dan **tidak disimpan di repository ini**. Mintalah ke pemilik modul deteksi, atau salin dari folder `kontainer-api/Damage-API/models/` di server, lalu taruh di `Damage-API/models/`. Git mengabaikan isi folder itu, jadi `.pt` tidak ikut ter-commit.
 
 | File | Tugas | Dilatih dari | Hasil |
 |---|---|---|---|
 | `rust.pt` | Segmentasi | `yolo26s-seg` | Garis tepi setiap bercak karat, kelas `rust` |
 | `dent_0.pt`, `dent_1.pt`, `dent_2.pt` | Deteksi | `yolo26s` | Kotak setiap penyok, kelas `dent`. Ketiganya dipakai bersama |
+| `hole.pt` | Deteksi | `yolo26s` | Kotak setiap lubang, kelas `hole`. Masih uji coba |
 | `wall.pt` | Segmentasi | `yolo26n-seg` | Area dinding kontainer. Bukan model kerusakan, hanya pembantu |
 
 Asal file di hasil pelatihan:
@@ -81,6 +82,7 @@ dd123b1549275b2e029a2f984d9289b8d1996562e899c931efbd99547e1201b8  dent_0.pt
 f949171d3ee031b3286f452f125f1b679effe3bee9b04e8c1922246bda28252e  dent_1.pt
 f4f7849f16cdc88b388bc66b9b452b7e7492be93947a631ea85d6093b99190d2  dent_2.pt
 57022fb7a929ce6ae8efe8dd85dfc42c3873b5033b71c0c9798f026183cb2959  wall.pt
+0d58ac957ef2a2b871bd18891978ab1ea349c0d624850fb2f758a327fb0d0088  hole.pt
 ```
 
 File `.pt` bisa menjalankan kode saat dibuka. Jangan memuat `.pt` dari sumber yang tidak dikenal.
@@ -247,7 +249,7 @@ kedalaman (mm) = relief x sisi pendek penyok (cm) x 10
 
 ### Di web
 
-1. `toDents` mengubah hasil menjadi temuan, lalu `sizeDamage` menghitung ukuran nyatanya saat scan disimpan.
+1. `toFindings` mengubah hasil menjadi temuan, lalu `sizeDamage` menghitung ukuran nyatanya saat scan disimpan.
 2. `gradeDent` menentukan keparahan dari luas. Batasnya bisa diubah di Repair rates.
 3. Penyok naik satu tingkat kalau perkiraan kedalamannya 35 mm atau lebih.
 4. Keparahan yang sudah dipilih petugas tidak ditimpa.
@@ -457,18 +459,18 @@ File berikut hanya berisi aturan, tanpa tampilan, jadi paling mudah dipindahkan:
 Urutan pemakaiannya:
 
 ```text
-/detect -> toRustScan + toDents -> finishScan -> withComparison -> reviewOf + priceDefect
+/detect -> toRustScan + toFindings -> finishScan -> withComparison -> reviewOf + priceDefect
            ubah format            ukur, panel   baru atau lama   ditagih, harga
 ```
 
 `withComparison` ada di `src/lib/pairing.ts`.
 
-### E. Menambah model lubang atau goresan
+### E. Menambah model goresan
 
-1. Salin bobotnya ke `models/hole.pt` atau `models/scratch.pt` di folder Damage-API.
+1. Salin bobotnya ke `models/scratch.pt` di folder Damage-API.
 2. Cocokkan `task`, `classes`, `imgsz`, `tile`, dan `conf` di `config.yaml` dengan cara model itu dilatih. Nama kelas harus sama dengan yang ada di dalam `.pt`.
 3. Jalankan `docker compose restart`, lalu pastikan `/models` menulis `ready`.
-4. Di web, tambahkan namanya ke `models` di `src/app/scan/page.tsx`, ubah hasilnya menjadi temuan seperti `toDents`, dan ubah `detected` menjadi `true` di `src/lib/damage-class.ts`.
+4. Di web, tambahkan namanya ke `models` di `src/app/scan/page.tsx`, ubah hasilnya menjadi temuan lewat `toFindings`, dan ubah `detected` menjadi `true` di `src/lib/damage-class.ts`.
 
 ### F. Mengganti `.pt` dengan hasil latihan baru
 
@@ -480,7 +482,7 @@ Urutan pemakaiannya:
 
 ## 8. Menjalankan Damage-API
 
-Di folder `Damage-API`, setelah kelima `.pt` ada di `models/`:
+Di folder `Damage-API`, setelah semua `.pt` ada di `models/`:
 
 ```bash
 docker compose up -d --build
@@ -490,7 +492,7 @@ docker compose up -d --build
 curl -s http://127.0.0.1:4446/models
 ```
 
-`rust` dan `dent` harus `ready`. `hole` dan `scratch` wajar `waiting`.
+`rust`, `dent`, dan `hole` harus `ready`. `scratch` wajar `waiting`.
 
 Pemeriksaan bahwa hasilnya sama dengan pelatihan. Keduanya harus berakhir dengan `PASS`. Foto ujinya (`1.png` sampai `4.png`) tidak ada di repository ini, jadi salin dulu dari `kontainer-api/Damage-API/tests/reference/` di server. Tanpa foto itu, `check_dent.py` tetap menulis `PASS` padahal tidak memeriksa apa pun:
 
@@ -512,7 +514,8 @@ Perubahan `config.yaml` atau isi `models/` cukup dengan `docker compose restart`
 | Kedalaman penyok, dan batas 35 mm | Perkiraan, belum dikalibrasi dengan hasil ukur |
 | Harga per cm² | Harga contoh, belum tarif resmi |
 | Karat di sisi belakang | Menunggu metode |
-| Lubang dan goresan | Menunggu model |
+| Lubang | Uji coba: di foto uji, 3 dari 4 lubang asli TANTO ditemukan. Perlu foto lubang lebih banyak. Pintu belum dicari karena masih sering salah |
+| Goresan | Menunggu model |
 | Pemindai CCTV otomatis | Masih memakai model lama, lihat 7B |
 | Garis karat dan kedalaman di komputer lain | Belum ada tempatnya di database |
 | Uji setelah penggabungan | Alur web diuji dengan Damage-API asli, tetapi login, database, dan OCR memakai tiruan. Penyimpanan ke database asli dan CCTV asli belum diuji |

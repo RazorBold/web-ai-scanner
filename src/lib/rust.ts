@@ -4,7 +4,7 @@ import { gradeDent } from '@/lib/dent';
 import { lengthOfBox, roughSizeCm } from '@/lib/measure';
 
 /**
- * The Damage API finds rust and dents. Rust is measured as a % of each of 2 x 2 panels. A panel over
+ * The Damage API finds rust, dents and, as a trial, holes. Rust is measured as a % of each of 2 x 2 panels. A panel over
  * the limit (the slider on Repair rates) becomes one finding covering its full area.
  */
 
@@ -50,9 +50,9 @@ export interface DetectResult {
 const round = (v: number) => Math.round(v * 100) / 100;
 
 /** Another damage service answers in another format; say so instead of failing on a missing field. */
-function checked(r: DetectResult, type: 'RUST' | 'DENT') {
+function checked(r: DetectResult, type: 'RUST' | 'DENT' | 'HOLE') {
   if (!r.damage_types_checked) throw new Error('The damage service is not the rust and dent Damage-API');
-  if (!r.damage_types_checked.includes(type)) throw new Error(`${type === 'RUST' ? 'Rust' : 'Dent'} model is not ready on the server`);
+  if (!r.damage_types_checked.includes(type)) throw new Error(`${{ RUST: 'Rust', DENT: 'Dent', HOLE: 'Hole' }[type]} model is not ready on the server`);
 }
 
 /** Keeps what the app shows and compares, with coordinates in % of the photo. */
@@ -75,23 +75,25 @@ export function toRustScan(r: DetectResult, limitPct: number): RustScan {
   };
 }
 
-/** The dents in a /detect response. Size and severity follow once the container size is known. */
-export function toDents(r: DetectResult, side: ContainerSide, inspectionId: string, scan?: RustScan): DefectItem[] {
-  checked(r, 'DENT');
-  return r.detections.filter((d) => d.defect_type === 'DENT').map((d, i): DefectItem => {
+/** The dents or holes in a /detect response. Size, and the severity of dents, follow once the container size is known. */
+export function toFindings(r: DetectResult, type: 'DENT' | 'HOLE', side: ContainerSide, inspectionId: string, scan?: RustScan): DefectItem[] {
+  checked(r, type);
+  const severity = type === 'HOLE' ? 'MAJOR' : 'MINOR'; // a hole always needs repair: water gets in
+  return r.detections.filter((d) => d.defect_type === type).map((d, i): DefectItem => {
     const [x, y] = [(d.x1 / r.image_width) * 100, (d.y1 / r.image_height) * 100];
     const bbox = { x, y, w: (d.x2 / r.image_width) * 100 - x, h: (d.y2 / r.image_height) * 100 - y };
     return {
-      id: `${inspectionId}-${side.toLowerCase()}-ai-${i + 1}`,
+      id: `${inspectionId}-${side.toLowerCase()}-${type.toLowerCase()}-${i + 1}`,
       markerNumber: i + 1,
-      type: 'DENT',
-      label: 'Dent',
-      severity: 'MINOR',
+      type,
+      label: defectLabel(type, severity),
+      severity,
       side,
       panelSection: panelOf(bbox, scan),
       areaCm2: 0,
-      depthRelief: d.relief ?? 0,
+      depthRelief: type === 'DENT' ? (d.relief ?? 0) : undefined,
       confidence: d.confidence,
+      unconfirmed: type === 'HOLE',
       isNewDamage: false,
       bbox,
       hotspot: { cx: x + bbox.w / 2, cy: y + bbox.h / 2, r: Math.min(20, Math.max(2, Math.max(bbox.w, bbox.h) / 2)), intensity: d.confidence },
