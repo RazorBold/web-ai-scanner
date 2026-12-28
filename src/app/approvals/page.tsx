@@ -18,7 +18,7 @@ export default function ApprovalsPage() {
   if (!supervisor && !session?.roles.includes('Admin')) {
     return <Notice tone="info">Only a supervisor or an admin can open approvals. Scans you have to correct are on your dashboard.</Notice>;
   }
-  if (inspections.length === 0) return <NoScans state={loadState} />;
+  if (inspections.length === 0 && loadState !== 'ready') return <NoScans state={loadState} />;
 
   // An admin who is not a supervisor sees the same list, but cannot decide.
   const { waiting, flagged } = approvalQueue(inspections, { id: session?.id ?? '', supervisor: true });
@@ -92,7 +92,7 @@ export default function ApprovalsPage() {
       <Box title={`Waiting for approval (${waiting.length})`} bodyClassName="p-0">
         {waiting.length > 0 ? list(waiting, supervisor ? 'Review' : 'Open') : (
           <p className="px-4 py-10 text-center text-sm text-ink-2">
-            Every scan has been decided. New ones show up here by themselves.
+            Nothing is waiting for approval.
           </p>
         )}
       </Box>
