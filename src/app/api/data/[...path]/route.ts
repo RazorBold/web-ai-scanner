@@ -8,7 +8,7 @@ const ALLOWED: Record<string, RegExp> = {
   GET: new RegExp(`^(${CAMERA}|camera-settings|${SETTINGS}/picture|inspections|updates|alerts|rates|accounts|messages(/${ID}|/files/${ID})?|files/${ID})$`),
   POST: new RegExp(`^(${SETTINGS}/(address|conditions|calibration)|inspections|files|alerts|rates|accounts(/${ID}/(status|password))?|inspections/${ID}/(status|defects)|messages/${ID}(/read|/files)?)$`),
   PATCH: new RegExp(`^inspections/${ID}(/defects/${ID})?$`),
-  DELETE: new RegExp(`^(${SETTINGS}/calibration|inspections/${ID}/defects|messages)/${ID}$`),
+  DELETE: new RegExp(`^(${SETTINGS}/calibration|inspections|inspections/${ID}/defects|messages)/${ID}$`),
 };
 
 type Context = { params: Promise<{ path: string[] }> };

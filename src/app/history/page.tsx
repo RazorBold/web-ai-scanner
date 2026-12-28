@@ -3,8 +3,9 @@
 import React, { Suspense, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ChevronLeft, ChevronRight, GitCompare, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, GitCompare, Search, Trash2 } from 'lucide-react';
 import { useScanner } from '@/context/ScannerContext';
+import { useSession } from '@/lib/auth';
 import { findPreviousScan } from '@/lib/pairing';
 import { InspectionStage, ReviewStatus, RiskLevel } from '@/types/cdd';
 import { describeIso, formatCurrency } from '@/lib/iso6346';
@@ -14,7 +15,8 @@ const PAGE_SIZE = 20;
 
 function HistoryContent() {
   const router = useRouter();
-  const { inspections, loadState, setActiveInspectionId, getInspectionTotals, rateCardOf } = useScanner();
+  const { inspections, loadState, setActiveInspectionId, getInspectionTotals, rateCardOf, deleteInspection } = useScanner();
+  const admin = useSession()?.roles.includes('Admin');
 
   const [query, setQuery] = useState('');
   const [stageFilter, setStageFilter] = useState<'ALL' | InspectionStage>('ALL');
@@ -177,6 +179,18 @@ function HistoryContent() {
                           </Link>
                         )}
                         <Link href={`/reports?id=${item.id}`} className={btn.ghost}>Report</Link>
+                        {admin && (
+                          <button
+                            type="button"
+                            onClick={() => deleteInspection(item.id)}
+                            disabled={item.status === 'Approved'}
+                            title={item.status === 'Approved' ? 'Approved scans are evidence and cannot be deleted' : undefined}
+                            className={`${btn.ghost} disabled:opacity-50 disabled:cursor-not-allowed`}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                            Delete
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

@@ -27,6 +27,7 @@ import {
 	SaveError,
 	fetchInspections,
 	removeDefect,
+	removeInspection,
 	saveDefect,
 	saveInspection,
 	saveMarker,
@@ -102,6 +103,8 @@ interface ScannerContextValue {
 	rateCardOf: (scan: InspectionRecord | undefined) => RateCard;
 	/** Approve bertanya dulu, karena scan terkunci setelahnya. */
 	updateInspectionStatus: (id: string, status: ReviewStatus) => Promise<void>;
+	/** Hanya admin, dan bertanya dulu. Scan yang sudah disetujui tidak bisa dihapus. */
+	deleteInspection: (id: string) => Promise<void>;
 	updateInspectionOcr: (
 		id: string,
 		containerId: string,
@@ -591,6 +594,21 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 		void save(() => saveStatus(id, status, undecided));
 	};
 
+	const deleteInspection = async (id: string) => {
+		const scan = openScan(id);
+		if (!scan) return;
+		const yes = await ask({
+			title: `Delete ${scanName(scan)}?`,
+			body: `The ${scan.stage.toLowerCase()} scan from ${scan.surveyDate} disappears from every page, for everyone. It is no longer used for comparison, and it cannot be brought back here.`,
+			confirm: "Delete scan",
+		});
+		if (!yes) return;
+		flushDefects();
+		edits.current += 1;
+		setInspections((prev) => prev.filter((item) => item.id !== id));
+		void save(() => removeInspection(id));
+	};
+
 	const decisionOf = (scan: InspectionRecord, d: DefectItem) => {
 		const { tolerated, billable } = reviewOf(d, rateCardOf(scan).measure);
 		return { tolerated, billable };
@@ -796,6 +814,7 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 				rateVersionOf,
 				rateCardOf,
 				updateInspectionStatus,
+				deleteInspection,
 				updateInspectionOcr,
 				deleteDefect,
 				addDefect,

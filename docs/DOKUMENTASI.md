@@ -251,7 +251,7 @@ Skrip `python -m app.create_user` masih ada sebagai cadangan. Skripnya perlu pas
 |---|---|
 | `OPERATOR` | Membuat scan. Mengoreksi scan miliknya sendiri dan scan otomatis dari CCTV, dan memutuskan kerusakan **tidak ditagih**. Berkirim pesan dengan supervisor |
 | `SUPERVISOR` | Seperti operator, untuk semua scan di lokasinya. Approve, Flag, dan memutuskan kerusakan yang ditagih |
-| `ADMIN` | Mengubah tarif, dan mengelola akun operator dan supervisor. Tidak bisa membuat atau mengubah scan kecuali juga punya peran `SUPERVISOR` |
+| `ADMIN` | Mengubah tarif, mengelola akun operator dan supervisor, dan menghapus scan yang belum disetujui. Tidak bisa membuat atau mengubah scan kecuali juga punya peran `SUPERVISOR` |
 
 Satu akun bisa punya lebih dari satu peran. Hak mengubah scan diperiksa fungsi `lock_inspection_grant` di database. Approve, Flag, dan tagihan diperiksa `is_supervisor` di `reviews.py`, dan tarif di `rates.py`. Tombol yang disembunyikan di halaman hanya untuk memudahkan, bukan pengamannya.
 
@@ -274,7 +274,7 @@ stateDiagram-v2
 
 - Operator tidak bisa mengganti keputusan **ditagih** dari supervisor. Tetapi kalau operator mengubah data kerusakannya, keputusan itu batal dan supervisor harus memutuskan lagi.
 - Mengirim `review: null` membatalkan keputusan sebuah kerusakan.
-- Scan percobaan bisa dibatalkan lewat SQL dengan mengubah `status` menjadi `CANCELLED`, dan dicatat di `audit_events`. Scan itu hilang dari semua halaman, tetapi datanya tetap ada. Pembatalan tidak bisa dikembalikan, dan scan yang sudah `APPROVED` tidak bisa dibatalkan.
+- Admin bisa menghapus scan dari **History** atau **Gate inspection**. `status`-nya menjadi `CANCELLED`, dan dicatat di `audit_events`. Scan itu hilang dari semua halaman, tetapi data dan fotonya tetap ada. Pembatalan tidak bisa dikembalikan, dan scan yang sudah `APPROVED` tidak bisa dibatalkan.
 - Permintaan yang tidak sesuai hak dijawab `403`, dan tidak ada yang tersimpan.
 
 ## Alamat API backend
@@ -289,6 +289,7 @@ stateDiagram-v2
 | POST | `/api/inspections` | Simpan scan |
 | GET | `/api/inspections` | Riwayat scan |
 | PATCH | `/api/inspections/{id}` | Koreksi nomor, tipe, dan plat |
+| DELETE | `/api/inspections/{id}` | Hapus scan yang belum disetujui (`CANCELLED`). Hanya admin |
 | POST | `/api/inspections/{id}/defects` | Tambah kotak kerusakan |
 | PATCH, DELETE | `/api/inspections/{id}/defects/{defect_id}` | Ubah atau hapus kerusakan, simpan keputusan |
 | POST | `/api/inspections/{id}/status` | Approve atau Flag, hanya supervisor |
@@ -456,7 +457,6 @@ Dari dokumen *Database Design & Data Architecture*:
 |---|---|
 | Laporan EIR yang dibekukan saat Approve | Tabel `eir_reports` sudah ada, tetapi belum dipakai. Laporan dihitung ulang dari data scan, yang sudah terkunci, dan versi tarifnya |
 | Revisi scan yang sudah disetujui | Belum ada. Kalau ada yang salah setelah Approve, harus scan ulang |
-| Membatalkan scan | Status `CANCELLED` ada di database, tetapi belum ada tombolnya |
 | Kunjungan kontainer (`container_visits`) | Belum dipakai. Scan masuk dan keluar dipasangkan lewat nomor kontainer |
 | Verifikasi ukuran oleh supervisor | Belum ada. Aplikasi hanya mencatat siapa yang mengukur |
 

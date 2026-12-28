@@ -245,6 +245,7 @@ Selain dashboard dan menu khusus admin atau supervisor, halamannya sama untuk se
 | Memutuskan wajar atau ditagih | Tidak | Ya | Tidak |
 | Membuka **Approvals** | Tidak | Ya | Ya, hanya melihat |
 | Approve dan Flag | Tidak | Ya | Tidak |
+| Menghapus scan yang belum disetujui | Tidak | Tidak | Ya |
 | Mengubah harga | Tidak, hanya melihat | Tidak, hanya melihat | Ya |
 | Mengelola akun | Tidak | Tidak | Ya |
 | Mengatur kamera CCTV | Tidak | Tidak | Ya |
@@ -271,6 +272,15 @@ Semua perubahan berikut **langsung tersimpan** ke database, tanpa tombol simpan 
 - **Approve** mengunci scan sebagai bukti. **Setelah itu scan tidak bisa diubah lagi**, termasuk oleh admin. Kerusakan yang belum diputuskan memakai saran aplikasi, dan jumlahnya disebutkan sebelum Anda menyetujui.
 
 Nama petugas dan waktunya tercatat di setiap perubahan.
+
+### Menghapus scan (admin)
+
+1. Buka **History**, atau buka scannya di **Gate inspection**.
+2. Klik **Delete**, lalu **Delete scan**.
+
+- Scan hilang dari semua halaman untuk semua akun, dan tidak dipakai lagi untuk perbandingan. Aplikasi tidak punya tombol untuk mengembalikannya.
+- Foto dan datanya tetap tersimpan di database sebagai jejak, bersama nama admin yang menghapusnya.
+- Scan yang sudah **Approved** tidak bisa dihapus, karena sudah menjadi bukti.
 
 ### Menambah akun (admin)
 

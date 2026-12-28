@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, Check, FileText, GitCompare, ImageOff, Maximize2, MessageSquare, Minimize2, Plus } from "lucide-react";
+import { AlertTriangle, Check, FileText, GitCompare, ImageOff, Maximize2, MessageSquare, Minimize2, Plus, Trash2 } from "lucide-react";
 import { useScanner } from "@/context/ScannerContext";
 import { useSession } from "@/lib/auth";
 import { ConditionSummary } from "@/components/Condition";
@@ -325,8 +325,9 @@ function RecentScans({ activeId }: { activeId: string }) {
 }
 
 export default function GateInspectionPage() {
-	const { inspections, loadState, activeInspection: scan, setActiveInspectionId, activeViewMode } = useScanner();
-	const canUpload = useSession()?.roles.some((r) => r !== "Admin");
+	const { inspections, loadState, activeInspection: scan, setActiveInspectionId, activeViewMode, deleteInspection } = useScanner();
+	const roles = useSession()?.roles;
+	const canUpload = roles?.some((r) => r !== "Admin");
 	if (inspections.length === 0) return <NoScans state={loadState} />;
 
 	const picker = (
@@ -379,6 +380,17 @@ export default function GateInspectionPage() {
 						<FileText className='w-4 h-4' />
 						Survey report
 					</Link>
+					{roles?.includes("Admin") && (
+						<button
+							type='button'
+							onClick={() => deleteInspection(scan.id)}
+							disabled={locked}
+							title={locked ? "Approved scans are evidence and cannot be deleted" : undefined}
+							className={btn.secondary}>
+							<Trash2 className='w-4 h-4' />
+							Delete
+						</button>
+					)}
 				</div>
 			</div>
 

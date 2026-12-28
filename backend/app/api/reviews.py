@@ -171,6 +171,35 @@ async def correct_number(inspection_id: uuid.UUID, body: NumberPatch, request: R
     return {"status": "saved"}
 
 
+@router.delete("")
+async def delete_scan(inspection_id: uuid.UUID, request: Request, user: dict = Depends(get_current_user)):
+    """Hapus scan dari semua halaman. Baris dan fotonya tetap ada di database sebagai jejak."""
+    sites = [g["site_id"] for g in user["grants"] if g["role_code"] == "ADMIN"]
+    if not sites:
+        raise HTTPException(status_code=403, detail="Hanya admin yang boleh menghapus scan")
+    async with request.app.state.db_pool.connection() as conn:
+        cursor = await conn.execute(
+            """SELECT id, site_id, status, container_number, stage FROM inspections
+            WHERE id = %s AND site_id = ANY(%s) AND status <> 'CANCELLED' FOR UPDATE""",
+            (inspection_id, sites),
+        )
+        scan = await cursor.fetchone()
+        if scan is None:
+            raise HTTPException(status_code=404, detail="Scan tidak ditemukan")
+        if scan["status"] == "APPROVED":  # database juga menolaknya
+            raise HTTPException(status_code=409, detail="Scan yang sudah disetujui adalah bukti dan tidak bisa dihapus")
+        # Sekaligus dalam satu perintah, karena setelah CANCELLED database mengunci barisnya
+        await conn.execute(
+            """UPDATE inspections SET status = 'CANCELLED', resource_version = resource_version + 1,
+                updated_at = statement_timestamp() WHERE id = %s""",
+            (scan["id"],),
+        )
+        await record(conn, scan, user, "CANCELLED",
+                     {"status": [scan["status"], "CANCELLED"], "container_number": scan["container_number"],
+                      "stage": scan["stage"]})
+    return {"status": "deleted"}
+
+
 @router.post("/defects", status_code=201)
 async def add_marker(inspection_id: uuid.UUID, body: MarkerIn, request: Request,
                      user: dict = Depends(get_current_user)):
