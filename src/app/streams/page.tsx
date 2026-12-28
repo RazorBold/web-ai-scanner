@@ -118,7 +118,7 @@ function Cctv({ at }: { at: number | null }) {
       {status?.connected && (
         <p className="text-sm text-ink-2">
           {status.scanning
-            ? 'Automatic scanning is on. Containers that pass are checked and saved by themselves, then wait in Approvals.'
+            ? 'Automatic scanning is on. Containers that pass are checked and saved by themselves, then wait for a supervisor.'
             : 'Automatic scanning is off. Use Take pictures when a container passes.'}
         </p>
       )}

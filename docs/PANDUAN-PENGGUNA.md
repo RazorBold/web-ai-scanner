@@ -49,9 +49,9 @@ Halaman **Dashboard** berbeda untuk setiap peran:
 
 Akun yang admin sekaligus supervisor punya dua tab di atas dashboard untuk berpindah. Semua perannya tertulis di kanan atas, di bawah nama.
 
-Admin yang bukan supervisor tidak melihat menu **Approvals**, **CCTV**, **Upload photos**, dan **Messages**, karena tidak punya hak di sana.
+Menu **Approvals** hanya ada untuk supervisor dan admin. Admin yang bukan supervisor tidak melihat menu **CCTV**, **Upload photos**, dan **Messages**, karena tidak punya hak di sana.
 
-## 2. Scan dengan mengunggah foto
+## 2. Scan dengan foto atau video
 
 Cara ini untuk mencoba AI, atau kalau pemindai otomatisnya mati.
 
@@ -59,7 +59,7 @@ Siapkan empat foto: belakang (**Rear end**), kiri (**Left side**), kanan (**Righ
 
 1. Buka **Upload photos**.
 2. Mulai dari **Rear end**, karena nomor kontainer, tipe, dan plat dibaca dari foto ini.
-3. Klik **Choose a photo**, pilih fotonya, lalu klik **Analyse photo**.
+3. Klik **Choose a photo or video**, pilih fotonya, lalu klik **Analyse photo**.
 4. Periksa kolom di sebelah kanan. Perbaiki kalau ada yang salah baca.
    Tiang pintu juga ditandai di foto: hijau untuk lurus, merah untuk bengkok, kuning untuk cek manual.
    Di bawah foto, kondisi tiap tiang tertulis dari kiri ke kanan. Kalau AI salah, betulkan di situ **sebelum disimpan**, karena setelah itu tidak bisa diubah.
@@ -73,6 +73,18 @@ Kalau berhasil, Anda pindah ke halaman **Gate inspection** dan scan tadi langsun
 > **Jangan refresh atau menutup halaman sebelum langkah 8.** Foto dan hasil analisis baru masuk database setelah tombol terakhir diklik.
 
 Nomor kontainer harus 4 huruf dan 7 angka. Tulisan **Check digit matches** berarti angka terakhirnya cocok dengan rumus standar ISO 6346. Kalau tidak cocok, scan tidak bisa disimpan. Bandingkan lagi dengan foto, lalu betulkan.
+
+### Mencoba dengan video
+
+Kotak **Choose a photo or video** juga menerima video MP4, WEBM, atau MOV. Yang diperiksa AI adalah satu gambar dari video itu untuk setiap sisi.
+
+1. Pilih videonya, lalu putar dan jeda saat sisi yang diminta terlihat jelas.
+2. Kalau gambarnya buram, klik **Find a sharper one nearby**. Tombol panah menggeser video 0,1 detik.
+3. Klik **Analyse this picture**. Selanjutnya sama seperti foto.
+
+Setelah satu sisi disimpan, videonya tetap terbuka, jadi sisi berikutnya bisa diambil dari video yang sama. Kalau setiap sisi punya video sendiri, pilih video berikutnya. Untuk mengganti gambar, klik **Choose another picture from the video**.
+
+Videonya tidak dikirim ke server dan tidak disimpan; hanya gambar yang Anda pilih.
 
 ## 3. Lihat hasil
 
@@ -92,13 +104,13 @@ Kerusakan ditandai dengan **kotak**, karena model AI yang sekarang hanya mengiri
 | **Entry vs exit** | Membandingkan foto saat keluar dan saat kembali |
 | **Survey reports** | Laporan lengkap. Data, daftar kerusakan, foto, dan tanda tangan saat masuk dan keluar ditampilkan bersama sebagai bukti. Yang belum di-scan ditulis **Not scanned yet**. Fotonya bisa dicetak dengan tanda kerusakan (**Marked**), tanpa tanda (**Without markers**), atau keduanya (**Both**). Klik **Print or save PDF** untuk mencetak |
 | **Repair rates** | Harga yang dipakai untuk perkiraan biaya |
-| **Approvals** | Scan yang menunggu disetujui supervisor, dan yang di-flag |
+| **Approvals** | Khusus supervisor dan admin: scan yang menunggu disetujui, dan yang di-flag |
 | **CCTV** | Menonton gate, mengambil gambar untuk diperiksa, dan memutar ulang rekaman |
 | **Accounts** | Khusus admin: menambah petugas dan supervisor, mengganti password, dan menonaktifkan akun |
 | **Camera setup** | Khusus admin: menyambungkan kamera CCTV, memilih kondisi cuaca, dan kalibrasi ukuran |
 | **Messages** | Pesan antara petugas dan supervisor |
 | **Sync & rates** | Apa saja yang sedang tersambung (database dan CCTV), dan versi harga yang dipakai |
-| Ikon lonceng | Untuk semua akun: scan yang punya kerusakan atau tiang bengkok dan belum direview, termasuk yang bertambah rusak. Scan tanpa temuan tidak muncul di sini; semua yang menunggu ada di **Approvals**. Petugas juga diberi tahu saat scan miliknya di-approve atau di-flag. Tanda sudah dibaca mengikuti akun, jadi sama di semua perangkat |
+| Ikon lonceng | Untuk semua akun: scan yang punya kerusakan atau tiang bengkok dan belum direview, termasuk yang bertambah rusak. Scan tanpa temuan tidak muncul di sini; supervisor melihat semua yang menunggu di **Approvals**. Petugas juga diberi tahu saat scan miliknya di-approve atau di-flag. Tanda sudah dibaca mengikuti akun, jadi sama di semua perangkat |
 
 **Entry vs exit** perlu dua scan dari kontainer yang sama: **At exit** saat berangkat, lalu **At entry** saat kembali. Scan yang lebih lama menjadi **Before**, yang lebih baru menjadi **After**. Kalau urutannya terbalik, aplikasi tetap membandingkannya.
 
@@ -195,21 +207,20 @@ flowchart LR
     D -- Sudah --> F[Approve, scan terkunci]
 ```
 
-Semua scan yang belum disetujui ada di menu **Approvals**, yang paling lama di atas:
+Semua scan yang belum disetujui ada di menu **Approvals**, yang paling lama di atas. Menu ini hanya untuk supervisor dan admin. Admin yang bukan supervisor bisa melihat daftarnya, tetapi tidak bisa menyetujui.
 
-| | Supervisor | Petugas |
-|---|---|---|
-| Isinya | Semua scan di deponya | Scan miliknya dan scan dari CCTV |
-| Angka di menu | Scan yang menunggu disetujui | Scan yang perlu dibetulkan: di-flag, atau nomornya belum benar |
+Petugas tidak punya menu ini. Scan yang harus dibetulkan, yaitu yang di-flag atau yang nomornya belum benar, ada di **Dashboard**.
+
+Untuk supervisor:
 
 1. Buka **Approvals**, lalu klik **Review** di scan yang mau diperiksa.
 2. Cocokkan foto, nomor, dan kerusakannya.
 3. Kalau AI menandai sesuatu yang bukan kerusakan, hapus kotaknya lewat **Edit markers**.
 4. Klik **Approve** atau **Flag** di bagian atas **Gate inspection**. Sebelum disetujui, aplikasi bertanya sekali lagi; klik **Approve scan** untuk melanjutkan.
 
-Angkanya berkurang setelah scan diputuskan, bukan setelah dibuka. Admin yang bukan supervisor tidak punya menu ini.
+Angka di menu berkurang setelah scan diputuskan, bukan setelah dibuka.
 
-Selain dashboard, halamannya sama untuk semua akun. Yang berbeda adalah haknya:
+Selain dashboard dan menu khusus admin atau supervisor, halamannya sama untuk semua akun. Yang berbeda adalah haknya:
 
 | | Petugas (operator) | Supervisor | Admin |
 |---|---|---|---|
@@ -218,6 +229,7 @@ Selain dashboard, halamannya sama untuk semua akun. Yang berbeda adalah haknya:
 | Mengoreksi scan | Yang dibuatnya sendiri dan yang dari CCTV | Semua scan di deponya | Tidak |
 | Memutuskan tidak ditagih | Scan yang dibuatnya sendiri dan yang dari CCTV | Semua scan di deponya | Tidak |
 | Memutuskan wajar atau ditagih | Tidak | Ya | Tidak |
+| Membuka **Approvals** | Tidak | Ya | Ya, hanya melihat |
 | Approve dan Flag | Tidak | Ya | Tidak |
 | Mengubah harga | Tidak, hanya melihat | Tidak, hanya melihat | Ya |
 | Mengelola akun | Tidak | Tidak | Ya |
@@ -306,6 +318,7 @@ Harga baru berlaku untuk scan berikutnya. **Scan lama tetap memakai harga saat s
 
 | Yang muncul | Yang dilakukan |
 |---|---|
+| "This browser cannot play the video" | Simpan videonya sebagai MP4 (H.264), lalu pilih lagi |
 | Halaman tidak bisa dibuka | Pastikan perangkat terhubung ke jaringan atau VPN yang sama dengan server |
 | "That username and password do not match" | Periksa username dan password, atau minta bantuan admin |
 | "Too many failed attempts for this account" | Tunggu lima menit, lalu coba lagi. Kalau lupa password, minta bantuan admin |

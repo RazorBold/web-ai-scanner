@@ -35,13 +35,12 @@ export function OperatorDashboard() {
         </Figures>
         <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
           <div className="space-y-4">
-            <TaskList primary title="Correct these" tasks={fix} action="Correct" empty="Nothing to correct." more={{ href: '/approvals', label: 'Approvals' }} />
+            <TaskList primary title="Correct these" tasks={fix} action="Correct" empty="Nothing to correct." />
             <TaskList
               title="Waiting for a supervisor"
               tasks={ready.map((scan) => ({ scan, why: 'You can still correct it until it is approved.' }))}
               action="Open"
               empty="None of your scans are waiting."
-              more={{ href: '/approvals', label: 'Approvals' }}
             />
           </div>
           <GateCameras />

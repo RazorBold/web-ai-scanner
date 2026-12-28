@@ -26,6 +26,7 @@ import type {
 } from "@/types/cdd";
 
 import { ImageFrame } from "@/components/ImageFrame";
+import { VideoPicker } from "@/components/VideoPicker";
 import { getShots, setShots, subscribeShots, type CameraInfo, type Shots } from "@/lib/cameras";
 import { mapIsoCodeMeta, validateIso6346 } from "@/lib/iso6346";
 import { BAR_STATUS, toLockingBars, type DetectedBar } from "@/lib/locking-bars";
@@ -524,6 +525,8 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 
 	// Foto unggahan
 	const [photo, setPhoto] = useState<UploadedPhoto | null>(null);
+	// Video uji coba. Tetap terpasang setelah satu sisi disimpan, supaya sisi berikutnya bisa diambil dari video yang sama
+	const [video, setVideo] = useState<{ file: File; url: string; time: number } | null>(null);
 
 	// Status dan hasil analisis
 	const [scanning, setScanning] = useState(false);
@@ -595,10 +598,18 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 
 	const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
 		const file = e.target.files?.[0];
+		e.target.value = ""; // supaya file yang sama bisa dipilih lagi
 		if (!file) return;
 
+		if (file.type.startsWith("video/")) {
+			resetPhotoAndAnalysis();
+			if (video) URL.revokeObjectURL(video.url);
+			setVideo({ file, url: URL.createObjectURL(file), time: 0 });
+			return;
+		}
+
 		if (!file.type.startsWith("image/")) {
-			setOcrError("Choose a picture file: JPG, PNG or WEBP.");
+			setOcrError("Choose a picture (JPG, PNG or WEBP) or a video (MP4, WEBM or MOV).");
 			return;
 		}
 
@@ -623,6 +634,15 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 		probe.src = url;
 	};
 
+	/** Pakai satu gambar dari video, lalu langsung diperiksa. */
+	const analyseVideoPicture = async (file: File, time: number) => {
+		setVideo((v) => v && { ...v, time });
+		const { width, height } = await createImageBitmap(file);
+		const next = { file, url: URL.createObjectURL(file), width, height };
+		setPhoto(next);
+		await analyse(next, side);
+	};
+
 	/* ---------------- Langkah 1: Analisis foto ---------------- */
 
 	const handleRunScan = (e: React.FormEvent) => {
@@ -635,7 +655,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 		}
 
 		if (!photo) {
-			setOcrError("Choose a photo first.");
+			setOcrError(video ? "Choose a picture from the video first." : "Choose a photo or video first.");
 			return;
 		}
 
@@ -929,7 +949,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 		<div className='space-y-5'>
 			<PageHeader
 				title='Upload photos'
-				description='Test the AI on photos, one side at a time. Start with the rear end: it fills in the container number, ISO code and plate.'
+				description='Test the AI on photos or a video, one side at a time. Start with the rear end: it fills in the container number, ISO code and plate.'
 			/>
 
 			{shots && (
@@ -990,7 +1010,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 				<div className={`lg:col-span-7 ${panel} p-4 space-y-4`}>
 					<div>
 						<div className='text-sm font-semibold text-ink mb-2'>
-							Photo preview
+							{video && !photo ? "Video" : "Photo preview"}
 						</div>
 						{photo ? (
 							<ImageFrame
@@ -999,6 +1019,19 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 								width={photo.width}
 								height={photo.height}
 								rounded='rounded-lg'
+							/>
+						) : video ? (
+							<VideoPicker
+								key={video.url}
+								url={video.url}
+								name={video.file.name}
+								start={video.time}
+								sideLabel={SIDE_LABEL[side].toLowerCase()}
+								onPick={(file, time) => void analyseVideoPicture(file, time)}
+								onUnreadable={() => {
+									setVideo(null);
+									setOcrError("This browser cannot play the video. Save it as MP4 (H.264) and try again.");
+								}}
 							/>
 						) : (
 							<div className='aspect-video bg-yard rounded-lg border-2 border-dashed border-line-strong flex flex-col items-center justify-center gap-3 text-center p-6'>
@@ -1017,21 +1050,27 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 						)}
 					</div>
 
+					{video && photo && !scanning && (
+						<button type='button' onClick={resetPhotoAndAnalysis} className={btn.secondary}>
+							Choose another picture from the video
+						</button>
+					)}
+
 					<label className='flex items-center gap-4 rounded-lg border-2 border-dashed border-line-strong hover:border-harbor bg-yard p-4 cursor-pointer transition-colors focus-within:border-harbor'>
 						<span className='w-10 h-10 rounded-md bg-harbor-50 text-harbor flex items-center justify-center shrink-0'>
 							<Upload className='w-5 h-5' />
 						</span>
 						<span>
 							<span className='block font-semibold text-ink'>
-								Choose a photo
+								{video ? "Choose another photo or video" : "Choose a photo or video"}
 							</span>
 							<span className='block text-sm text-ink-3'>
-								JPG, PNG or WEBP. One side per photo.
+								JPG, PNG, WEBP, MP4, WEBM or MOV. A video stays on this computer; only the pictures you choose are analysed.
 							</span>
 						</span>
 						<input
 							type='file'
-							accept='image/jpeg,image/png,image/webp'
+							accept='image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime'
 							onChange={handleFileChange}
 							className='sr-only'
 						/>
@@ -1205,7 +1244,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 								Re-analyse photo
 							</button>
 						</div>
-					) : (
+					) : video && !photo ? null : (
 						<button
 							type='submit'
 							disabled={scanning}
@@ -1245,7 +1284,9 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 					<p className='text-sm text-ink-3'>
 						{allSidesCompleted
 							? "All four sides are done. Finish the inspection to save it."
-							: "The AI reads the number and marks visible damage. Check its result before saving each side."}
+							: video && !photo
+								? "Pause the video on a clear picture and analyse it. Then check the result here."
+								: "The AI reads the number and marks visible damage. Check its result before saving each side."}
 					</p>
 				</div>
 			</form>

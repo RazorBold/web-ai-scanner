@@ -39,8 +39,8 @@ export function TaskList({ title, tasks, action, empty, primary = false, to = 'i
   /** The list this person came for. */
   primary?: boolean;
   to?: 'inspection' | 'compare';
-  /** Where the complete list is. */
-  more: { href: string; label: string };
+  /** Where the complete list is. Without it, everything is shown here. */
+  more?: { href: string; label: string };
 }) {
   const router = useRouter();
   const { setActiveInspectionId } = useScanner();
@@ -52,13 +52,13 @@ export function TaskList({ title, tasks, action, empty, primary = false, to = 'i
     <Box
       title={`${title} (${tasks.length})`}
       bodyClassName="p-0"
-      action={<Link href={more.href} className={btn.ghost}>{more.label}<ArrowRight className="h-4 w-4" /></Link>}
+      action={more && <Link href={more.href} className={btn.ghost}>{more.label}<ArrowRight className="h-4 w-4" /></Link>}
     >
       {tasks.length === 0 ? (
         <p className="px-4 py-10 text-center text-sm text-ink-2">{empty}</p>
       ) : (
         <ul className="divide-y divide-line">
-          {tasks.slice(0, SHOWN).map(({ scan, why }, i) => (
+          {tasks.slice(0, more ? SHOWN : undefined).map(({ scan, why }, i) => (
             <li key={scan.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
               <div className="w-44 shrink-0">
                 <ContainerMark id={scan.containerId} size="sm" />
@@ -78,7 +78,7 @@ export function TaskList({ title, tasks, action, empty, primary = false, to = 'i
           ))}
         </ul>
       )}
-      {tasks.length > SHOWN && (
+      {more && tasks.length > SHOWN && (
         <p className="border-t border-line px-4 py-2.5 text-sm text-ink-3">{tasks.length - SHOWN} more in {more.label}.</p>
       )}
     </Box>

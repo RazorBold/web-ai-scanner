@@ -171,13 +171,14 @@ Tarif disimpan di tabel `rate_versions`. Setiap perubahan menjadi versi baru, da
 6. **Tarif.** Tersimpan per versi di database.
 7. **Pesan, alert, dan CCTV.** Termasuk lampiran, balasan, hapus pesan, video live, dan putar ulang.
 8. **Pemindai otomatis.** Kontainer yang lewat di CCTV dipindai dan disimpan sendiri. Sudah terpasang, menunggu kamera.
-9. **Approvals.** Daftar scan yang menunggu disetujui atau perlu dibetulkan.
+9. **Approvals.** Daftar scan yang menunggu disetujui. Hanya untuk supervisor, dan admin untuk melihat saja. Yang perlu dibetulkan operator ada di dashboard-nya.
 10. **Frontend.** Supabase dilepas. Alert contoh, kamera contoh, antrean sync, integrasi, dan foto sampel dihapus.
 11. **Tampilan baru.** Semua halaman memakai satu gaya dan komponen bersama, halaman **Gate inspection** dibagi tiga, dan ada halaman **Sync & rates**. Backend, alamat API, dan tabel tidak berubah, jadi pemasangannya cukup mengganti frontend.
 12. **Dashboard per peran.** Halaman pertama berbeda untuk operator, supervisor, dan admin. Halaman **Gate inspection** pindah dari `/` ke `/inspection`.
 13. **Kelola akun.** Admin menambah operator dan supervisor, mengganti password, dan menonaktifkan akun dari halaman **Accounts**.
 14. **Atur kamera.** Admin menyambungkan CCTV, memilih kondisi cuaca, dan mengalibrasi ukuran dari halaman **Camera setup**. Sudah terpasang, menunggu kamera.
-15. **Pemasangan.** Frontend, backend, server video, dan pemindai berjalan sebagai container Docker.
+15. **Uji coba dengan video.** Di **Upload photos**, gambar diambil dari video di browser, lalu diperiksa seperti foto biasa. Videonya tidak diunggah.
+16. **Pemasangan.** Frontend, backend, server video, dan pemindai berjalan sebagai container Docker.
 
 ### Perubahan tabel `defects`
 
@@ -344,6 +345,7 @@ Semua tabel ada di skema `scanner`.
 | `src/components/AppShell.tsx` | Header, menu, dan lonceng |
 | `src/components/dashboard/` | Dashboard operator, supervisor, dan admin. `src/app/page.tsx` memilihnya menurut peran di sesi login |
 | `src/components/inspection/` | Bagian-bagian halaman **Gate inspection** |
+| `src/components/VideoPicker.tsx` | Memutar video dan mengambil satu gambar darinya untuk diperiksa |
 | `src/components/Dialog.tsx` | Pertanyaan sebelum tindakan yang tidak bisa dibatalkan: `if (await ask({...}))` |
 | `src/components/DamageOutline.tsx` | Garis tepi kerusakan dari model segmentasi. Hanya tampil kalau `polygon` di `DefectItem` terisi. Backend belum mengirim dan menyimpannya |
 | `src/context/ScannerContext.tsx` | Data scan yang dipakai semua halaman |

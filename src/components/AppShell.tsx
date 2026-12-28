@@ -54,7 +54,7 @@ const NAV_ITEMS = [
 
 const ADMIN_ONLY = ['/accounts', '/cameras'];
 /** Pages an account that is only an admin has no rights for. */
-const GATE_ONLY = ['/approvals', '/streams', '/scan', '/messages'];
+const GATE_ONLY = ['/streams', '/scan', '/messages'];
 
 function isActive(pathname: string, href: string) {
   return href === '/' ? pathname === '/' : pathname.startsWith(href);
@@ -172,12 +172,14 @@ function Footer() {
 function NavLinks({ pathname, onNavigate, slim = false }: { pathname: string; onNavigate?: () => void; /** The sidebar, which can shrink to icons. */ slim?: boolean }) {
   const session = useSession();
   const { inspections } = useScanner();
-  const { waiting, unread, flagged } = approvalQueue(inspections, session);
-  // What this person has to act on: decide as a supervisor, correct as an operator.
-  const todo = session?.supervisor ? waiting.length : flagged.length + unread.length;
+  // Only a supervisor can decide, so only they get a number to work through.
+  const todo = session?.supervisor ? approvalQueue(inspections, session).waiting.length : 0;
   const gate = session?.roles.some((r) => r !== 'Admin');
   const admin = session?.roles.includes('Admin');
-  const items = NAV_ITEMS.filter((n) => (ADMIN_ONLY.includes(n.href) ? admin : gate || !GATE_ONLY.includes(n.href)));
+  const items = NAV_ITEMS.filter((n) => {
+    if (n.href === '/approvals') return admin || session?.supervisor;
+    return ADMIN_ONLY.includes(n.href) ? admin : gate || !GATE_ONLY.includes(n.href);
+  });
   return (
     <ul className="space-y-0.5">
       {items.map((item) => {
@@ -200,7 +202,7 @@ function NavLinks({ pathname, onNavigate, slim = false }: { pathname: string; on
               {item.href === '/approvals' && todo > 0 && (
                 <span className={`${slim ? 'side-badge' : 'ml-auto'} flex h-5 min-w-5 items-center justify-center rounded bg-brand px-1 text-xs font-bold text-white`}>
                   {todo}
-                  <span className="sr-only">{session?.supervisor ? ' waiting for approval' : ' to correct'}</span>
+                  <span className="sr-only"> waiting for approval</span>
                 </span>
               )}
             </Link>
