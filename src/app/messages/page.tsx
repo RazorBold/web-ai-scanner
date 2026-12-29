@@ -43,8 +43,7 @@ interface Draft {
 function Chat({ contact, scanId, onBack, onScanUsed, onChanged }: {
   contact: Contact;
   scanId: string | null;
-  /** Kosong kalau daftar orangnya hanya satu, jadi tidak ada tempat untuk kembali. */
-  onBack?: () => void;
+  onBack: () => void;
   onScanUsed: () => void;
   /** Pesan baru saja dikirim atau dihapus, jadi urutan daftar orang ikut berubah. */
   onChanged: () => void;
@@ -205,11 +204,9 @@ function Chat({ contact, scanId, onBack, onScanUsed, onChanged }: {
       }}
     >
       <header className="flex h-16 shrink-0 items-center gap-3 border-b border-line px-4">
-        {onBack && (
-          <button type="button" onClick={onBack} className="-ml-2 rounded-md p-2 text-ink-2 md:hidden" aria-label="Back to people">
-            <ArrowLeft className="h-5 w-5" />
-          </button>
-        )}
+        <button type="button" onClick={onBack} className="-ml-2 rounded-md p-2 text-ink-2 md:hidden" aria-label="Back to chats">
+          <ArrowLeft className="h-5 w-5" />
+        </button>
         <Avatar name={contact.display_name} />
         <div className="min-w-0">
           <h2 className="truncate font-semibold">{contact.display_name}</h2>
@@ -396,10 +393,10 @@ function MessagesContent() {
 
   const to = params.get('to');
   const scanId = params.get('scan');
-  // Dibuka sendiri hanya kalau cuma ada satu orang, supaya pesan tidak salah kirim
-  const selected = contacts?.find((c) => c.id === to) ?? (contacts?.length === 1 ? contacts[0] : undefined);
+  const selected = contacts?.find((c) => c.id === to);
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = contacts?.filter((c) => words.every((w) => c.display_name.toLowerCase().includes(w)));
+  // Tanpa pencarian hanya percakapan yang sudah ada. Orang lain muncul setelah namanya dicari.
+  const shown = contacts?.filter((c) => (words.length > 0 ? words.every((w) => c.display_name.toLowerCase().includes(w)) : c.last_at));
   const go = (contactId: string | null, scan: string | null) => {
     const query = new URLSearchParams();
     if (contactId) query.set('to', contactId);
@@ -426,16 +423,21 @@ function MessagesContent() {
                 className={`${field} !pl-9`}
               />
             </label>
-            <ul className="min-h-0 flex-1 divide-y divide-line overflow-y-auto" aria-label="People">
+            <ul className="min-h-0 flex-1 divide-y divide-line overflow-y-auto" aria-label={words.length > 0 ? "People found" : "Chats"}>
               {contacts === null && <li className="p-4 text-sm text-ink-3">Loading people…</li>}
               {contacts && shown?.length === 0 && (
-                <li className="p-4 text-sm text-ink-2">Nobody you can message has that name.</li>
+                <li className="p-4 text-sm text-ink-2">
+                  {words.length > 0 ? 'Nobody you can message has that name.' : 'No chats yet. Search for a name to start one.'}
+                </li>
               )}
               {shown?.map((c) => (
                 <li key={c.id}>
                   <button
                     type="button"
-                    onClick={() => go(c.id, scanId)}
+                    onClick={() => {
+                      setSearch('');
+                      go(c.id, scanId);
+                    }}
                     aria-current={c.id === selected?.id ? 'true' : undefined}
                     className={`flex w-full items-center gap-3 px-3 py-3 text-left transition-colors ${c.id === selected?.id ? 'bg-harbor-50' : 'hover:bg-yard'}`}
                   >
@@ -464,12 +466,12 @@ function MessagesContent() {
               key={selected.id}
               contact={selected}
               scanId={scanId}
-              onBack={contacts?.length === 1 ? undefined : () => go(null, null)}
+              onBack={() => go(null, null)}
               onScanUsed={() => scanId && go(selected.id, null)}
               onChanged={() => setChanges((n) => n + 1)}
             />
           ) : (
-            <p className="hidden items-center justify-center bg-yard text-sm text-ink-3 md:flex">Choose a person to read or write messages.</p>
+            <p className="hidden items-center justify-center bg-yard text-sm text-ink-3 md:flex">Choose a chat, or search for a name to start one.</p>
           )}
         </div>
       )}
