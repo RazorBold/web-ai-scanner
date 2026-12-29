@@ -60,6 +60,7 @@ Siapkan empat foto: belakang (**Rear end**), kiri (**Left side**), kanan (**Righ
 1. Buka **Upload photos**.
 2. Mulai dari **Rear end**, karena nomor kontainer, tipe, dan plat dibaca dari foto ini.
 3. Klik **Choose a photo or video**, pilih fotonya, lalu klik **Analyse photo**.
+   Garis putih menunjukkan kontainer yang ditemukan AI. Kalau garisnya meleset atau tidak ada, klik **Correct container corners** atau **Mark container corners**, geser keempat titik ke sudut kontainer, lalu klik **Analyse photo** lagi. Ukuran dan pencocokan kerusakan jadi lebih tepat.
 4. Periksa kolom di sebelah kanan. Perbaiki kalau ada yang salah baca.
    Tiang pintu juga ditandai di foto: hijau untuk lurus, merah untuk bengkok, kuning untuk cek manual.
    Di bawah foto, kondisi tiap tiang tertulis dari kiri ke kanan. Kalau AI salah, betulkan di situ **sebelum disimpan**, karena setelah itu tidak bisa diubah.
@@ -332,7 +333,8 @@ Harga baru berlaku untuk scan berikutnya. **Scan lama tetap memakai harga saat s
 
 - **Kerusakan** adalah temuan AI, jadi tetap perlu diperiksa orang. AI bisa menemukan kerusakan di satu gambar, tetapi melewatkannya di gambar lain dari kontainer yang sama. AI juga bisa menandai benda di luar kontainer, misalnya atap bangunan di belakangnya. Selalu lihat isi kotaknya, bukan hanya jumlahnya. Temuan dengan keyakinan rendah juga ditampilkan, jadi hapus tanda yang keliru lewat **Edit markers**.
 - **Tiang pintu** hanya info tambahan. Model masih sering menilai tiang bengkok sebagai lurus, jadi selalu periksa langsung.
-- **Luas dan panjang** diperkirakan dari ukuran kotak di foto. Hasilnya lebih tepat kalau kameranya sudah dikalibrasi. Kalau sudah diukur langsung, isi luasnya dalam cm² di **Entry vs exit**, kolom **Size**. Untuk penyok, dalamnya (mm) juga bisa diisi di sana. Keparahan dan harganya ikut dihitung ulang. Kosongkan untuk kembali ke perkiraan.
+- **Lubang** baru dari AI belum ditagih, karena modelnya masih uji coba. Supervisor memeriksa fotonya, lalu klik **Confirm hole** di **Entry vs exit**. Kalau scan disetujui tanpa konfirmasi, lubang itu tidak ditagih.
+- **Luas dan panjang** diperkirakan dari ukuran kotak di foto. Hasilnya lebih tepat kalau sudut kontainernya diketahui atau kameranya sudah dikalibrasi. Kalau sudah diukur langsung, isi luasnya dalam cm² di **Entry vs exit**, kolom **Size**. Untuk penyok, dalamnya (mm) juga bisa diisi di sana. Keparahan dan harganya ikut dihitung ulang. Kosongkan untuk kembali ke perkiraan.
 - **Biaya** adalah luas × harga per cm² × faktor keparahan. Rumusnya ditulis di bawah setiap harga. Selama tertulis **example prices**, jangan dipakai untuk menagih.
 - **Label "New"** adalah saran: di foto Before tidak ada kerusakan sejenis di tempat yang kira-kira sama. Sudut foto yang berbeda bisa membuatnya keliru, jadi betulkan di kolom **Since** kalau perlu. **Not compared** berarti belum ada scan pembanding.
 - **Tingkat keparahan** penyok dan karat dihitung dari perkiraan luas. Jenis lain selalu mulai dari Minor. Scan lama tetap memakai tingkat yang dulu.

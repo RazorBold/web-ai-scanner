@@ -34,6 +34,7 @@ from app.api.inspections import CCTV_LOGIN, InspectionIn, check_digit, save_insp
 from app.core.config import settings
 from app.core.database import create_pool
 from app.core.measure import DEFAULT_LIMITS, area_cm2, severity
+from app.core.surface import corners_from_ai
 from app.core.weather import camera_view, prepare, scale_for
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
@@ -373,7 +374,9 @@ class Processor:
             bars = (rear or {}).get("locking_bar") if side == "REAR" else None
             photo = await store_photo(self.pool, site_id, image)
             scale = scale_for(cameras[side], damage["image_width"], damage["image_height"])
-            captures.append({"side": side, "asset_id": photo["id"], "defects": to_defects(damage, iso, limits, scale), "scene_width_cm": scale,
+            corners = corners_from_ai(damage.get("region"), side, damage["image_width"], damage["image_height"])
+            captures.append({"side": side, "asset_id": photo["id"], "defects": to_defects(damage, iso, limits, scale, corners, side),
+                             "scene_width_cm": scale, "container_corners": corners,
                              "locking_bars": to_bars(bars["bars"]) if bars else None})
         body = InspectionIn(container_number=number, iso_code=iso, stage=stage, source="Gate CCTV", taken_at=taken,
                             trailer_plate=plate and plate[:24],
@@ -383,7 +386,8 @@ class Processor:
                  len(captures), sum(len(c["defects"]) for c in captures))
 
 
-def to_defects(result: dict, iso: str | None, limits: dict, scale: float | None = None) -> list[dict]:
+def to_defects(result: dict, iso: str | None, limits: dict, scale: float | None = None,
+               corners: list | None = None, side: str = "LEFT") -> list[dict]:
     """Aturannya sama dengan convertDetectionsToDefects di src/app/scan/page.tsx. Batas skor diatur di damage-ocr."""
     width, height, defects = result["image_width"], result["image_height"], []
     for d in result["detections"]:
@@ -392,7 +396,7 @@ def to_defects(result: dict, iso: str | None, limits: dict, scale: float | None 
         y1, y2 = (min(max(d[k], 0), height) / height * 100 for k in ("y1", "y2"))
         if kind is None or x2 <= x1 or y2 <= y1:
             continue
-        area = area_cm2(x2 - x1, y2 - y1, width, height, iso, scale)
+        area = area_cm2(x2 - x1, y2 - y1, width, height, iso, scale, corners, side, x1, y1)
         defects.append({"type": kind, "severity": severity(kind, area, limits), "confidence": confidence,
                         "x": x1, "y": y1, "w": x2 - x1, "h": y2 - y1, "area_cm2": area})
     return defects

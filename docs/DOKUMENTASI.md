@@ -147,17 +147,29 @@ flowchart TD
 
 Contoh: penyok minor 406,4 cm² menjadi 406,4 × Rp135 × 1,00 = **Rp54.864**.
 
-Ukuran nyata di foto ditentukan begini:
+Ukuran nyata di foto ditentukan begini, yang paling atas didahulukan:
 
 | Foto | Lebar yang dipakai |
 |---|---|
 | Dari kamera yang sudah dikalibrasi | Lebar hasil kalibrasi |
+| Empat sudut kontainernya diketahui | Ukuran sisi menurut kode ISO, diluruskan memakai sudutnya |
 | Lebih panjang dari 2:1, yaitu foto satu sisi penuh | Panjang kontainer dari huruf pertama kode ISO: `2` = 6,06 m (20 kaki), `4` = 12,19 m (40 kaki), `L` = 13,72 m (45 kaki). Tanpa kode ISO dipakai 12,19 m |
 | Selain itu | 3 m |
 
-Tanpa kalibrasi, ini hanya benar kalau foto sisi penuh dipotong pas selebar kontainer. Jarak kamera yang berbeda membuatnya keliru, dan salah jarak sedikit saja berpengaruh besar karena luas dihitung kuadrat. Karena itu petugas bisa mengisi luas hasil ukur.
+Tanpa kalibrasi dan tanpa sudut, ini hanya benar kalau foto sisi penuh dipotong pas selebar kontainer. Jarak kamera yang berbeda membuatnya keliru, dan salah jarak sedikit saja berpengaruh besar karena luas dihitung kuadrat. Karena itu petugas bisa mengisi luas hasil ukur.
 
-Kerusakan light dan minor yang belum diputuskan dianggap keausan wajar. **Lubang dan retak tidak pernah dianggap wajar secara otomatis**, karena air bisa masuk. Aturannya ada di `src/lib/damage-review.ts`.
+Kerusakan light dan minor yang belum diputuskan dianggap keausan wajar. **Lubang dan retak tidak pernah dianggap wajar secara otomatis**, karena air bisa masuk. Model lubang masih uji coba, jadi **lubang baru dari AI belum ditagih sampai supervisor memutuskannya** di **Entry vs exit**. Aturannya ada di `src/lib/damage-review.ts`.
+
+### Sudut kontainer
+
+`damage-ocr` mencari kontainer di foto dan mengirim empat sudutnya di `region`. Sudut itu disimpan di `captures.container_corners` (dalam % foto: kiri atas, kanan atas, kanan bawah, kiri bawah), lalu dipakai untuk dua hal:
+
+- **Ukuran.** Kotak kerusakan diluruskan ke permukaan kontainer. Kalau petugas menandai sudutnya sendiri, sudut itu mengalahkan kalibrasi.
+- **Baru atau lama.** Kalau sudutnya ada di kedua foto, letak kerusakan dicocokkan di permukaan kontainer dengan batas 10% ukuran sisi, jadi hasilnya sama walaupun truk berhenti di tempat berbeda. Kalau tidak, dipakai letak di foto dengan batas 15%.
+
+Sudut dari AI hanya dipakai untuk sisi kiri dan kanan, dan hanya kalau kontainernya tidak terpotong di tepi kiri atau kanan foto. Atap tidak, karena modelnya menandai dinding samping. Pintu belakang juga tidak, karena letaknya hanya ditebak dari nomor kontainer. Ukuran atap dan pintu belakang mengandalkan kalibrasi kamera. Petugas bisa menandai sudut semua sisi di **Upload photos**.
+
+Rumusnya ada di `src/lib/surface.ts` dan `backend/app/core/surface.py`, dan keduanya harus sama. SQL-nya ada di `backend/migrations/012_container_corners.sql`. Jalankan **sebelum** memasang backend yang memakainya. Skrip ini hanya menambah satu kolom kosong, dan scan lama tidak berubah.
 
 Tarif disimpan di tabel `rate_versions`. Setiap perubahan menjadi versi baru, dan setiap scan mencatat versi yang dipakainya. Jadi perubahan harga tidak mengubah scan lama. Perhitungannya ada di `priceDefect` dalam `src/lib/iso6346.ts`.
 

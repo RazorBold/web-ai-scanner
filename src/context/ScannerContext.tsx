@@ -19,7 +19,7 @@ import {
 	ViewMode,
 } from "@/types/cdd";
 import { calculateDefectCost, DEFAULT_RATE_CARD, mapIsoCodeMeta } from "@/lib/iso6346";
-import { SIDES, allDefects, reviewOf } from "@/lib/damage-review";
+import { SIDES, allDefects, needsConfirming, reviewOf } from "@/lib/damage-review";
 import { estimateAreaCm2 } from "@/lib/measure";
 import { useSession } from "@/lib/auth";
 import { BACKGROUND, SessionEnded, fetchUpdates } from "@/lib/messages";
@@ -552,6 +552,7 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 							review: decisionOf(scan, d),
 						}))
 				: [];
+		const holes = undecided.filter((d) => needsConfirming({ ...d, review: undefined })).length;
 		if (status === "Approved") {
 			const yes = await ask({
 				title: `Approve ${scan.containerId}?`,
@@ -559,6 +560,9 @@ export function ScannerProvider({ children }: { children: React.ReactNode }) {
 					"The scan is locked afterwards and cannot be changed." +
 					(undecided.length > 0
 						? ` The suggested decision is used for ${undecided.length} ${undecided.length === 1 ? "finding" : "findings"} nobody has decided on.`
+						: "") +
+					(holes > 0
+						? ` ${holes} possible ${holes === 1 ? "hole was" : "holes were"} not confirmed and will not be charged. Confirm in Entry vs exit first if it is real.`
 						: ""),
 				confirm: "Approve scan",
 			});

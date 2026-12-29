@@ -1,4 +1,5 @@
-import { AreaLimits, DefectItem, DefectType, MeasureRules, SeverityLevel } from '@/types/cdd';
+import { AreaLimits, ContainerSide, DefectItem, DefectType, MeasureRules, SeverityLevel } from '@/types/cdd';
+import { type Corners, sizeOnSurface } from '@/lib/surface';
 
 /**
  * Example price lists, to be replaced with the depot's own tariff in Repair rates.
@@ -105,6 +106,8 @@ export interface Frame {
   width?: number;
   height?: number;
   sceneWidthCm?: number;
+  side?: ContainerSide;
+  corners?: Corners;
 }
 
 /**
@@ -119,17 +122,26 @@ export function sceneSizeCm(frame: Frame, isoCode: string) {
   return { width, height: width / aspect };
 }
 
+type Box = { x: number; y: number; w: number; h: number };
+
+/** Kalibrasi kamera didahulukan, lalu sudut kontainer. Null berarti harus diperkirakan. */
+const onSurface = (box: Box, frame: Frame, isoCode: string) =>
+  frame.corners && frame.side && !frame.sceneWidthCm ? sizeOnSurface(box, frame.corners, frame.side, isoCode) : null;
+
 /** Rough area of a box drawn on a photo, in cm². */
-export function estimateAreaCm2(box: { w: number; h: number }, frame: Frame, isoCode: string) {
+export function estimateAreaCm2(box: Box, frame: Frame, isoCode: string) {
+  const real = onSurface(box, frame, isoCode);
+  if (real) return Math.round(real.areaCm2 * 10) / 10;
   const scene = sceneSizeCm(frame, isoCode);
   return Math.round((box.w / 100) * scene.width * (box.h / 100) * scene.height * 10) / 10;
 }
 
 /** Length of a box in cm: its longest side, or the diagonal when it is closer to square. */
-export function estimateLengthCm(box: { w: number; h: number }, frame: Frame, isoCode: string) {
+export function estimateLengthCm(box: Box, frame: Frame, isoCode: string) {
+  const real = onSurface(box, frame, isoCode);
   const { width: sceneW, height: sceneH } = sceneSizeCm(frame, isoCode);
-  const w = (box.w / 100) * sceneW;
-  const h = (box.h / 100) * sceneH;
+  const w = real?.width ?? (box.w / 100) * sceneW;
+  const h = real?.height ?? (box.h / 100) * sceneH;
   const long = Math.max(w, h);
   const short = Math.min(w, h);
   const length = short * 2 > long ? Math.hypot(w, h) : long;

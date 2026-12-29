@@ -31,15 +31,19 @@ export function defectLabel(type: DefectType, severity: SeverityLevel) {
 /** Lubang dan retak membuat kontainer tidak kedap air, jadi sekecil apa pun bukan keausan wajar. */
 const NEVER_NORMAL: DefectType[] = ['HOLE', 'CRACK'];
 
+/** Model lubang masih uji coba, jadi lubang baru dari AI belum ditagih sampai supervisor memutuskannya. */
+export const needsConfirming = (d: DefectItem) => d.type === 'HOLE' && !d.manual && d.isNewDamage && !d.review;
+
 /**
  * What applies to a finding nobody has decided on yet. With a measured size,
  * anything the price list charges nothing for is normal wear. Without one,
- * light and minor marks count as normal wear, except holes and cracks. Anything new and not normal wear is billed.
+ * light and minor marks count as normal wear, except holes and cracks. Anything new and not normal wear is billed,
+ * but a hole found by the AI only once a supervisor has confirmed it.
  */
 export function defaultReview(d: DefectItem, rules: MeasureRules): DefectReview {
   const measured = assessMeasured(d, rules);
   const tolerated = measured ? measured.costIdr === 0 : !NEVER_NORMAL.includes(d.type) && (d.severity === 'SLIGHTLY' || d.severity === 'MINOR');
-  return { tolerated, billable: d.isNewDamage && !tolerated };
+  return { tolerated, billable: d.isNewDamage && !tolerated && !needsConfirming(d) };
 }
 
 export function reviewOf(d: DefectItem, rules: MeasureRules): DefectReview & { decided: boolean } {

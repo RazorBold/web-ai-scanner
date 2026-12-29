@@ -13,6 +13,7 @@ import {
   SEVERITY_WORD,
   SIDES,
   defaultReview,
+  needsConfirming,
   defectLabel,
   measurementPatch,
   reviewOf,
@@ -222,7 +223,7 @@ function CompareContent() {
   const typeDiffers = Boolean(before?.isoCode && current.isoCode && before.isoCode !== current.isoCode);
   const rows = exitCap.defects;
   const locked = current.status === 'Approved';
-  const undecidedOnSide = rows.filter((d) => !d.review).length;
+  const undecidedOnSide = rows.filter((d) => !d.review && !needsConfirming(d)).length;
   // Portal line scans are ~4.5:1; stacked full-width they show the whole box and line up top to bottom.
   const exitRatio = (exitCap.width ?? 16) / (exitCap.height ?? 9);
   const wide = exitRatio > 2.5;
@@ -244,10 +245,10 @@ function CompareContent() {
     const { tolerated, billable } = reviewOf(d, rateCard.measure);
     const label = defectLabel(d.type, severity);
     // Operator hanya membetulkan datanya; keputusannya diulang supervisor
-    updateDefect(current.id, side, d.id, { severity, label, ...(supervisor && { review: { tolerated, billable } }) });
+    updateDefect(current.id, side, d.id, { severity, label, ...(supervisor && !needsConfirming(d) && { review: { tolerated, billable } }) });
   };
   const acceptSide = () => {
-    for (const d of rows) if (!d.review) updateDefect(current.id, side, d.id, { review: defaultReview(d, rateCard.measure) });
+    for (const d of rows) if (!d.review && !needsConfirming(d)) updateDefect(current.id, side, d.id, { review: defaultReview(d, rateCard.measure) });
   };
   const measure = (d: DefectItem, change: Pick<Partial<DefectItem>, 'areaCm2' | 'areaMeasured' | 'lengthCm' | 'depthMm' | 'toMetal'>) =>
     updateDefect(current.id, side, d.id, measurementPatch(d, change, rateCard));
@@ -558,6 +559,17 @@ function CompareContent() {
                       <td className="whitespace-nowrap">
                         {r.decided ? (
                           <span className="inline-flex items-center gap-1 text-ok font-medium"><Check className="w-4 h-4" />Decided</span>
+                        ) : needsConfirming(d) ? (
+                          <>
+                            <span className="block font-medium text-signal-700">Possible hole, not charged yet</span>
+                            {supervisor ? (
+                              <button type="button" onClick={() => decide(d, { tolerated: false, billable: true })} className={`${btn.secondary} mt-1 h-8`}>
+                                Confirm hole
+                              </button>
+                            ) : (
+                              <span className="text-xs text-ink-3">A supervisor confirms it</span>
+                            )}
+                          </>
                         ) : (
                           <span className="text-ink-3">Suggested</span>
                         )}

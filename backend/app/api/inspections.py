@@ -8,6 +8,7 @@ from pydantic import AwareDatetime, BaseModel, Field, field_validator, model_val
 
 from app.api.auth import get_current_user
 from app.api.files import scan_site
+from app.core.surface import valid_corners
 
 router = APIRouter(prefix="/api/inspections", tags=["inspections"])
 
@@ -52,6 +53,15 @@ class CaptureIn(BaseModel):
     locking_bars: list[LockingBarIn] | None = Field(default=None, max_length=20)
     # Lebar nyata yang terlihat, dari kalibrasi kamera CCTV
     scene_width_cm: float | None = Field(default=None, ge=20, le=5000)
+    # Sudut kontainer dalam % foto: kiri atas, kanan atas, kanan bawah, kiri bawah
+    container_corners: list[tuple[float, float]] | None = None
+
+    @field_validator("container_corners")
+    @classmethod
+    def corners_must_fit(cls, value):
+        if value is not None and not valid_corners(value):
+            raise ValueError("Sudut kontainer tidak valid")
+        return value
 
     @model_validator(mode="after")
     def bars_only_at_rear(self):
@@ -86,6 +96,11 @@ class InspectionIn(BaseModel):
         if value and check_digit(value) != int(value[10]):
             raise ValueError("Check digit nomor kontainer tidak cocok")
         return value
+
+
+# Cara luasnya dihitung, urutannya sama dengan area_cm2 di core/measure.py
+def formula(capture: CaptureIn) -> str:
+    return "camera-scale-v1" if capture.scene_width_cm else "container-corners-v1" if capture.container_corners else "iso-length-v1"
 
 
 # Jaga agar kotak kerusakan tidak keluar dari foto
@@ -149,12 +164,13 @@ async def save_inspection(pool, user: dict, body: InspectionIn) -> dict:
                 await conn.execute(
                     """INSERT INTO captures (id, inspection_id, site_id, side, original_asset_id,
                         canonical_asset_id, canonical_profile, uploaded_by, captured_at,
-                        locking_bars, scene_width_cm)
-                    VALUES (%s, %s, %s, %s, %s, %s, 'original-v1', %s, %s, %s, %s)""",
+                        locking_bars, scene_width_cm, container_corners)
+                    VALUES (%s, %s, %s, %s, %s, %s, 'original-v1', %s, %s, %s, %s, %s)""",
                     (capture_id, inspection_id, site_id, capture.side, capture.asset_id,
                      capture.asset_id, user["id"], body.taken_at,
                      None if capture.locking_bars is None
-                     else Jsonb([bar.model_dump() for bar in capture.locking_bars]), capture.scene_width_cm),
+                     else Jsonb([bar.model_dump() for bar in capture.locking_bars]), capture.scene_width_cm,
+                     capture.container_corners and Jsonb(capture.container_corners)),
                 )
 
                 # 4. Simpan kerusakan yang ditemukan AI di foto itu
@@ -168,7 +184,7 @@ async def save_inspection(pool, user: dict, body: InspectionIn) -> dict:
                         VALUES (%s, %s, %s, %s, %s, %s, 'AI', %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
                         (uuid.uuid4(), inspection_id, capture_id, marker, d.type, d.severity,
                          d.confidence, x, y, w, h, d.area_cm2, d.length_cm,
-                         "camera-scale-v1" if capture.scene_width_cm else "iso-length-v1", user["id"]),
+                         formula(capture), user["id"]),
                     )
     except psycopg.errors.ForeignKeyViolation as exc:
         raise HTTPException(status_code=400, detail="Foto belum tersimpan") from exc
@@ -192,6 +208,7 @@ async def list_inspections(request: Request, user: dict = Depends(get_current_us
                         'side', c.side, 'asset_id', c.canonical_asset_id,
                         'uploaded_at', c.uploaded_at, 'width', f.width_px, 'height', f.height_px,
                         'locking_bars', c.locking_bars, 'scene_width_cm', c.scene_width_cm,
+                        'container_corners', c.container_corners,
                         'defects', COALESCE((
                             SELECT json_agg(json_build_object(
                                 'id', d.id, 'marker_number', d.marker_number,

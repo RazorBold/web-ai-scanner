@@ -182,6 +182,7 @@ async def scan_ocr(file: UploadFile = File(...), conditions: str = Depends(camer
 async def detect_damage(
     file: UploadFile = File(...),
     side: Literal["LEFT", "RIGHT", "TOP", "REAR"] = Form("LEFT"),
+    corners: str = Form("", max_length=300),  # sudut yang ditandai petugas, dalam piksel; diperiksa Damage-OCR
     conditions: str = Depends(camera_conditions),
 ):
     return await forward_image(
@@ -189,7 +190,7 @@ async def detect_damage(
         target_url=f"{DAMAGE_API_URL}/detect",
         service_name="Damage-OCR",
         conditions=conditions,
-        data={"side": side},  # di sisi belakang yang diperiksa hanya pintunya
+        data={"side": side, "corners": corners},  # di sisi belakang yang diperiksa hanya pintunya
     )
 
 

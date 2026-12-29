@@ -104,6 +104,8 @@ export interface CameraCapture {
   height?: number;
   /** Real width in view, in cm, when a calibrated CCTV camera took the picture. */
   sceneWidthCm?: number;
+  /** Corners of the container in % of the photo: top left, top right, bottom right, bottom left. */
+  corners?: [number, number][];
   defects: DefectItem[];
   /** Rear end only, left to right. Missing when the bars were not checked. */
   lockingBars?: LockingBar[];

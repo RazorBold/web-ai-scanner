@@ -2,6 +2,7 @@ import { defectLabel } from "@/lib/damage-review";
 import type { CameraCapture, ContainerSide, DefectItem, InspectionRecord, LockingBarStatus, ReviewStatus } from "@/types/cdd";
 import { mapIsoCodeMeta } from "@/lib/iso6346";
 import { estimateLengthCm } from "@/lib/measure";
+import { centerOnSurface } from "@/lib/surface";
 
 const SIDES: ContainerSide[] = ["LEFT", "TOP", "RIGHT", "REAR"];
 
@@ -54,6 +55,7 @@ interface InspectionRow {
     height: number;
     defects: DefectRow[];
     scene_width_cm: number | null;
+    container_corners: [number, number][] | null;
     locking_bars: { photo_no: number; status: LockingBarStatus; ai_status: LockingBarStatus; curve_percent: number | null }[] | null;
   }[];
 }
@@ -79,8 +81,9 @@ export const EMPTY_INSPECTION: InspectionRecord = {
 const formatDate = (value: string | null) =>
   value ? new Date(value).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "";
 
-function toDefect(d: DefectRow, side: ContainerSide): DefectItem {
+function toDefect(d: DefectRow, side: ContainerSide, corners: CameraCapture["corners"]): DefectItem {
   const cx = d.x + d.w / 2;
+  const along = corners ? centerOnSurface(d, corners)[0] : cx;
   return {
     id: d.id,
     markerNumber: d.marker_number,
@@ -88,7 +91,7 @@ function toDefect(d: DefectRow, side: ContainerSide): DefectItem {
     label: defectLabel(d.type, d.severity),
     severity: d.severity,
     side,
-    panelSection: Math.min(6, Math.max(1, Math.ceil(cx / (100 / 6)))),
+    panelSection: Math.min(6, Math.max(1, Math.ceil(along / (100 / 6)))),
     areaCm2: d.area_cm2,
     estimatedAreaCm2: d.estimated_area_cm2,
     areaMeasured: d.area_measured,
@@ -115,7 +118,8 @@ function toRecord(row: InspectionRow): InspectionRecord {
       width: c.width,
       height: c.height,
       sceneWidthCm: c.scene_width_cm ?? undefined,
-      defects: c.defects.map((d) => toDefect(d, c.side)),
+      corners: c.container_corners ?? undefined,
+      defects: c.defects.map((d) => toDefect(d, c.side, c.container_corners ?? undefined)),
       lockingBars: c.locking_bars?.map((b) => ({
         photoNo: b.photo_no, status: b.status, aiStatus: b.ai_status, curvePercent: b.curve_percent,
       })),
@@ -176,6 +180,7 @@ export async function saveInspection(insp: InspectionRecord): Promise<string> {
       side,
       asset_id: await uploadPhoto(capture.imageUrl),
       scene_width_cm: insp.source === "Gate CCTV" ? (capture.sceneWidthCm ?? null) : null,
+      container_corners: capture.corners ?? null,
       locking_bars: capture.lockingBars?.map((b) => ({
         photo_no: b.photoNo, status: b.status, ai_status: b.aiStatus, curve_percent: b.curvePercent,
       })) ?? null,

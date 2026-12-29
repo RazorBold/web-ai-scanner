@@ -25,12 +25,14 @@ import type {
 	LockingBarStatus,
 } from "@/types/cdd";
 
+import { ContainerCorners } from "@/components/ContainerCorners";
 import { ImageFrame } from "@/components/ImageFrame";
 import { VideoPicker } from "@/components/VideoPicker";
 import { getShots, setShots, subscribeShots, type CameraInfo, type Shots } from "@/lib/cameras";
 import { mapIsoCodeMeta, validateIso6346 } from "@/lib/iso6346";
 import { BAR_STATUS, toLockingBars, type DetectedBar } from "@/lib/locking-bars";
 import { estimateAreaCm2, severityFromArea } from "@/lib/measure";
+import { type Corners, type Point, cornersFromAi } from "@/lib/surface";
 import { typeWord } from "@/lib/damage-review";
 import { EMPTY_INSPECTION } from "@/lib/inspections";
 import { findPreviousScan, lastGateScan, suggestStage } from "@/lib/pairing";
@@ -128,6 +130,8 @@ type DamageResult = {
 	total_detections: number;
 	detections: DamageDetection[];
 	annotated_image: string;
+	/** Bagian foto yang dianggap kontainer. */
+	region?: { source: string; corners: Point[] };
 };
 
 type ServiceOutcome<T> =
@@ -154,10 +158,12 @@ async function postImage<T>(
 	serviceName: string,
 	camera?: CameraInfo,
 	side?: ContainerSide,
+	corners?: string,
 ): Promise<T> {
 	const body = new FormData();
 	body.append("file", file);
 	if (side) body.append("side", side); // di sisi belakang yang diperiksa hanya pintunya
+	if (corners) body.append("corners", corners);
 	if (camera) body.append("camera", camera.id); // supaya gambarnya diolah sesuai cuaca kamera itu
 
 	const controller = new AbortController();
@@ -235,6 +241,7 @@ function convertDetectionsToDefects(
 	isoCode: string,
 	limits: AreaLimits,
 	sceneWidthCm?: number,
+	corners?: Corners,
 ): DefectItem[] {
 	if (imageWidth <= 0 || imageHeight <= 0) return [];
 
@@ -261,8 +268,8 @@ function convertDetectionsToDefects(
 		const confidence = clamp(Number(detection.confidence) || 0, 0, 1);
 		const markerNumber = defects.length + 1;
 		const areaCm2 = estimateAreaCm2(
-			{ w, h },
-			{ width: imageWidth, height: imageHeight, sceneWidthCm },
+			{ x, y, w, h },
+			{ width: imageWidth, height: imageHeight, sceneWidthCm, side, corners },
 			isoCode,
 		);
 
@@ -544,6 +551,9 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 	// Alur dua langkah: analyse -> (koreksi manual) -> save side
 	const [analyzed, setAnalyzed] = useState(false);
 	const [pending, setPending] = useState<PendingAnalysis | null>(null);
+	// Sudut kontainer yang ditandai petugas (% foto). Kosong berarti dicari AI sendiri
+	const [corners, setCorners] = useState<Corners | null>(null);
+	const [marking, setMarking] = useState(false);
 
 	// Multi-capture inspection: track sisi yang sudah di-scan
 	const [completedSides, setCompletedSides] = useState<Set<ContainerSide>>(
@@ -588,6 +598,8 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 	const resetPhotoAndAnalysis = () => {
 		if (photo) URL.revokeObjectURL(photo.url);
 		setPhoto(null);
+		setCorners(null);
+		setMarking(false);
 		clearResults();
 		setAnalyzed(false);
 		setPending(null);
@@ -658,10 +670,19 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 			return;
 		}
 
-		void analyse(photo, side);
+		void analyse(photo, side, corners);
 	};
 
-	const analyse = async (photo: UploadedPhoto, side: ContainerSide) => {
+	/** Tandai sudutnya sendiri, mulai dari sudut yang ditemukan AI. Setelah itu fotonya diperiksa ulang. */
+	const markCorners = () => {
+		setCorners(corners ?? pending?.capture.corners ?? null);
+		setMarking(true);
+		clearResults();
+		setAnalyzed(false);
+		setPending(null);
+	};
+
+	const analyse = async (photo: UploadedPhoto, side: ContainerSide, marked: Corners | null = null) => {
 		// Validasi sesuai sisi.
 		// REAR (punya OCR): nomor/ISO/plat BOLEH kosong, OCR yang mengisi.
 		// LEFT/RIGHT/TOP (tanpa OCR): WAJIB ada nilai di field.
@@ -680,6 +701,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 		}
 
 		setScanning(true);
+		setMarking(false);
 		clearResults();
 
 		const now = new Date();
@@ -696,7 +718,8 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 		// Setelan kamera hanya berlaku untuk gambar CCTV, bukan foto yang dipilih sendiri
 		const fromCctv = shots !== null && photo.file === shots.photos[side];
 		const camera = fromCctv ? cameras?.cameras.find((c) => c.id === side.toLowerCase()) : undefined;
-		const sceneWidthCm = camera?.scene_width_cm ?? undefined;
+		// Sudut yang ditandai orang lebih tepat daripada kalibrasi, karena mengikuti letak kontainernya
+		const sceneWidthCm = marked ? undefined : (camera?.scene_width_cm ?? undefined);
 
 		try {
 			let ocrResult: ScanResult | null = null;
@@ -713,11 +736,13 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 						"Damage API",
 						camera,
 						side,
+						marked ? JSON.stringify(marked.map(([x, y]) => [(x * photo.width) / 100, (y * photo.height) / 100])) : undefined,
 					),
 				),
 			]);
 
 			let defects: DefectItem[] = [];
+			let found = marked ?? undefined;
 
 			if (ocrOutcome.status === "done") {
 				ocrResult = ocrOutcome.data;
@@ -741,6 +766,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 				setDamage(result);
 
 				if (result.success) {
+					found ??= cornersFromAi(result.region, side, result.image_width, result.image_height);
 					defects = convertDetectionsToDefects(
 						result.detections ?? [],
 						result.image_width || photo.width,
@@ -750,6 +776,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 						ocrResult?.iso_code || isoCode,
 						rateCard.areaLimits,
 						sceneWidthCm,
+						found,
 					);
 				} else {
 					setDamageError("The damage model could not process this photo.");
@@ -777,6 +804,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 				width: photo.width,
 				height: photo.height,
 				sceneWidthCm,
+				corners: found as CameraCapture["corners"],
 				defects,
 			};
 
@@ -1018,8 +1046,13 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 								alt={`Photo of the ${SIDE_LABEL[side].toLowerCase()}`}
 								width={photo.width}
 								height={photo.height}
-								rounded='rounded-lg'
-							/>
+								rounded='rounded-lg'>
+								{marking ? (
+									<ContainerCorners area={corners} src={photo.url} onChange={setCorners} />
+								) : (
+									<ContainerCorners area={corners ?? pending?.capture.corners ?? null} />
+								)}
+							</ImageFrame>
 						) : video ? (
 							<VideoPicker
 								key={video.url}
@@ -1049,6 +1082,41 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 							</div>
 						)}
 					</div>
+
+					{photo && !scanning && (
+						<div className='flex flex-wrap items-center gap-3 text-sm text-ink-2'>
+							{marking ? (
+								<>
+									<button type='button' onClick={() => setCorners(null)} disabled={!corners} className={btn.secondary}>
+										Clear corners
+									</button>
+									<button type='button' onClick={() => { setCorners(null); setMarking(false); }} className={btn.secondary}>
+										Let the AI find them
+									</button>
+									<span className='basis-full'>
+										{corners
+											? "Drag each corner onto the container, then analyse the photo."
+											: "Drag over the container to mark it, then move each corner into place."}
+									</span>
+								</>
+							) : (
+								<>
+									<button type='button' onClick={markCorners} className={btn.secondary}>
+										{corners || pending?.capture.corners ? "Correct container corners" : "Mark container corners"}
+									</button>
+									<span>
+										{corners
+											? "Corners marked by you."
+											: pending?.capture.corners
+												? "Container found by the AI. Correct it if the outline is wrong."
+												: pending
+													? "Corners not found, so sizes are rough estimates."
+													: "Optional. Makes sizes and the comparison more exact."}
+									</span>
+								</>
+							)}
+						</div>
+					)}
 
 					{video && photo && !scanning && (
 						<button type='button' onClick={resetPhotoAndAnalysis} className={btn.secondary}>

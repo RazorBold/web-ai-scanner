@@ -22,7 +22,7 @@ import {
 } from "@/lib/iso6346";
 import { ImageFrame } from "@/components/ImageFrame";
 import { showsLength, takesDepth } from "@/lib/measure";
-import { reviewOf, reviewTotals } from "@/lib/damage-review";
+import { needsConfirming, reviewOf, reviewTotals } from "@/lib/damage-review";
 import { describeBars } from "@/lib/locking-bars";
 import { findPreviousScan, scanName } from "@/lib/pairing";
 import { ConditionSummary, LockingBarTable, SideTable } from "@/components/Condition";
@@ -226,7 +226,7 @@ function DamageLog({
 												{formatCurrency(cost, rateCard.currency)}
 											</span>
 										) : (
-											<span className='text-ink-3'>No charge</span>
+											<span className='text-ink-3'>{needsConfirming(d) ? "Not confirmed" : "No charge"}</span>
 										)}
 									</td>
 								</tr>

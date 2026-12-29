@@ -1,6 +1,7 @@
-import type { DefectItem, DefectType, InspectionRecord, InspectionStage, RiskLevel } from '@/types/cdd';
+import type { CameraCapture, DefectItem, DefectType, InspectionRecord, InspectionStage, RiskLevel } from '@/types/cdd';
 import { SIDES, allDefects } from '@/lib/damage-review';
 import { validateIso6346 } from '@/lib/iso6346';
+import { centerOnSurface } from '@/lib/surface';
 
 /* Memasangkan scan before dan after dari kontainer yang sama. */
 
@@ -81,22 +82,35 @@ const typeGroup = (type: DefectType) => (type === 'DEFORMATION' ? 'DENT' : type)
 
 /** Jarak titik tengah yang masih dianggap tempat yang sama, dalam % ukuran foto. */
 const SAME_PLACE = 15;
+/** Batas yang sama, dalam % ukuran sisi kontainer. Lebih ketat, karena tidak terpengaruh letak truknya di foto. */
+const SAME_PLACE_ON_SIDE = 10;
 
 function distance(a: DefectItem, b: DefectItem) {
   return Math.hypot(a.bbox.x + a.bbox.w / 2 - b.bbox.x - b.bbox.w / 2, a.bbox.y + a.bbox.h / 2 - b.bbox.y - b.bbox.h / 2);
+}
+
+/** Jarak dibagi batasnya, jadi sampai 1 berarti tempat yang sama. Memakai letak di kontainer kalau sudutnya diketahui di kedua foto. */
+function gap(before: CameraCapture, b: DefectItem, now: CameraCapture, d: DefectItem) {
+  if (!before.corners || !now.corners) return distance(b, d) / SAME_PLACE;
+  const [p, q] = [centerOnSurface(b.bbox, before.corners), centerOnSurface(d.bbox, now.corners)];
+  return Math.hypot(p[0] - q[0], p[1] - q[1]) / SAME_PLACE_ON_SIDE;
 }
 
 /**
  * Saran baru atau lama: kerusakan dianggap lama kalau di foto before ada jenis yang sama
  * di tempat yang kira-kira sama. Pilihan petugas (age) selalu menang.
  */
-function markAge(defects: DefectItem[], before: DefectItem[] | null): DefectItem[] {
-  const left = [...(before ?? [])];
-  return defects.map((d) => {
+function markAge(now: CameraCapture, before: CameraCapture | null): DefectItem[] {
+  const left = [...(before?.defects ?? [])];
+  return now.defects.map((d) => {
     let match = -1;
+    let best = Infinity;
     left.forEach((b, i) => {
-      if (typeGroup(b.type) !== typeGroup(d.type) || distance(b, d) > SAME_PLACE) return;
-      if (match < 0 || distance(b, d) < distance(left[match], d)) match = i;
+      if (typeGroup(b.type) !== typeGroup(d.type)) return;
+      const far = gap(before!, b, now, d);
+      if (far > 1 || far >= best) return;
+      best = far;
+      match = i;
     });
     if (match >= 0) left.splice(match, 1);
     if (d.age) return { ...d, isNewDamage: d.age === 'NEW', ageUnknown: false };
@@ -119,7 +133,7 @@ export function withComparison(inspections: InspectionRecord[]): InspectionRecor
       const old = before?.captures[side];
       captures[side] = {
         ...captures[side],
-        defects: markAge(captures[side].defects, old?.imageUrl ? old.defects : null),
+        defects: markAge(captures[side], old?.imageUrl ? old : null),
       };
     }
     return { ...insp, captures, riskLevel: riskOf(insp) };
