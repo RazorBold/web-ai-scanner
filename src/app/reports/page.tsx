@@ -25,7 +25,7 @@ import { showsLength, takesDepth } from "@/lib/measure";
 import { reviewOf, reviewTotals } from "@/lib/damage-review";
 import { describeBars } from "@/lib/locking-bars";
 import { findPreviousScan, scanName } from "@/lib/pairing";
-import { ConditionSummary, LockingBarTable } from "@/components/Condition";
+import { ConditionSummary, LockingBarTable, SideTable } from "@/components/Condition";
 import { RateNote } from "@/components/RateNote";
 import { DamageOutline, hasOutline } from "@/components/DamageOutline";
 import type { RateVersion } from "@/lib/rates";
@@ -491,6 +491,7 @@ function ReportContent() {
 						{pair[0].scan && pair[1].scan && (
 							<div className='mb-4 space-y-4'>
 								<ConditionSummary before={pair[0].scan} after={pair[1].scan} />
+								<SideTable before={pair[0].scan} after={pair[1].scan} />
 								<LockingBarTable before={pair[0].scan} after={pair[1].scan} />
 							</div>
 						)}

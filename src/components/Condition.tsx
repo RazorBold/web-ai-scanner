@@ -1,5 +1,6 @@
 import { AlertTriangle, CheckCircle2, CircleHelp } from 'lucide-react';
 import type { InspectionRecord, LockingBar } from '@/types/cdd';
+import { SIDES } from '@/lib/damage-review';
 import { BAR_STATUS, BarResult, compareCondition } from '@/lib/locking-bars';
 
 const SIDE_LABEL = { LEFT: 'Left side', TOP: 'Roof', RIGHT: 'Right side', REAR: 'Rear end' };
@@ -66,6 +67,52 @@ function BarCell({ bar }: { bar?: LockingBar }) {
   );
 }
 
+/** Jumlah kerusakan di setiap sisi, supaya terlihat sisi mana yang berubah. */
+export function SideTable({ before, after }: { before: InspectionRecord; after: InspectionRecord }) {
+  const found = (scan: InspectionRecord, side: (typeof SIDES)[number]) => {
+    const { imageUrl, defects } = scan.captures[side];
+    if (!imageUrl) return <span className="text-ink-3">No photo</span>;
+    return defects.length === 0 ? 'No damage found' : count(defects.length, 'finding');
+  };
+  const { newlyBent } = compareCondition(before, after);
+  return (
+    <div className="break-inside-avoid">
+      <h3 className="mb-2 font-semibold text-ink">Damage on each side</h3>
+      <table className="w-full table-fixed text-left text-sm">
+        <thead>
+          <tr className="border-y border-line-strong text-ink">
+            <th className="py-2 pr-3 font-semibold">Side</th>
+            <th className="py-2 pr-3 font-semibold">{before.stage}</th>
+            <th className="py-2 pr-3 font-semibold">{after.stage}</th>
+            <th className="py-2 font-semibold">Result</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-line">
+          {SIDES.map((side) => {
+            const both = before.captures[side].imageUrl && after.captures[side].imageUrl;
+            const added = after.captures[side].defects.filter((d) => d.isNewDamage).length;
+            const bent = side === 'REAR' ? newlyBent : 0;
+            const worse = [added > 0 && `${added} new`, bent > 0 && `${count(bent, 'locking bar')} newly bent`].filter(Boolean).join(', ');
+            const uncompared = after.captures[side].defects.some((d) => d.ageUnknown);
+            return (
+              <tr key={side} className="align-top">
+                <th className="py-2 pr-3 font-normal text-ink-3">{SIDE_LABEL[side]}</th>
+                <td className="py-2 pr-3">{found(before, side)}</td>
+                <td className="py-2 pr-3">{found(after, side)}</td>
+                <td className="py-2">
+                  {worse ? <span className="font-semibold text-signal-700">{worse}</span>
+                    : !both || uncompared ? <span className="text-ink-3">Cannot be compared</span>
+                      : <span className="text-ok">No new damage</span>}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 /** Tiang pintu satu per satu, dari kiri ke kanan. */
 export function LockingBarTable({ before, after }: { before: InspectionRecord; after: InspectionRecord }) {
   const { bars } = compareCondition(before, after);
@@ -73,6 +120,7 @@ export function LockingBarTable({ before, after }: { before: InspectionRecord; a
   const differs = before.captures.REAR.lockingBars?.length !== after.captures.REAR.lockingBars?.length;
   return (
     <div className="break-inside-avoid">
+      <h3 className="mb-2 font-semibold text-ink">Locking bars, rear doors only</h3>
       <table className="w-full table-fixed text-left text-sm">
         <thead>
           <tr className="border-y border-line-strong text-ink">
