@@ -11,7 +11,7 @@ import { CountUp } from "@/components/CountUp";
 import { InspectionInfo } from "@/components/inspection/InspectionInfo";
 import { MarkerForm, type MarkerBox, type MarkerDetails } from "@/components/inspection/MarkerForm";
 import { InspectionDetails, PortalCameras, VIEWS } from "@/components/inspection/PortalCameras";
-import { Box, ContainerMark, Empty, NoScans, RiskChip, Stat, StatusTag, Tabs, btn, fieldInline, panel } from "@/components/ui";
+import { Box, ContainerMark, DataRow, NoScans, RiskChip, Stat, StatusTag, Tabs, btn, fieldInline, panel } from "@/components/ui";
 import { HEAT_INTENSITY, SIDES, allDefects, defectLabel } from "@/lib/damage-review";
 import { describeIso, formatCurrency } from "@/lib/iso6346";
 import { findPreviousScan, scanName } from "@/lib/pairing";
@@ -324,18 +324,96 @@ function RecentScans({ activeId }: { activeId: string }) {
 	);
 }
 
+const NONE = <span className='text-ink-3'>-</span>;
+
+/** The same page without a scan, so everyone can see where each result will show up. */
+function EmptyInspection({ hasScans }: { hasScans: boolean }) {
+	const { activeSide, setActiveSide, rateCard } = useScanner();
+	const supervisor = useSession()?.supervisor;
+	const rows = (labels: string[]) => <dl>{labels.map((label) => <DataRow key={label} label={label}>{NONE}</DataRow>)}</dl>;
+	return (
+		<>
+			<section aria-label='Summary and decision' className={`${panel} flex flex-wrap items-center gap-x-8 gap-y-3 px-4 py-3`}>
+				<div>
+					<p className='font-display text-2xl font-semibold text-ink-3'>No container</p>
+					<p className='mt-1 text-sm text-ink-2'>{hasScans ? "Choose a saved scan above." : "Nothing has been scanned yet."}</p>
+				</div>
+				<div className='flex flex-wrap gap-x-8 gap-y-2 xl:ml-auto'>
+					<Stat label='Findings'>0</Stat>
+					<Stat label='Damaged area'>0<span className='ml-1 text-base text-ink-2'>cm²</span></Stat>
+					<Stat label='Repair estimate'>{formatCurrency(0, rateCard.currency)}</Stat>
+				</div>
+				{supervisor && (
+					<div className='flex gap-2'>
+						<button type='button' disabled className={btn.secondary}><AlertTriangle className='w-4 h-4' />Flag</button>
+						<button type='button' disabled className={btn.primary}><Check className='w-4 h-4' />Approve</button>
+					</div>
+				)}
+			</section>
+
+			<div className='grid grid-cols-1 items-start gap-4 [&>*]:min-w-0 lg:grid-cols-[17rem_minmax(0,1fr)] xl:grid-cols-[17rem_minmax(0,1fr)_17rem] 2xl:grid-cols-[20rem_minmax(0,1fr)_20rem]'>
+				<Box title='Container' className='order-2 lg:order-none'>
+					<div className='grid grid-cols-[1fr_4rem] gap-2' aria-hidden='true'>
+						<div className='h-12 rounded-md border border-line bg-stage' />
+						<div className='h-12 rounded-md border border-line bg-stage' />
+					</div>
+					<div className='mt-2'>
+						{rows(["Check digit", "OCR confidence", "ISO code", "Type", "Status", "Trailer plate", "Seal", "Hazmat placard", "Locking bars"])}
+					</div>
+				</Box>
+				<Box
+					bodyClassName='p-3'
+					title={<Tabs label='Camera' value={activeSide} onChange={setActiveSide} items={VIEWS.map((v) => ({ id: v.side, label: v.label }))} />}>
+					<div className='aspect-video rounded-md bg-stage flex flex-col items-center justify-center px-6 text-center'>
+						<ImageOff className='w-8 h-8 text-white/50' aria-hidden='true' />
+						<p className='mt-3 font-semibold text-white'>No {VIEWS.find((v) => v.side === activeSide)!.label.toLowerCase()} photo yet</p>
+					</div>
+					<div className='space-y-1.5 pt-3'>
+						<Legend title='Markers' items={COLOURS} />
+						{activeSide === "REAR" && <Legend title='Locking bars' items={BAR_COLOURS} bars />}
+					</div>
+				</Box>
+				<div className='space-y-4 order-3 lg:col-span-2 xl:col-span-1'>
+					<Box title='Portal cameras' bodyClassName='p-3'>
+						<div className='grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-2 gap-2.5'>
+							{VIEWS.map(({ side, label }) => (
+								<button
+									key={side}
+									type='button'
+									onClick={() => setActiveSide(side)}
+									aria-pressed={activeSide === side}
+									className={`text-left rounded-md overflow-hidden border-2 transition-colors ${activeSide === side ? "border-brand bg-harbor-50" : "border-line hover:border-line-strong"}`}>
+									<span className='flex aspect-[4/3] items-center justify-center bg-stage'>
+										<ImageOff className='w-5 h-5 text-white/50' aria-hidden='true' />
+									</span>
+									<span className='block px-2 py-1.5 leading-tight'>
+										<span className='block text-sm font-semibold text-ink'>{label}</span>
+										<span className='mt-0.5 block text-xs text-ink-3'>No photo</span>
+									</span>
+								</button>
+							))}
+						</div>
+					</Box>
+					<Box title='Inspection details' bodyClassName='px-4 py-1'>
+						{rows(["Report ID", "Survey date", "Source", "Captured by", "Manager", "Status"])}
+					</Box>
+				</div>
+			</div>
+		</>
+	);
+}
+
 export default function GateInspectionPage() {
 	const { inspections, loadState, activeInspection: scan, setActiveInspectionId, activeViewMode, deleteInspection } = useScanner();
 	const roles = useSession()?.roles;
-	const canUpload = roles?.some((r) => r !== "Admin");
-	if (inspections.length === 0) return <NoScans state={loadState} />;
+	if (inspections.length === 0 && loadState !== "ready") return <NoScans state={loadState} />;
 
 	const picker = (
 		<>
 			<h1 className='mr-2 font-display text-2xl font-semibold'>Gate inspection</h1>
 			<label className='sr-only' htmlFor='insp-select'>Switch inspection</label>
 			<select id='insp-select' value={scan?.id ?? ""} onChange={(e) => setActiveInspectionId(e.target.value)} className={`${fieldInline} w-full sm:w-72`}>
-				<option value=''>{scan ? "Close this scan" : "Choose a saved scan"}</option>
+				<option value=''>{scan ? "Close this scan" : inspections.length === 0 ? "No scans yet" : "Choose a saved scan"}</option>
 				{inspections.map((i) => (
 					<option key={i.id} value={i.id}>
 						{scanName(i)}, {i.stage}, {i.status === "To Be Reviewed" ? "Needs review" : i.status}, {i.surveyDate}
@@ -350,9 +428,7 @@ export default function GateInspectionPage() {
 		return (
 			<div className='space-y-4'>
 				<div className='flex flex-wrap items-center gap-2'>{picker}</div>
-				<Empty title='No container scanned yet' action={canUpload && <Link href='/scan' className={btn.primary}>Upload photos</Link>}>
-					{canUpload ? "Upload photos of a container and the result shows up here. " : ""}To see an earlier scan, choose it above.
-				</Empty>
+				<EmptyInspection hasScans={inspections.length > 0} />
 			</div>
 		);
 	}

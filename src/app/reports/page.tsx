@@ -261,6 +261,61 @@ function DamageLog({
 	);
 }
 
+/** The same sheet without a scan, so everyone can see what a report holds. */
+function EmptyReport() {
+	const { rateCard } = useScanner();
+	const none = <span className='font-normal text-ink-3'>-</span>;
+	return (
+		<div className='space-y-5'>
+			<div className='flex flex-wrap items-center justify-between gap-3'>
+				<div className='flex items-center gap-3'>
+					<h1 className='font-display text-2xl font-semibold whitespace-nowrap'>Survey report</h1>
+					<select aria-label='Choose report' disabled className={fieldInline}><option>No scans yet</option></select>
+				</div>
+				<button type='button' disabled className={btn.primary}>
+					<Printer className='w-4 h-4' />
+					Print or save PDF
+				</button>
+			</div>
+
+			<article className='max-w-5xl mx-auto bg-paper border border-line rounded-[10px] p-6 md:p-10 space-y-8'>
+				<header className='pb-6 border-b-4 border-harbor'>
+					<TelkomLogo className='h-14 mb-5' />
+					<div className='text-sm font-semibold text-harbor'>Equipment interchange condition survey</div>
+					<p className='mt-2 font-display text-2xl font-semibold text-ink-3'>No report yet</p>
+				</header>
+				<dl className='grid grid-cols-1 sm:grid-cols-2 gap-x-10 text-sm'>
+					{["Report number", "Survey date", "Stage", "Source", "Gate", "ISO code", "Trailer plate", "Seal", "Hazmat placard", "Captured by"].map((label) => (
+						<div key={label} className='flex justify-between gap-4 py-2 border-b border-line'>
+							<dt className='text-ink-3'>{label}</dt>
+							<dd>{none}</dd>
+						</div>
+					))}
+				</dl>
+				<section className='grid grid-cols-2 md:grid-cols-4 border border-line rounded-lg divide-x divide-line'>
+					{[
+						["Findings", "0"],
+						["Damaged area", "0 cm²"],
+						["Repair estimate", formatCurrency(0, rateCard.currency)],
+						["Amount to charge", formatCurrency(0, rateCard.currency)],
+					].map(([label, value]) => (
+						<div key={label} className='p-4'>
+							<div className='text-sm text-ink-3'>{label}</div>
+							<div className='font-display text-3xl font-semibold'>{value}</div>
+						</div>
+					))}
+				</section>
+				{["Damage log", "Photographs"].map((title) => (
+					<section key={title}>
+						<h2 className='font-display text-xl font-semibold mb-2'>{title}</h2>
+						<p className='rounded-md border border-dashed border-line-strong p-4 text-center text-sm text-ink-3'>Nothing scanned yet.</p>
+					</section>
+				))}
+			</article>
+		</div>
+	);
+}
+
 function ReportContent() {
 	const searchParams = useSearchParams();
 	const {
@@ -345,7 +400,7 @@ function ReportContent() {
 		: [];
 
 	// ✅ EARLY RETURN SETELAH SEMUA HOOKS
-	if (!report) return <NoScans state={loadState} />;
+	if (!report) return loadState === "ready" ? <EmptyReport /> : <NoScans state={loadState} />;
 
 	return (
 		<div className='space-y-5'>

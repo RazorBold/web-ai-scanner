@@ -131,6 +131,56 @@ function Photo({
   );
 }
 
+const DESCRIPTION =
+  'Put two scans of the same container side by side, before and after, then decide for each finding how bad it is, whether it is normal wear, and whether it is charged. The survey report uses your decisions.';
+
+/** The same page without a scan, so everyone can see where each result will show up. */
+function EmptyCompare() {
+  const { rateCard } = useScanner();
+  const [side, setSide] = useState<ContainerSide>('LEFT');
+  return (
+    <div className="space-y-5">
+      <PageHeader title="Entry vs exit" description={DESCRIPTION}>
+        <select aria-label="Container" disabled className={fieldInline}><option>No scans yet</option></select>
+        <button type="button" disabled className={btn.primary}>
+          <FileText className="w-4 h-4" />
+          Open survey report
+        </button>
+      </PageHeader>
+
+      <ContainerTrips inspections={[]} selected="" onOpen={() => {}} />
+
+      <section className={`${panel} grid grid-cols-2 lg:grid-cols-4 divide-x divide-line overflow-hidden`}>
+        <div className="p-4"><Stat label="Decided">0 <span className="text-base text-ink-3">of 0</span></Stat></div>
+        <div className="p-4"><Stat label="Normal wear">0</Stat></div>
+        <div className="p-4"><Stat label="Charged">0</Stat></div>
+        <div className="p-4"><Stat label="Amount to charge">{formatCurrency(0, rateCard.currency)}</Stat></div>
+      </section>
+
+      <Box
+        title={SIDE_LABEL[side]}
+        action={<Tabs label="Side" value={side} onChange={setSide} items={SIDES.map((s) => ({ id: s, label: SIDE_LABEL[s] }))} />}
+      >
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+          {[['Before, at exit', 'No exit scan yet.'], ['After, at entry', 'No entry scan yet.']].map(([heading, text]) => (
+            <div key={heading} className="space-y-2 min-w-0">
+              <div className="font-semibold">{heading}</div>
+              <div className="rounded-md bg-yard border border-dashed border-line-strong aspect-video flex flex-col items-center justify-center gap-2 text-center text-sm text-ink-2 px-6">
+                <ImageOff className="w-6 h-6 text-ink-3" aria-hidden="true" />
+                {text}
+              </div>
+            </div>
+          ))}
+        </div>
+      </Box>
+
+      <Box title={`Findings on the ${SIDE_LABEL[side].toLowerCase()}`}>
+        <p className="py-2 text-center text-sm text-ink-2">Nothing to compare yet.</p>
+      </Box>
+    </div>
+  );
+}
+
 function CompareContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -163,7 +213,7 @@ function CompareContent() {
   const current = options.find((o) => o.id === selectedId) ?? options[0];
   const before = current ? (beforeOf.get(current.id) ?? null) : null;
   const similar = useMemo(() => (current && !before ? findSimilarNumbers(current, inspections) : []), [current, before, inspections]);
-  if (!current) return <NoScans state={loadState} />;
+  if (!current) return loadState === 'ready' ? <EmptyCompare /> : <NoScans state={loadState} />;
 
   const rateCard = rateCardOf(current);
   const totals = reviewTotals(current, rateCard);
@@ -211,7 +261,7 @@ function CompareContent() {
     <div className="space-y-5">
       <PageHeader
         title="Entry vs exit"
-        description="Put two scans of the same container side by side, before and after, then decide for each finding how bad it is, whether it is normal wear, and whether it is charged. The survey report uses your decisions."
+        description={DESCRIPTION}
       >
         <label className="sr-only" htmlFor="pair-select">Container</label>
         <select

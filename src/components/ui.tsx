@@ -1,5 +1,4 @@
 import React from 'react';
-import Link from 'next/link';
 import { AlertTriangle, CheckCircle2, CircleAlert, Info } from 'lucide-react';
 import { ReviewStatus, RiskLevel } from '@/types/cdd';
 import { validateIso6346 } from '@/lib/iso6346';
@@ -275,13 +274,7 @@ export function Loading({ label }: { label: string }) {
   );
 }
 
-/** Shown in place of a page that needs scans while there are none to show. */
+/** Shown while the scans load. An empty site gets the page's own empty layout instead. */
 export function NoScans({ state }: { state: 'loading' | 'ready' | 'error' | 'ended' }) {
-  if (state === 'loading') return <Loading label="Loading scans" />;
-  if (state !== 'ready') return null; // The shell already shows the error.
-  return (
-    <Empty title="No scans yet" action={<Link href="/scan" className={btn.primary}>Upload photos</Link>}>
-      Scan a container and it will show up here.
-    </Empty>
-  );
+  return state === 'loading' ? <Loading label="Loading scans" /> : null; // The shell already shows an error.
 }

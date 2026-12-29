@@ -53,7 +53,7 @@ function HistoryContent() {
     router.push('/inspection');
   };
 
-  if (inspections.length === 0) return <NoScans state={loadState} />;
+  if (inspections.length === 0 && loadState !== 'ready') return <NoScans state={loadState} />;
 
   const filtersActive = query || stageFilter !== 'ALL' || statusFilter !== 'ALL' || riskFilter !== 'ALL';
 
@@ -119,7 +119,7 @@ function HistoryContent() {
               {filtered.length === 0 && (
                 <tr>
                   <td colSpan={9} className="py-10 text-center text-ink-2">
-                    No inspections match.{' '}
+                    {inspections.length === 0 ? 'No scans yet.' : 'No inspections match.'}{' '}
                     {filtersActive && (
                       <button
                         type="button"
