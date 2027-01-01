@@ -56,17 +56,18 @@ Keadaan tiap jenis kerusakan:
 | Karat | Siap | Kiri, kanan, atap. Sisi belakang menunggu metode sendiri |
 | Penyok | Siap | Semua sisi |
 | Lubang | Uji coba | Kiri, kanan, atap. Biayanya baru dihitung setelah dikonfirmasi orang di Final check |
-| Goresan | Belum ada `.pt` | Hanya ditandai manual di Final check |
+| Goresan | Uji coba | Kiri, kanan, atap. Harganya dari panjang goresan, dan baru dihitung setelah dikonfirmasi orang di Final check |
 
 ## 2. File model `.pt`
 
-File `.pt` berisi bobot model YOLO26 hasil latihan. Ukurannya sekitar 112 MB seluruhnya dan **tidak disimpan di repository ini**. Mintalah ke pemilik modul deteksi, atau salin dari folder `kontainer-api/Damage-API/models/` di server, lalu taruh di `Damage-API/models/`. Git mengabaikan isi folder itu, jadi `.pt` tidak ikut ter-commit.
+File `.pt` berisi bobot model YOLO26 hasil latihan. Ukurannya sekitar 135 MB seluruhnya dan **tidak disimpan di repository ini**. Mintalah ke pemilik modul deteksi, atau salin dari folder `kontainer-api/Damage-API/models/` di server, lalu taruh di `Damage-API/models/`. Git mengabaikan isi folder itu, jadi `.pt` tidak ikut ter-commit.
 
 | File | Tugas | Dilatih dari | Hasil |
 |---|---|---|---|
 | `rust.pt` | Segmentasi | `yolo26s-seg` | Garis tepi setiap bercak karat, kelas `rust` |
 | `dent_0.pt`, `dent_1.pt`, `dent_2.pt` | Deteksi | `yolo26s` | Kotak setiap penyok, kelas `dent`. Ketiganya dipakai bersama |
 | `hole.pt` | Deteksi | `yolo26s` | Kotak setiap lubang, kelas `hole`. Masih uji coba |
+| `scratch.pt` | Segmentasi | `yolo26s-seg` | Bentuk setiap goresan, kelas `scratch`. Hanya dipakai untuk mengukur panjangnya. Masih uji coba |
 | `wall.pt` | Segmentasi | `yolo26n-seg` | Area dinding kontainer. Bukan model kerusakan, hanya pembantu |
 
 Asal file di hasil pelatihan:
@@ -83,6 +84,7 @@ f949171d3ee031b3286f452f125f1b679effe3bee9b04e8c1922246bda28252e  dent_1.pt
 f4f7849f16cdc88b388bc66b9b452b7e7492be93947a631ea85d6093b99190d2  dent_2.pt
 57022fb7a929ce6ae8efe8dd85dfc42c3873b5033b71c0c9798f026183cb2959  wall.pt
 0d58ac957ef2a2b871bd18891978ab1ea349c0d624850fb2f758a327fb0d0088  hole.pt
+30cb9d63f0aa0087487defc32265c0fbf9f35ecc5432383f174bd58a756e9b54  scratch.pt
 ```
 
 File `.pt` bisa menjalankan kode saat dibuka. Jangan memuat `.pt` dari sumber yang tidak dikenal.
@@ -280,7 +282,7 @@ Gabungan tiga model ini **belum punya angka akurasi sendiri** pada foto uji. Lap
 
 Setiap model hanya mencari satu jenis kerusakan. Penyok yang berkarat bisa ditemukan dua kali, dan memang dibiarkan: Final check menampilkan keduanya sebagai kerusakan di tempat yang sama.
 
-1. Temuan yang **harus dilihat satu per satu**: yang akan ditagih, moderate, major, lubang, dan temuan AI dengan keyakinan di bawah 0,35. Sisanya bisa dikonfirmasi bersama.
+1. Temuan yang **harus dilihat satu per satu**: yang akan ditagih, moderate, major, lubang, goresan yang punya harga, dan temuan AI dengan keyakinan di bawah 0,35. Sisanya bisa dikonfirmasi bersama.
 2. Petugas bisa mengonfirmasi, menolak, mengganti jenis, membetulkan garis karat, atau menambah kerusakan yang terlewat.
 3. Kalau garis karat dibetulkan, `editRust` menghitung ulang persentase panelnya.
 4. Setiap sisi harus dilihat sekali untuk mencari kerusakan yang terlewat.
@@ -288,7 +290,7 @@ Setiap model hanya mencari satu jenis kerusakan. Penyok yang berkarat bisa ditem
 
 Yang ditagihkan hanya kerusakan baru yang bukan keausan wajar, kecuali petugas memutuskan lain.
 
-**Garis karat, persentase per panel, perkiraan kedalaman, dan kemajuan Final check hanya tersimpan di browser** (`localStorage`, 30 scan terakhir). Di komputer lain, temuan dan harganya tetap sama, tetapi garis dan persentase karatnya tidak tampil.
+**Garis karat, persentase per panel, perkiraan kedalaman, garis goresan, dan kemajuan Final check hanya tersimpan di browser** (`localStorage`, 30 scan terakhir). Di komputer lain, temuan dan harganya tetap sama, tetapi garis dan persentase karatnya tidak tampil.
 
 ## 6. Memanggil Damage-API
 
@@ -306,7 +308,7 @@ Kirim sebagai formulir (`multipart/form-data`), satu kali untuk setiap sisi:
 | `side` | Tidak, tetapi sebaiknya diisi | `LEFT`, `RIGHT`, `TOP`, atau `REAR`. Bawaannya `LEFT` |
 | `iso_code` | Tidak | Misalnya `22G1`. Tanpa ini tidak ada luas cm² dan kedalaman mm |
 | `corners` | Tidak | Sudut kontainer dalam piksel: `[[x,y],[x,y],[x,y],[x,y]]`, urut kiri atas, kanan atas, kanan bawah, kiri bawah |
-| `models` | Tidak | `rust,dent`, `rust`, atau `dent`. Kosong berarti semua yang siap |
+| `models` | Tidak | Nama model dipisah koma: `rust`, `dent`, `hole`, `scratch`. Kosong berarti semua yang siap |
 | `include_image` | Tidak | `false` supaya foto bertanda tidak ikut dikirim. Bawaannya `true` |
 
 Untuk sisi belakang, kirim `models=dent`. Damage-API tidak menolak karat di sisi `REAR`, tetapi hasilnya belum punya aturan.
@@ -372,6 +374,7 @@ Bagian jawaban yang penting (dipersingkat dari jawaban asli):
 ```
 
 - `x1` sampai `y2` dan `polygon` dalam piksel foto asli.
+- Goresan punya `line`, garis yang diukur dalam piksel foto asli, dan `length_cm`, panjangnya. Jenis lain berisi `null`.
 - Untuk menagih karat, pakai `panels`. Bercak di `detections` hanya untuk digambar.
 - Periksa `damage_types_checked`. Kalau `RUST` tidak ada di sana, karat **belum diperiksa**, bukan berarti kontainernya bersih.
 
@@ -465,14 +468,32 @@ Urutan pemakaiannya:
 
 `withComparison` ada di `src/lib/pairing.ts`.
 
-### E. Menambah model goresan
+### E. Panjang dan harga goresan
 
-1. Salin bobotnya ke `models/scratch.pt` di folder Damage-API.
+Goresan dihargai dari **panjang goresannya sendiri**, bukan dari luas atau sisi kotaknya:
+
+1. `scratch.pt` menggambar bentuk goresan. `scratch.py` mengambil garis tengahnya, jadi goresan miring dan melengkung tetap benar. Potongan yang segaris dengan celah kecil dihitung sebagai satu goresan.
+2. `/detect` mengembalikan garis itu sebagai `line`, dalam piksel foto, dan panjangnya sebagai `length_cm` kalau `iso_code` diisi.
+3. Web menghitung panjang dari `line` dengan `lineLengthCm` di `src/lib/rust.ts`, memakai ukuran kontainer menurut kode ISO dan sudut yang ditandai. Kalau kode ISO dibetulkan sebelum disimpan, panjangnya ikut benar.
+4. `assessMeasured` di `src/lib/measure.ts` mengambil keparahan dan harganya dari daftar di Repair rates.
+
+| Panjang | Keparahan | Hanya cat | Sampai logam |
+|---|---|---|---|
+| Di bawah 10 cm | Light, keausan wajar | Rp0 | Rp0 |
+| 10 sampai 30 cm | Minor | Rp0 | Rp50.000 |
+| Di atas 30 sampai 100 cm | Moderate | Rp75.000 | Rp150.000 |
+| Di atas 100 cm | Major | Rp1.500 per cm | Rp2.500 per cm |
+
+Angka ini harga contoh. AI tidak tahu apakah goresannya sampai logam, jadi petugas yang mencentangnya di Final check. `POST /billing` di Damage-API memakai daftar yang sama untuk goresan cat (`billing: SCRATCH` di `config.yaml`).
+
+### F. Menambah model jenis lain
+
+1. Salin bobotnya ke `models/` di folder Damage-API.
 2. Cocokkan `task`, `classes`, `imgsz`, `tile`, dan `conf` di `config.yaml` dengan cara model itu dilatih. Nama kelas harus sama dengan yang ada di dalam `.pt`.
 3. Jalankan `docker compose restart`, lalu pastikan `/models` menulis `ready`.
-4. Di web, tambahkan namanya ke `models` di `src/app/scan/page.tsx`, ubah hasilnya menjadi temuan lewat `toFindings`, dan ubah `detected` menjadi `true` di `src/lib/damage-class.ts`.
+4. Di web, tambahkan namanya ke `TRIALS` di `src/app/scan/page.tsx` dan ke jenis yang diterima `toFindings`, lalu ubah `detected` dan `trial` menjadi `true` di `src/lib/damage-class.ts`.
 
-### F. Mengganti `.pt` dengan hasil latihan baru
+### G. Mengganti `.pt` dengan hasil latihan baru
 
 1. Simpan file lama sebagai cadangan.
 2. Pakai nama file yang sama, atau ubah `weights` di `config.yaml`.
@@ -492,7 +513,7 @@ docker compose up -d --build
 curl -s http://127.0.0.1:4446/models
 ```
 
-`rust`, `dent`, dan `hole` harus `ready`. `scratch` wajar `waiting`.
+`rust`, `dent`, `hole`, dan `scratch` harus `ready`.
 
 Pemeriksaan bahwa hasilnya sama dengan pelatihan. Keduanya harus berakhir dengan `PASS`. Foto ujinya (`1.png` sampai `4.png`) tidak ada di repository ini, jadi salin dulu dari `kontainer-api/Damage-API/tests/reference/` di server. Tanpa foto itu, `check_dent.py` tetap menulis `PASS` padahal tidak memeriksa apa pun:
 
@@ -515,7 +536,8 @@ Perubahan `config.yaml` atau isi `models/` cukup dengan `docker compose restart`
 | Harga per cm² | Harga contoh, belum tarif resmi |
 | Karat di sisi belakang | Menunggu metode |
 | Lubang | Uji coba: di foto uji, 3 dari 4 lubang asli TANTO ditemukan. Perlu foto lubang lebih banyak. Pintu belum dicari karena masih sering salah |
-| Goresan | Menunggu model |
+| Goresan | Uji coba: di foto uji, 5 dari 20 goresan asli TANTO ditemukan, dan panjangnya meleset rata-rata 17%. Banyak yang terlewat, jadi orang tetap harus mencarinya. Perlu foto goresan lebih banyak |
+| Harga goresan | Harga contoh, belum tarif resmi |
 | Pemindai CCTV otomatis | Masih memakai model lama, lihat 7B |
 | Garis karat dan kedalaman di komputer lain | Belum ada tempatnya di database |
 | Uji setelah penggabungan | Alur web diuji dengan Damage-API asli, tetapi login, database, dan OCR memakai tiruan. Penyimpanan ke database asli dan CCTV asli belum diuji |

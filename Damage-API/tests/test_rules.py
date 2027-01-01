@@ -43,6 +43,60 @@ def dent(*box):
     return Fake("detect", "DENT", [("DENT", .9, *box, None)])
 
 
+def scratch(*lines):
+    """Lines (x1, y1, x2, y2), drawn 3 px thick, as the scratch model returns them."""
+    class FakeScratch(Fake):
+        def _search(self, image, photo):
+            out = []
+            for a, b, c, d in lines:
+                m = np.zeros(image.shape[:2], np.uint8)
+                cv2.line(m, (a, b), (c, d), 1, 3)
+                out.append(("SCRATCH", .7, 0, 0, m.shape[1], m.shape[0], m.astype(bool)))
+            return out
+    m = FakeScratch("segment", "SCRATCH", [])
+    m.cfg = {**CFG["models"]["scratch"]}
+    return m
+
+
+def test_scratch_length_follows_the_line():
+    shape = (566, 1324)                     # 22G1 side: 605.8 x 259.1 cm
+    cm = 605.8 / 1324
+    for line in ((100, 100, 400, 100), (100, 100, 100, 400), (100, 100, 340, 420)):
+        _, _, (d,), summary = scan([scratch(line)], shape=shape)
+        true = np.hypot((line[2] - line[0]) * cm, (line[3] - line[1]) * 259.1 / 566)
+        assert d["length_cm"] == pytest.approx(true, rel=.03) and d["polygon"] is None
+        assert summary["SCRATCH"]["length_cm"] == d["length_cm"]
+    near, far = (100, 100, 250, 100, 260, 100, 400, 100), (100, 100, 250, 100, 300, 100, 400, 100)
+    assert len(scan([scratch(near[:4], near[4:])], shape=shape)[2]) == 1      # small gap: one scratch
+    assert len(scan([scratch(far[:4], far[4:])], shape=shape)[2]) == 2
+    assert scan([scratch((100, 100, 400, 100))], iso=None, shape=shape)[2][0]["length_cm"] is None
+
+
+def test_scratch_length_does_not_depend_on_resolution():
+    found = []
+    for z in (1, 3):
+        img = np.zeros((566 * z, 1324 * z, 3), np.uint8)
+        photo = Photo(img, Region(1324 * z, 566 * z))
+        det = analyse(photo, [scratch((200, 200, 500, 300))], (605.8, 259.1), CFG["panels"], CFG["billing"])[0]
+        found.append(det[0])
+    assert found[0]["length_cm"] == pytest.approx(found[1]["length_cm"], rel=.01)
+    assert found[1]["x2"] == pytest.approx(3 * found[0]["x2"], abs=6)
+
+
+def test_scratch_is_billed_by_length():
+    from billing import length_price
+    rule = CFG["billing"]["SCRATCH"]
+    assert [length_price(v, rule) for v in (9.9, 30, 30.1, 100, 200)] == [
+        ("SLIGHTLY", 0), ("MINOR", 0), ("MODERATE", 75000), ("MODERATE", 75000), ("MAJOR", 300000)]
+    shape = (566, 1324)
+    old = scan([scratch((100, 100, 500, 100))], shape=shape)[0]
+    now = scan([scratch((104, 104, 504, 104), (700, 300, 1137, 300))], shape=shape)[0]
+    lines = sorted(compare([old], [now], CFG, {"SCRATCH": 999})["lines"], key=lambda l: l["cost_idr"])
+    assert {l["status"] for l in lines} == {"existing", "billed"}            # the first one moved 4 px: same scratch
+    new = next(l for l in lines if l["status"] == "billed")
+    assert new["length_cm"] == pytest.approx(200, rel=.03) and new["cost_idr"] == round(new["length_cm"] * 1500)
+
+
 def test_container_sizes():
     assert side_size_cm("22G1", "LEFT") == (605.8, 259.1)
     assert side_size_cm("45g1", "TOP") == (1219.2, 243.8)

@@ -1,10 +1,10 @@
-import type { AreaLimits, CameraCapture, ContainerSide, DefectItem, InspectionRecord, RateCard, RustScan } from '@/types/cdd';
-import { SIDES, defectLabel } from '@/lib/damage-review';
+import type { CameraCapture, ContainerSide, DefectItem, InspectionRecord, RateCard, RustScan } from '@/types/cdd';
+import { SIDES, defectLabel, measurementPatch } from '@/lib/damage-review';
 import { gradeDent } from '@/lib/dent';
-import { lengthOfBox, roughSizeCm } from '@/lib/measure';
+import { lengthOfBox, roughSizeCm, sceneSizeCm } from '@/lib/measure';
 
 /**
- * The Damage API finds rust, dents and, as a trial, holes. Rust is measured as a % of each of 2 x 2 panels. A panel over
+ * The Damage API finds rust, dents and, as a trial, holes and scratches. Rust is measured as a % of each of 2 x 2 panels. A panel over
  * the limit (the slider on Repair rates) becomes one finding covering its full area.
  */
 
@@ -44,15 +44,17 @@ export interface DetectResult {
     polygon: Point[] | null;
     /** Dents only: estimated depth as a share of the dent's short side. */
     relief?: number | null;
+    /** Scratches only: the line along the middle, in photo pixels. */
+    line?: Point[] | null;
   }[];
 }
 
 const round = (v: number) => Math.round(v * 100) / 100;
 
 /** Another damage service answers in another format; say so instead of failing on a missing field. */
-function checked(r: DetectResult, type: 'RUST' | 'DENT' | 'HOLE') {
+function checked(r: DetectResult, type: 'RUST' | 'DENT' | 'HOLE' | 'SCRATCH') {
   if (!r.damage_types_checked) throw new Error('The damage service is not the rust and dent Damage-API');
-  if (!r.damage_types_checked.includes(type)) throw new Error(`${{ RUST: 'Rust', DENT: 'Dent', HOLE: 'Hole' }[type]} model is not ready on the server`);
+  if (!r.damage_types_checked.includes(type)) throw new Error(`${{ RUST: 'Rust', DENT: 'Dent', HOLE: 'Hole', SCRATCH: 'Scratch' }[type]} model is not ready on the server`);
 }
 
 /** Keeps what the app shows and compares, with coordinates in % of the photo. */
@@ -75,11 +77,14 @@ export function toRustScan(r: DetectResult, limitPct: number): RustScan {
   };
 }
 
-/** The dents or holes in a /detect response. Size, and the severity of dents, follow once the container size is known. */
-export function toFindings(r: DetectResult, type: 'DENT' | 'HOLE', side: ContainerSide, inspectionId: string, scan?: RustScan): DefectItem[] {
+/** The dents, holes or scratches in a /detect response. Size and severity follow once the container size is known. */
+export function toFindings(r: DetectResult, type: 'DENT' | 'HOLE' | 'SCRATCH', side: ContainerSide, inspectionId: string, scan?: RustScan): DefectItem[] {
   checked(r, type);
   const severity = type === 'HOLE' ? 'MAJOR' : 'MINOR'; // a hole always needs repair: water gets in
-  return r.detections.filter((d) => d.defect_type === type).map((d, i): DefectItem => {
+  const found = r.detections.filter((d) => d.defect_type === type);
+  // Without the line there is only the box, and a scratch must not be priced by that.
+  if (type === 'SCRATCH' && found.some((d) => !d.line)) throw new Error('Damage-API on the server is out of date (no scratch length)');
+  return found.map((d, i): DefectItem => {
     const [x, y] = [(d.x1 / r.image_width) * 100, (d.y1 / r.image_height) * 100];
     const bbox = { x, y, w: (d.x2 / r.image_width) * 100 - x, h: (d.y2 / r.image_height) * 100 - y };
     return {
@@ -93,7 +98,8 @@ export function toFindings(r: DetectResult, type: 'DENT' | 'HOLE', side: Contain
       areaCm2: 0,
       depthRelief: type === 'DENT' ? (d.relief ?? 0) : undefined,
       confidence: d.confidence,
-      unconfirmed: type === 'HOLE',
+      line: d.line?.map(([px, py]): Point => [round((px / r.image_width) * 100), round((py / r.image_height) * 100)]),
+      unconfirmed: type !== 'DENT',
       isNewDamage: false,
       bbox,
       hotspot: { cx: x + bbox.w / 2, cy: y + bbox.h / 2, r: Math.min(20, Math.max(2, Math.max(bbox.w, bbox.h) / 2)), intensity: d.confidence },
@@ -150,18 +156,21 @@ export const rustSpots = (scan: RustScan): Point[][] =>
 
 type Rect = DefectItem['bbox'];
 
-/** The 4 corners of a photo box on the flat container side (0..1). */
-function flatten(box: Rect, corners: Point[]): Point[] {
+/** Turns a place on the photo (%) into a place on the flat container side (0..1). */
+function pointOnSide(corners: Point[]) {
   const [a, b, , d] = corners;
   const { g, h } = perspective(corners);
-  const flat = ([x, y]: Point): Point => {
+  return ([x, y]: Point): Point => {
     const [m1, m2] = [b[0] - a[0] + g * b[0] - g * x, d[0] - a[0] + h * d[0] - h * x];
     const [m3, m4] = [b[1] - a[1] + g * b[1] - g * y, d[1] - a[1] + h * d[1] - h * y];
     const det = m1 * m4 - m2 * m3;
     return [((x - a[0]) * m4 - m2 * (y - a[1])) / det, (m1 * (y - a[1]) - m3 * (x - a[0])) / det];
   };
-  return ([[box.x, box.y], [box.x + box.w, box.y], [box.x + box.w, box.y + box.h], [box.x, box.y + box.h]] as Point[]).map(flat);
 }
+
+/** The 4 corners of a photo box on the flat container side (0..1). */
+const flatten = (box: Rect, corners: Point[]): Point[] =>
+  ([[box.x, box.y], [box.x + box.w, box.y], [box.x + box.w, box.y + box.h], [box.x, box.y + box.h]] as Point[]).map(pointOnSide(corners));
 
 /** A photo box as a box on the flat container side (0..1), so photos from different angles line up. */
 function boxOnSide(box: Rect, corners: Point[]): Rect {
@@ -205,8 +214,22 @@ export function boxSizeCm(box: Rect, capture: CameraCapture, isoCode: string): {
   return { areaCm2: Math.round(Math.abs(twice) * 5) / 10, lengthCm: lengthOfBox(w, h), shortCm: Math.min(w, h) };
 }
 
-/** Sets area, length and panel of every finding except whole rust panels, and grades the dents. */
-export function sizeDamage(insp: InspectionRecord, limits: AreaLimits): InspectionRecord {
+/** Real length of a line on the photo, measured along the line itself. Same scale as boxSizeCm. */
+export function lineLengthCm(line: Point[], capture: CameraCapture, isoCode: string): number {
+  const size = hasPanels(capture.side) && !capture.sceneWidthCm ? sideSizeCm(isoCode, capture.side) : null;
+  const scene = sceneSizeCm(capture, isoCode);
+  const flat = pointOnSide(capture.rustScan?.corners ?? WHOLE_PHOTO);
+  const inside = (v: number) => Math.min(1, Math.max(0, v));
+  const p = line.map((q): Point => {
+    if (!size) return [(q[0] / 100) * scene.width, (q[1] / 100) * scene.height];
+    const [u, v] = flat(q);
+    return [inside(u) * size[0], inside(v) * size[1]];
+  });
+  return Math.round(p.slice(1).reduce((sum, [x, y], i) => sum + Math.hypot(x - p[i][0], y - p[i][1]), 0) * 10) / 10;
+}
+
+/** Sets area, length and panel of every finding except whole rust panels, and grades dents and scratches. */
+export function sizeDamage(insp: InspectionRecord, rateCard: RateCard): InspectionRecord {
   const captures = { ...insp.captures };
   for (const side of SIDES) {
     const capture = captures[side];
@@ -216,7 +239,8 @@ export function sizeDamage(insp: InspectionRecord, limits: AreaLimits): Inspecti
       defects: capture.defects.map((d) => {
         if (d.rustPanel || !(d.bbox.w > 0 && d.bbox.h > 0)) return d;
         const size = boxSizeCm(d.bbox, capture, insp.isoCode);
-        const graded = { ...gradeDent(d, size, limits), areaCm2: size.areaCm2, panelSection: panelOf(d.bbox, capture.rustScan) };
+        const sized = { ...gradeDent(d, size, rateCard.areaLimits), areaCm2: size.areaCm2, panelSection: panelOf(d.bbox, capture.rustScan) };
+        const graded = d.line ? { ...sized, ...measurementPatch(sized, { lengthCm: lineLengthCm(d.line, capture, insp.isoCode) }, rateCard) } : sized;
         return { ...graded, label: findingLabel(graded) };
       }),
     };
@@ -238,13 +262,22 @@ export function numberFindings(insp: InspectionRecord): InspectionRecord {
 const SAME_DAMAGE_OVERLAP = 0.3;
 const WHOLE_PHOTO: Point[] = [[0, 0], [100, 0], [100, 100], [0, 100]];
 
+/** A scratch is so thin that its box never lines up exactly on two photos, so it is widened. Same as MIN_MATCH in billing.py. */
+const MIN_MATCH = 0.04;
+function matchBox(d: DefectItem, corners: Point[]): Rect {
+  const b = boxOnSide(d.bbox, corners);
+  if (d.type !== 'SCRATCH') return b;
+  const [w, h] = [Math.max(b.w, MIN_MATCH), Math.max(b.h, MIN_MATCH)];
+  return { x: b.x - (w - b.w) / 2, y: b.y - (h - b.h) / 2, w, h };
+}
+
 /**
  * How well two findings line up on the container itself (0..1), or null when one of the photos has
  * no marked corners. Below the limit they count as different damage.
  */
 export function overlapOnSide(before: CameraCapture, a: DefectItem, now: CameraCapture, b: DefectItem): number | null {
   if (!before.rustScan || !now.rustScan || before.rustScan.wholePhoto || now.rustScan.wholePhoto) return null;
-  const share = overlap(boxOnSide(a.bbox, before.rustScan.corners), boxOnSide(b.bbox, now.rustScan.corners));
+  const share = overlap(matchBox(a, before.rustScan.corners), matchBox(b, now.rustScan.corners));
   return share >= SAME_DAMAGE_OVERLAP ? share : 0;
 }
 
@@ -321,12 +354,12 @@ export function rustOnSide(capture: CameraCapture, isoCode: string, limitPct: nu
 }
 
 /** Sizes every finding and adds the rust panels over the limit, right before a scan is saved. */
-export function finishScan(unsized: InspectionRecord, limitPct: number, limits: AreaLimits): InspectionRecord {
-  const insp = sizeDamage(unsized, limits);
+export function finishScan(unsized: InspectionRecord, rateCard: RateCard): InspectionRecord {
+  const insp = sizeDamage(unsized, rateCard);
   return numberFindings({
     ...insp,
     captures: Object.fromEntries(
-      Object.entries(insp.captures).map(([side, c]) => [side, rustOnSide(c, insp.isoCode, limitPct)]),
+      Object.entries(insp.captures).map(([side, c]) => [side, rustOnSide(c, insp.isoCode, rateCard.rustLimitPct)]),
     ) as InspectionRecord['captures'],
   });
 }

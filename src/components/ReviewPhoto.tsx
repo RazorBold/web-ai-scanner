@@ -23,8 +23,17 @@ function usePhotoPoint() {
   return { ref, at };
 }
 
+/** The line a scratch's length was measured along. */
+function ScratchLine({ line }: { line: Point[] }) {
+  return (
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full pointer-events-none z-10" aria-hidden>
+      <polyline points={points(line)} fill="none" stroke="#fff" strokeWidth="2" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
 /** Enlarged cut-out around a finding, so a small dent can be judged, and its box fitted, without zooming by hand. */
-export function CloseUp({ capture, box, color, onResize }: { capture: CameraCapture; box: Rect; color: string; onResize?: (box: Rect) => void }) {
+export function CloseUp({ capture, box, line, color, onResize }: { capture: CameraCapture; box: Rect; line?: Point[]; color: string; onResize?: (box: Rect) => void }) {
   const [W, H] = [capture.width || 16, capture.height || 9];
   // The cut-out is 2:1, wide enough to see what surrounds the damage.
   const w = Math.min(100, Math.max(box.w * 2, ((box.h * H) / W) * 4, 9));
@@ -37,6 +46,7 @@ export function CloseUp({ capture, box, color, onResize }: { capture: CameraCapt
       <div className="absolute" style={{ width: `${10000 / w}%`, height: `${10000 / h}%`, left: `${(-x / w) * 100}%`, top: `${(-y / h) * 100}%` }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={capture.imageUrl} alt="Close-up of this finding" draggable={false} className="absolute inset-0 w-full h-full max-w-none" />
+        {line && <ScratchLine line={line} />}
         {onResize
           ? <BoxHandles box={box} color={color} onChange={onResize} />
           : <div className="absolute border-2 rounded-[2px]" style={{ borderColor: color, left: `${box.x}%`, top: `${box.y}%`, width: `${box.w}%`, height: `${box.h}%` }} />}
@@ -167,6 +177,7 @@ export function ReviewPhoto({
         );
       })}
 
+      {!rustMode && !drawing && selected?.type === 'SCRATCH' && selected.line && <ScratchLine line={selected.line} />}
       {!rustMode && !drawing && boxes.map((d) => {
         const on = d.id === selected?.id;
         const done = checked.includes(d.id);

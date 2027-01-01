@@ -22,10 +22,10 @@ export const isManual = (d: DefectItem) => Boolean(d.manual);
 /** Below this score the model itself is unsure, so a person looks at the finding whatever its size. */
 export const UNSURE = 0.35;
 
-/** Findings that change the bill or that the AI is unsure of. The rest is small wear, confirmed together. */
+/** Findings that change the bill, or will once confirmed, or that the AI is unsure of. The rest is small wear, confirmed together. */
 export function needsOwnLook(d: DefectItem, rules: MeasureRules): boolean {
   return (
-    reviewOf(d, rules).billable || d.severity === 'MODERATE' || d.severity === 'MAJOR' ||
+    reviewOf({ ...d, unconfirmed: false }, rules).billable || d.severity === 'MODERATE' || d.severity === 'MAJOR' ||
     d.type === 'HOLE' || (!isManual(d) && d.confidence < UNSURE)
   );
 }
@@ -152,7 +152,7 @@ export function editRust(scan: RustScan, edits: NonNullable<RustScan['edits']>):
 
 /**
  * What the database has no place for: how far the final check got, the rust outlines with their % per
- * panel, and the dent depths guessed from the photo. Findings, decisions and approval are in the database.
+ * panel, the dent depths guessed from the photo, and the lines along scratches. Findings, decisions and approval are in the database.
  */
 export interface LocalData {
   at: number;
@@ -161,9 +161,10 @@ export interface LocalData {
   gone: string[];
   rust: Partial<Record<ContainerSide, RustScan>>;
   dents: Record<string, Pick<DefectItem, 'depthEstMm' | 'depthRelief'>>;
+  lines: Record<string, Point[]>;
 }
 
-const EMPTY_LOCAL: LocalData = { at: 0, check: EMPTY_CHECK, gone: [], rust: {}, dents: {} };
+const EMPTY_LOCAL: LocalData = { at: 0, check: EMPTY_CHECK, gone: [], rust: {}, dents: {}, lines: {} };
 const KEY = 'scanLocal:';
 const KEEP = 30;
 const cache = new Map<string, LocalData>();
@@ -203,7 +204,7 @@ export function writeLocal(id: string, data: LocalData): boolean {
 
 /** A scan from the database, completed with what this computer knows about it. */
 export function withLocal(insp: InspectionRecord): InspectionRecord {
-  const { check, gone, rust, dents } = readLocal(insp.id);
+  const { check, gone, rust, dents, lines } = readLocal(insp.id);
   const captures = { ...insp.captures };
   for (const side of SIDES) {
     const rustScan = rust[side];
@@ -216,8 +217,9 @@ export function withLocal(insp: InspectionRecord): InspectionRecord {
           const d: DefectItem = {
             ...raw,
             ...dents[raw.id],
+            line: lines[raw.id],
             // A person who charged it has confirmed it too; after approval the stored decision counts everywhere.
-            unconfirmed: raw.type === 'HOLE' && !raw.manual && !raw.review?.billable && !check.checked.includes(raw.id),
+            unconfirmed: Boolean(classOf(raw.type).trial) && !raw.manual && !raw.review?.billable && !check.checked.includes(raw.id),
             panelSection: panelOf(raw.bbox, rustScan),
             rustPanel: raw.type === 'RUST' && (raw.rustPanel || (rustScan !== undefined && coversPanel(raw, rustScan))),
           };
@@ -230,11 +232,12 @@ export function withLocal(insp: InspectionRecord): InspectionRecord {
 
 /** The part of a scan that is kept here, taken before the database gives the findings their own ids. */
 export function localPart(insp: InspectionRecord, ids: Map<string, string>): LocalData {
-  const local: LocalData = { ...EMPTY_LOCAL, rust: {}, dents: {} };
+  const local: LocalData = { ...EMPTY_LOCAL, rust: {}, dents: {}, lines: {} };
   for (const side of SIDES) {
     const { rustScan, defects } = insp.captures[side];
     if (rustScan) local.rust[side] = rustScan;
-    for (const { id, depthEstMm, depthRelief } of defects) {
+    for (const { id, depthEstMm, depthRelief, line } of defects) {
+      if (line) local.lines[ids.get(id) ?? id] = line;
       if (depthEstMm !== undefined) local.dents[ids.get(id) ?? id] = { depthEstMm, depthRelief };
     }
   }

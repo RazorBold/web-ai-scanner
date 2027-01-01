@@ -16,6 +16,7 @@ import { showsLength, takesDepth } from '@/lib/measure';
 import { canCorrect, findPreviousScan } from '@/lib/pairing';
 import { PANEL_NAME, boxSizeCm, hasPanels, panelCode, panelOf, rustSpots } from '@/lib/rust';
 import { depthText } from '@/components/DamageBreakdown';
+import { DamageFilter, type ShownDamage, onlyShown } from '@/components/DamageFilter';
 import { CloseUp, ReviewPhoto } from '@/components/ReviewPhoto';
 import { ContainerMark, NoScans, Notice, StatusTag, btn, fieldInline, panel } from '@/components/ui';
 
@@ -24,8 +25,11 @@ const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const big = 'h-11 text-[15px]';
 
-/** Size, severity and name of a finding after its box or type changed. */
-function regrade(d: DefectItem, capture: CameraCapture, iso: string, card: RateCard): DefectItem {
+/**
+ * Size, severity and name of a finding after its box or type changed. A length that was already measured (was)
+ * grows or shrinks with the box, so a slanted or curved scratch does not fall back to the side of its box.
+ */
+function regrade(d: DefectItem, capture: CameraCapture, iso: string, card: RateCard, was?: DefectItem, typedCm?: number): DefectItem {
   const size = boxSizeCm(d.bbox, capture, iso);
   const next: DefectItem = {
     ...d,
@@ -35,7 +39,11 @@ function regrade(d: DefectItem, capture: CameraCapture, iso: string, card: RateC
     hotspot: { ...d.hotspot, cx: d.bbox.x + d.bbox.w / 2, cy: d.bbox.y + d.bbox.h / 2 },
   };
   if (d.type === 'DENT' && d.depthRelief !== undefined) return gradeDent({ ...next, areaCm2: d.areaCm2 }, size, card.areaLimits);
-  if (showsLength(d.type)) return { ...next, ...measurementPatch(next, { lengthCm: size.lengthCm }, card) };
+  if (showsLength(d.type)) {
+    const old = was?.lengthCm ? was.lengthCm / (boxSizeCm(was.bbox, capture, iso).lengthCm || 1) : 1;
+    const lengthCm = typedCm ?? Math.round(size.lengthCm * old * 10) / 10;
+    return { ...next, line: undefined, ...measurementPatch(next, { lengthCm }, card) };
+  }
   return next;
 }
 
@@ -73,8 +81,9 @@ function Review({ insp, hasEarlier }: { insp: InspectionRecord; hasEarlier: bool
   const [step, setStep] = useState<ContainerSide | 'finish'>(() => SIDES.find((s) => !progress[s].done) ?? 'finish');
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>(JUDGE);
+  const [shown, setShown] = useState<ShownDamage>([]);
   // A box being fitted; it is saved as one change when the operator says it is right.
-  const [fitted, setFitted] = useState<{ id: string; bbox: DefectItem['bbox'] } | null>(null);
+  const [fitted, setFitted] = useState<{ id: string; bbox: DefectItem['bbox']; lengthCm?: number } | null>(null);
   const [past, setPast] = useState<{ what: string; insp: InspectionRecord; check: FinalCheck; step: ContainerSide | 'finish' }[]>([]);
 
   const approved = insp.status === 'Approved';
@@ -83,7 +92,7 @@ function Review({ insp, hasEarlier }: { insp: InspectionRecord; hasEarlier: bool
   const stored = insp.captures[side];
   const capture: CameraCapture = !fitted ? stored : {
     ...stored,
-    defects: stored.defects.map((d) => (d.id === fitted.id ? regrade({ ...d, bbox: fitted.bbox }, stored, insp.isoCode, rateCard) : d)),
+    defects: stored.defects.map((d) => (d.id === fitted.id ? regrade({ ...d, bbox: fitted.bbox }, stored, insp.isoCode, rateCard, d, fitted.lengthCm) : d)),
   };
   const here = progress[side];
   const isOpen = (d: DefectItem) => !check.checked.includes(d.id);
@@ -231,7 +240,7 @@ function Review({ insp, hasEarlier }: { insp: InspectionRecord; hasEarlier: bool
     if (mode.kind === 'saving') return <p role="status" className="text-sm text-ink-2">Saving…</p>;
     if (mode.kind === 'draw') {
       return (
-        <Task title={`Mark the ${typeWord(mode.type).toLowerCase()}`} text={`Drag a box around it on the photo, as tight as you can. Size and price follow from the box.`}>
+        <Task title={`Mark the ${typeWord(mode.type).toLowerCase()}`} text={`Drag a box around it on the photo, as tight as you can. ${mode.type === 'SCRATCH' ? 'Its length and price follow from the box; type the real length after that if it bends.' : 'Size and price follow from the box.'}`}>
           <button type="button" onClick={() => setMode(JUDGE)} className={`${btn.secondary} ${big} w-full`}>Cancel</button>
         </Task>
       );
@@ -268,7 +277,7 @@ function Review({ insp, hasEarlier }: { insp: InspectionRecord; hasEarlier: bool
       );
     }
     if (!here.looked) {
-      const blind = DAMAGE_CLASSES.filter((c) => !c.detected || (c.id === 'rust' && !capture.rustScan) || (c.id === 'hole' && !hasPanels(side))).map((c) => c.label.toLowerCase());
+      const blind = DAMAGE_CLASSES.filter((c) => !c.detected || (c.id === 'rust' && !capture.rustScan) || (c.trial && !hasPanels(side))).map((c) => c.label.toLowerCase());
       return (
         <Task title="Did the AI miss anything?" text="Look over the whole photo once, from left to right.">
           {blind.length > 0 && (
@@ -276,7 +285,7 @@ function Review({ insp, hasEarlier }: { insp: InspectionRecord; hasEarlier: bool
               The AI does not look for <strong>{blind.join(', ').replace(/, ([^,]*)$/, ' or $1')}</strong> here. Only you can find those.
             </p>
           )}
-          {hasPanels(side) && <p className="rounded-md bg-harbor-50 px-3 py-2 text-sm text-harbor-700">Finding holes is still a trial and small ones are often missed. Look for them yourself too.</p>}
+          {hasPanels(side) && <p className="rounded-md bg-harbor-50 px-3 py-2 text-sm text-harbor-700">Finding holes and scratches is still a trial and many are missed. Look for them yourself too.</p>}
           <button type="button" onClick={finishSide} className={`${btn.primary} ${big} w-full`}><Check className="w-4 h-4" />Nothing is missing</button>
         </Task>
       );
@@ -300,14 +309,15 @@ function Review({ insp, hasEarlier }: { insp: InspectionRecord; hasEarlier: bool
       ['Where', isPanel ? `Panel ${panelCode(side, d.panelSection)}, ${PANEL_NAME[d.panelSection]}` : capital(PANEL_NAME[d.panelSection] ?? SIDE_LABEL[side])],
       isPanel
         ? ['Rust', `${scan?.panels.find((p) => p.index === d.panelSection)?.pct.toFixed(1) ?? '?'}% of the panel`]
-        : ['Size', [`${Math.round(d.areaCm2).toLocaleString('en-US')} cm²`, showsLength(d.type) && d.lengthCm != null ? `${d.lengthCm.toFixed(0)} cm long` : null, depthText(d)].filter(Boolean).join(', ')],
+        : ['Size', [d.type === 'SCRATCH' && d.lengthCm != null ? null : `${Math.round(d.areaCm2).toLocaleString('en-US')} cm²`, showsLength(d.type) && d.lengthCm != null ? `${d.lengthCm.toFixed(0)} cm long` : null, depthText(d)].filter(Boolean).join(', ')],
       ['How bad', capital(SEVERITY_WORD[d.severity])],
       ['Price', <>{money(calculateDefectCost(d, rateCard))}<span className="block text-xs font-normal text-ink-3">{explainCost(d, rateCard)}</span></>],
       ['Charged', <span key="c" className={billable ? 'text-signal-700' : ''}>{billable ? 'Yes' : 'No'}<span className="block text-xs font-normal text-ink-3">{explainCharge(d, rateCard)}</span></span>],
     ];
     const left = here.main.filter(isOpen).length;
     const also = [
-      d.unconfirmed ? `Hole detection is a trial. Is this really a hole? It gets a price only after you press Correct.${d.isNewDamage ? ' Check the earlier photo too: older scans were not checked for holes.' : ''}` : null,
+      d.unconfirmed ? `${cls.label} detection is a trial. Is this really a ${cls.label.toLowerCase()}? It gets a price only after you press Correct.${d.isNewDamage ? ` Check the earlier photo too: older scans were not checked for ${cls.id === 'hole' ? 'holes' : 'scratches'}.` : ''}` : null,
+      d.type === 'SCRATCH' && d.unconfirmed ? 'The length follows the dashed line. Priced as paint only; if bare metal shows, set that under Change.' : null,
       !isManual(d) && !isPanel && d.confidence < UNSURE ? `The AI is only ${Math.round(d.confidence * 100)}% sure of this one.` : null,
       o.rust >= 0.1 ? `Rust covers ${Math.round(o.rust * 100)}% of this spot.` : null,
       ...o.others.map((x) => `${typeWord(x.type)} ${x.markerNumber} is on the same spot.`),
@@ -323,7 +333,7 @@ function Review({ insp, hasEarlier }: { insp: InspectionRecord; hasEarlier: bool
           </h2>
           <span className="text-sm text-ink-3">{isOpen(d) ? (here.main.includes(d) ? `${left} to check` : 'Small mark') : isManual(d) ? 'Added by hand' : 'Checked'}</span>
         </div>
-        {!isPanel && <CloseUp capture={capture} box={d.bbox} color={getDefectColor(d.type).stroke} onResize={mode.kind === 'change' ? (bbox) => setFitted({ id: d.id, bbox }) : undefined} />}
+        {!isPanel && <CloseUp capture={capture} box={d.bbox} line={d.type === 'SCRATCH' ? d.line : undefined} color={getDefectColor(d.type).stroke} onResize={mode.kind === 'change' ? (bbox) => setFitted({ id: d.id, bbox }) : undefined} />}
 
         {mode.kind === 'change' && !isPanel ? changeForm(d) : (
           <>
@@ -379,7 +389,7 @@ function Review({ insp, hasEarlier }: { insp: InspectionRecord; hasEarlier: bool
           )}
           {showsLength(d.type) && (
             <label className={label}>Length, cm
-              <input inputMode="decimal" key={`${d.id} ${d.lengthCm}`} defaultValue={d.lengthCm ?? ''} onBlur={(e) => { const v = number(e.target.value); if (v !== undefined && v !== d.lengthCm) measured({ lengthCm: v }); }} className={`${fieldInline} mt-1 w-full`} />
+              <input inputMode="decimal" key={`${d.id} ${d.lengthCm}`} defaultValue={d.lengthCm ?? ''} onBlur={(e) => { const v = number(e.target.value); if (v === undefined || v === d.lengthCm) return; if (fitted?.id === d.id) setFitted({ ...fitted, lengthCm: v }); else measured({ lengthCm: v }); }} className={`${fieldInline} mt-1 w-full`} />
             </label>
           )}
         </div>
@@ -390,7 +400,7 @@ function Review({ insp, hasEarlier }: { insp: InspectionRecord; hasEarlier: bool
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={d.isNewDamage} onChange={(e) => change(d, { age: e.target.checked ? 'NEW' : 'EXISTING' })} className="w-4 h-4 accent-harbor" />New since the earlier scan</label>
         )}
         <p className="text-sm text-ink-2">
-          {Math.round(d.areaCm2).toLocaleString('en-US')} cm², <strong className="text-ink">{money(calculateDefectCost(d, rateCard))}</strong>, {reviewOf(d, rules).billable ? 'charged' : 'not charged'}
+          {d.type === 'SCRATCH' && d.lengthCm != null ? `${d.lengthCm.toFixed(0)} cm` : `${Math.round(d.areaCm2).toLocaleString('en-US')} cm²`}, <strong className="text-ink">{money(calculateDefectCost(d, rateCard))}</strong>, {reviewOf(d, rules).billable ? 'charged' : 'not charged'}
         </p>
         <div className="grid grid-cols-2 gap-2">
           <button type="button" onClick={() => confirm(d)} className={`${btn.primary} ${big}`}><Check className="w-4 h-4" />Correct now</button>
@@ -444,8 +454,10 @@ function Review({ insp, hasEarlier }: { insp: InspectionRecord; hasEarlier: bool
       {step === 'finish' ? signOff() : (
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_22rem] gap-4 items-start">
           <section className={`${panel} p-3 min-w-0 lg:sticky lg:top-20`} aria-label={`${SIDE_LABEL[side]} photo`}>
+            {here.hasPhoto && <div className="mb-3"><DamageFilter defects={capture.defects} shown={shown} onChange={setShown} /></div>}
             <ReviewPhoto
-              capture={capture}
+              // The finding being judged stays visible; correcting rust needs the rust.
+              capture={mode.kind === 'rust' ? capture : onlyShown(capture, shown, selected?.id)}
               checked={check.checked}
               selected={mode.kind === 'draw' || mode.kind === 'rust' ? undefined : selected}
               onSelect={(id) => { setPickedId(id); setFitted(null); setMode(JUDGE); }}

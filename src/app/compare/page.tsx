@@ -26,6 +26,7 @@ import { rustPanelCode } from '@/lib/rust';
 import { ConditionSummary, LockingBarTable } from '@/components/Condition';
 import { RateNote } from '@/components/RateNote';
 import { ImageFrame } from '@/components/ImageFrame';
+import { DamageFilter, type ShownDamage, onlyShown } from '@/components/DamageFilter';
 import { DamageOutline, hasOutline } from '@/components/DamageOutline';
 import { Box, ContainerMark, Loading, NoScans, Notice, PageHeader, Stat, Tabs, btn, fieldInline, panel, table } from '@/components/ui';
 
@@ -161,6 +162,7 @@ function CompareContent() {
   };
   const [side, setSide] = useState<ContainerSide>('LEFT');
   const [focusId, setFocusId] = useState<string | null>(null);
+  const [shown, setShown] = useState<ShownDamage>([]);
 
   const current = options.find((o) => o.id === selectedId) ?? options[0];
   const before = current ? (beforeOf.get(current.id) ?? null) : null;
@@ -174,7 +176,7 @@ function CompareContent() {
   const typeDiffers = Boolean(before?.isoCode && current.isoCode && before.isoCode !== current.isoCode);
   const rows = groupByClass(exitCap.defects, rateCard).flatMap((g) => g.defects);
   const locked = current.status === 'Approved';
-  // A possible hole is left out: a person has to look at it, not accept it along with the rest.
+  // A possible hole or scratch is left out: a person has to look at it, not accept it along with the rest.
   const suggested = rows.filter((d) => !d.review && !d.unconfirmed);
   const undecidedOnSide = suggested.length;
   // Portal line scans are ~4.5:1; stacked full-width they show the whole box and line up top to bottom.
@@ -197,7 +199,7 @@ function CompareContent() {
   const setSeverity = (d: DefectItem, severity: SeverityLevel) => {
     const { tolerated, billable } = reviewOf(d, rateCard.measure);
     const label = defectLabel(d.type, severity);
-    // Operator hanya membetulkan datanya; keputusannya diulang supervisor. Lubang yang belum dikonfirmasi
+    // Operator hanya membetulkan datanya; keputusannya diulang supervisor. Lubang atau goresan yang belum dikonfirmasi
     // tetap tanpa keputusan, supaya masih bisa ditagih setelah dikonfirmasi
     updateDefect(current.id, side, d.id, { severity, label, ...(supervisor && !d.unconfirmed && { review: { tolerated, billable } }) });
   };
@@ -278,11 +280,12 @@ function CompareContent() {
           />
         }
       >
+        <div className="mb-4"><DamageFilter defects={rows} shown={shown} onChange={setShown} /></div>
         <div className={`grid grid-cols-1 gap-5 ${wide ? '' : 'xl:grid-cols-2'}`}>
           {before && beforeCap?.imageUrl ? (
             <Photo
               capture={beforeCap}
-              defects={beforeCap.defects}
+              defects={onlyShown(beforeCap, shown).defects}
               heading={`Before, ${before.stage.toLowerCase()}`}
               sub={`${before.gateName}, ${before.surveyDate}`}
               mode="entry"
@@ -299,7 +302,7 @@ function CompareContent() {
           )}
           <Photo
             capture={exitCap}
-            defects={rows}
+            defects={onlyShown({ ...exitCap, defects: rows }, shown, focusId).defects}
             heading={`${before ? 'After' : 'Now'}, ${current.stage.toLowerCase()}`}
             sub={`${current.gateName}, ${current.surveyDate}`}
             mode="exit"
@@ -392,7 +395,7 @@ function CompareContent() {
                         </select>
                       </td>
                       <td className="whitespace-nowrap">
-                        <div className="tabular-nums text-ink-2">{d.areaCm2.toFixed(1)} cm² {d.areaMeasured ? 'measured' : 'estimated'}{takesDepth(d.type) && d.lengthCm != null ? `, ${Math.round(d.lengthCm)} cm wide` : ''}</div>
+                        {d.type !== 'SCRATCH' && <div className="tabular-nums text-ink-2">{d.areaCm2.toFixed(1)} cm² {d.areaMeasured ? 'measured' : 'estimated'}{takesDepth(d.type) && d.lengthCm != null ? `, ${Math.round(d.lengthCm)} cm wide` : ''}</div>}
                         {d.type !== 'SCRATCH' && d.type !== 'SEAL_ANOMALY' && (
                           <span className="relative mt-1 mr-2 inline-block">
                             <input

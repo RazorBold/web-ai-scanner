@@ -39,6 +39,7 @@ import {
 	areaToCorners,
 	type Area,
 } from "@/components/DetectionArea";
+import { DamageFilter, onlyShown, type ShownDamage } from "@/components/DamageFilter";
 import { RustOverlay, RustPanels } from "@/components/RustOverlay";
 import { DAMAGE_CLASSES, classColor } from "@/lib/damage-class";
 import { EMPTY_INSPECTION } from "@/lib/inspections";
@@ -55,13 +56,20 @@ const REQUEST_TIMEOUT_MS = 120_000;
 
 // OCR juga memeriksa tiang pintu, yang hanya ada di sisi belakang.
 // Karat di REAR belum dicek: metode untuk pintu belum ditentukan.
-// Lubang (uji coba) juga belum: di pintu modelnya masih sering salah.
-const SIDE_ANALYSIS: Record<ContainerSide, { ocr: boolean; rust: boolean; hole: boolean }> = {
-	REAR: { ocr: true, rust: false, hole: false },
-	LEFT: { ocr: false, rust: true, hole: true },
-	RIGHT: { ocr: false, rust: true, hole: true },
-	TOP: { ocr: false, rust: true, hole: true },
+// Lubang dan goresan (uji coba) juga belum: di pintu modelnya masih sering salah atau belum diuji.
+const SIDE_ANALYSIS: Record<ContainerSide, { ocr: boolean; rust: boolean; trial: boolean }> = {
+	REAR: { ocr: true, rust: false, trial: false },
+	LEFT: { ocr: false, rust: true, trial: true },
+	RIGHT: { ocr: false, rust: true, trial: true },
+	TOP: { ocr: false, rust: true, trial: true },
 };
+
+/** Model uji coba. Temuannya baru punya harga setelah dikonfirmasi orang. */
+const TRIALS = [
+	{ type: "HOLE", model: "hole", many: "holes" },
+	{ type: "SCRATCH", model: "scratch", many: "scratches" },
+] as const;
+type TrialErrors = Partial<Record<(typeof TRIALS)[number]["type"], string>>;
 
 const SIDES: ContainerSide[] = ["LEFT", "RIGHT", "TOP", "REAR"];
 const SIDE_LABEL: Record<ContainerSide, string> = { LEFT: "Left side", RIGHT: "Right side", TOP: "Roof", REAR: "Rear end" };
@@ -286,20 +294,22 @@ function OcrResultCard({ result }: { result: ScanResult }) {
 }
 
 /** Apa yang ditemukan di foto ini, per kelas kerusakan. */
-function DamageResultCard({ capture, holesFailed }: { capture: CameraCapture; holesFailed: boolean }) {
+function DamageResultCard({ capture, failed }: { capture: CameraCapture; failed: TrialErrors }) {
 	const over = capture.rustScan?.panels.filter((p) => p.over).length ?? 0;
 	const dents = capture.defects.filter((d) => d.type === "DENT").length;
-	const holes = capture.defects.filter((d) => d.type === "HOLE").length;
+	const trial = (type: keyof TrialErrors) => {
+		if (!SIDE_ANALYSIS[capture.side].trial) return "Not checked on this side";
+		if (failed[type]) return "Not checked";
+		const n = capture.defects.filter((d) => d.type === type).length;
+		return n > 0 ? `${n} possible, to be confirmed` : "None found";
+	};
 	const found: Record<string, string> = {
 		rust: capture.rustScan
 			? `${over} of 4 panels over the ${capture.rustScan.thresholdPct}% limit`
 			: "Not checked on this side",
 		dent: `${dents} found`,
-		hole: !SIDE_ANALYSIS[capture.side].hole
-			? "Not checked on this side"
-			: holesFailed
-				? "Not checked"
-				: holes > 0 ? `${holes} possible, to be confirmed` : "None found",
+		hole: trial("HOLE"),
+		scratch: trial("SCRATCH"),
 	};
 	return (
 		<ul className='grid grid-cols-2 gap-2 text-sm' aria-label='Damage found'>
@@ -437,7 +447,8 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 	const [damageError, setDamageError] = useState<string | null>(null);
 	const [photoCheck, setPhotoCheck] = useState<DetectResult["photo"]>();
 	const [rustError, setRustError] = useState<string | null>(null);
-	const [holeError, setHoleError] = useState<string | null>(null);
+	const [shown, setShown] = useState<ShownDamage>([]);
+	const [trialErrors, setTrialErrors] = useState<TrialErrors>({});
 	const [finishError, setFinishError] = useState<string | null>(null);
 
 	// 4 sudut area deteksi (% foto); null = seluruh foto diperiksa
@@ -462,6 +473,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 		null,
 	);
 
+	const visible = pending && onlyShown(pending.capture, shown);
 	const isoCheck = useMemo(() => validateIso6346(containerId), [containerId]);
 	const pairNote = useMemo(() => describePair(containerId, stage, inspections), [containerId, stage, inspections]);
 	const isoMeta = useMemo(() => mapIsoCodeMeta(isoCode), [isoCode]);
@@ -474,7 +486,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 		setOcrError(null);
 		setDamageError(null);
 		setRustError(null);
-		setHoleError(null);
+		setTrialErrors({});
 		setPhotoCheck(undefined);
 	};
 
@@ -596,7 +608,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 						"Damage API",
 						{
 							side,
-							models: [plan.rust && "rust", "dent", plan.hole && "hole"].filter(Boolean).join(),
+							models: [plan.rust && "rust", "dent", ...(plan.trial ? TRIALS.map((t) => t.model) : [])].filter(Boolean).join(),
 							include_image: "false",
 							corners: areaToCorners(area, photo.width, photo.height),
 						},
@@ -617,8 +629,13 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 			const dentOutcome = await runService(result !== null, async () =>
 				toFindings(result!, "DENT", side, id, rustScan),
 			);
-			const holeOutcome = await runService(plan.hole && result !== null, async () =>
-				toFindings(result!, "HOLE", side, id, rustScan),
+			const trialOutcomes = await Promise.all(
+				TRIALS.map(async (t) => ({
+					...t,
+					outcome: await runService(plan.trial && result !== null, async () =>
+						toFindings(result!, t.type, side, id, rustScan),
+					),
+				})),
 			);
 
 			let defects: DefectItem[] = [];
@@ -644,10 +661,12 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 				setDamageError(`Damage could not be checked. ${damageOutcome.error}`);
 			}
 			if (dentOutcome.status === "done") defects = dentOutcome.data;
-			if (holeOutcome.status === "done") defects = [...defects, ...holeOutcome.data];
-			if (holeOutcome.status === "failed") {
-				setHoleError(`This side was not checked for holes. ${holeOutcome.error}`);
+			const failed: TrialErrors = {};
+			for (const { type, many, outcome } of trialOutcomes) {
+				if (outcome.status === "done") defects = [...defects, ...outcome.data];
+				if (outcome.status === "failed") failed[type] = `This side was not checked for ${many}. ${outcome.error}`;
 			}
+			setTrialErrors(failed);
 			if (dentOutcome.status === "failed") {
 				setDamageError(`This side was not checked for dents. ${dentOutcome.error}`);
 			}
@@ -834,7 +853,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 		}
 		setFinishError(null);
 		// Ukuran dihitung dengan kode ISO terakhir, karena kodenya bisa dibetulkan setelah foto dianalisis
-		const inspection = finishScan(scanned, rateCard.rustLimitPct, rateCard.areaLimits);
+		const inspection = finishScan(scanned, rateCard);
 
 		setActiveSide(side);
 		setSaving(true);
@@ -920,6 +939,11 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 						<div className='text-sm font-semibold text-ink mb-2'>
 							Photo preview
 						</div>
+						{pending && photo && (
+							<div className='mb-3'>
+								<DamageFilter defects={pending.capture.defects} shown={shown} onChange={setShown} />
+							</div>
+						)}
 						{photo ? (
 							<ImageFrame
 								src={toImageUrl(ocr?.annotated_image) ?? photo.url}
@@ -930,13 +954,13 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 								{pending ? (
 									<>
 										<DetectionArea area={area} />
-										{pending.capture.rustScan && (
+										{visible?.rustScan && (
 											<RustOverlay
-												scan={pending.capture.rustScan}
+												scan={visible.rustScan}
 												side={pending.capture.side}
 											/>
 										)}
-										{pending.capture.defects.map((d) => (
+										{visible?.defects.map((d) => (
 											<div
 												key={d.id}
 												className='absolute z-10 border-2 rounded-[2px]'
@@ -1044,7 +1068,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 
 					{ocr && <OcrResultCard result={ocr} />}
 					{pending && !damageError && (
-						<DamageResultCard capture={pending.capture} holesFailed={holeError !== null} />
+						<DamageResultCard capture={pending.capture} failed={trialErrors} />
 					)}
 					{pending?.capture.rustScan && (
 						<RustPanels
@@ -1073,7 +1097,9 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 						</p>
 					))}
 					{rustError && <Notice tone='error'>{rustError}</Notice>}
-					{holeError && <Notice tone='error'>{holeError}</Notice>}
+					{Object.values(trialErrors).map((error) => (
+						<Notice key={error} tone='error'>{error}</Notice>
+					))}
 				</div>
 
 				{/* Kolom kanan: detail inspeksi */}
@@ -1261,7 +1287,7 @@ function UploadForm({ shots }: { shots: Shots | null }) {
 					<p className='text-sm text-ink-3'>
 						{allSidesCompleted
 							? "All four sides are done. Finish the inspection to save it."
-							: "The AI reads the number and looks for rust, dents and holes. Check its result before saving each side."}
+							: "The AI reads the number and looks for rust, dents, holes and scratches. Check its result before saving each side."}
 					</p>
 				</div>
 			</form>

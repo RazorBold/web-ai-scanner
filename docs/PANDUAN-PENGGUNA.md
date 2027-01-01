@@ -82,6 +82,8 @@ Halaman **Gate inspection** dibagi tiga:
 - **Tengah**: foto yang dipilih. Ganti sisi di baris atas, dan ganti tampilan (**Damage**, **Photo**, **Heat map**, **Repair cost**, **All four**) di baris bawahnya. Tombol panah di kanan atas foto membukanya sepenuh layar; tekan **Esc** untuk kembali.
 - **Kanan**: keempat foto dengan jumlah kerusakan dan biayanya, lalu data laporan. **Manager** adalah supervisor yang menyetujui atau mem-flag.
 
+Di atas foto ada pilihan **Show**: **All** untuk semua kerusakan, atau klik satu atau beberapa jenis (**Rust**, **Dent**, **Hole**, **Scratch**). Klik jenis yang sama sekali lagi untuk mematikannya. Pilihan ini juga ada di **Upload photos**, **Final check**, dan **Entry vs exit**. Yang berubah hanya tampilan foto; jumlah temuan, biaya, dan yang harus diperiksa tetap sama.
+
 Kerusakan ditandai dengan **kotak**, karena model AI yang sekarang hanya mengirim kotak. Tanda berbentuk garis tepi (polygon) baru bisa dipakai setelah modelnya diganti dengan model segmentasi. Sampai saat itu, pilihannya bertuliskan **Polygon, not available yet**.
 
 | Menu | Kegunaan |
@@ -300,7 +302,7 @@ Harga baru berlaku untuk scan berikutnya. **Scan lama tetap memakai harga saat s
 
 ## 5. Cara membaca hasil
 
-- **Kerusakan** adalah temuan AI, jadi tetap perlu diperiksa orang. Pada foto yang diunggah, AI mencari karat (kiri, kanan, atap), penyok, dan lubang (kiri, kanan, atap). Pencarian lubang masih **uji coba**: lubang dari AI tidak punya harga sampai ada yang menekan **Correct** di **Final check**, dan lubang kecil sering terlewat. Goresan ditandai sendiri di **Final check**. AI bisa menemukan kerusakan di satu gambar, tetapi melewatkannya di gambar lain dari kontainer yang sama. AI juga bisa menandai benda di luar kontainer, misalnya atap bangunan di belakangnya. Selalu lihat isi kotaknya, bukan hanya jumlahnya.
+- **Kerusakan** adalah temuan AI, jadi tetap perlu diperiksa orang. Pada foto yang diunggah, AI mencari karat (kiri, kanan, atap), penyok, lubang, dan goresan (keduanya di kiri, kanan, atap). Pencarian lubang dan goresan masih **uji coba**: temuannya tidak punya harga sampai ada yang menekan **Correct** di **Final check**, dan banyak yang terlewat, jadi cari juga sendiri. Goresan dihargai dari panjangnya, yang diukur sepanjang garis putus-putus di foto. Kalau goresannya sampai logam, centang **Down to bare metal**. AI bisa menemukan kerusakan di satu gambar, tetapi melewatkannya di gambar lain dari kontainer yang sama. AI juga bisa menandai benda di luar kontainer, misalnya atap bangunan di belakangnya. Selalu lihat isi kotaknya, bukan hanya jumlahnya.
 - **Tiang pintu** hanya info tambahan. Model masih sering menilai tiang bengkok sebagai lurus, jadi selalu periksa langsung.
 - **Luas dan panjang** diperkirakan dari ukuran kotak di foto. Hasilnya lebih tepat kalau kameranya sudah dikalibrasi. Kalau sudah diukur langsung, isi luasnya dalam cm² di **Entry vs exit**, kolom **Size**. Untuk penyok, dalamnya (mm) juga bisa diisi di sana. Keparahan dan harganya ikut dihitung ulang. Kosongkan untuk kembali ke perkiraan.
 - **Biaya** adalah luas × harga per cm² × faktor keparahan. Rumusnya ditulis di bawah setiap harga. Selama tertulis **example prices**, jangan dipakai untuk menagih.

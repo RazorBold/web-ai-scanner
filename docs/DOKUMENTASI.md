@@ -162,6 +162,8 @@ flowchart TD
 
 Penyok naik satu tingkat kalau perkiraan kedalamannya 35 mm atau lebih. Temuan satu panel karat selalu moderate, atau major mulai 20% karat.
 
+Panjang goresan dari AI diukur sepanjang goresannya (`lineLengthCm` di `src/lib/rust.ts`), bukan dari kotaknya.
+
 Contoh: penyok minor 406,4 cm² menjadi 406,4 × Rp135 × 1,00 = **Rp54.864**.
 
 Untuk sisi kiri, kanan, dan atap, ukuran nyata dihitung dari ukuran kontainer menurut kode ISO, dan diluruskan memakai sudut yang ditandai (`boxSizeCm` di `src/lib/rust.ts`). Sisi belakang, atau kode ISO yang tidak dikenal, memakai perkiraan ini:

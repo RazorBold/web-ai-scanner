@@ -47,7 +47,7 @@ export interface DefectItem {
   estimatedAreaCm2?: number;
   /** Measured by the surveyor instead of worked out from the box. */
   areaMeasured?: boolean;
-  /** Longest side of the box in cm: the length of a scratch or crack, the width of a dent. */
+  /** In cm: along the scratch when the model drew it (see line), else from the box. For a dent, its width. */
   lengthCm?: number;
   /** Dent depth measured by the surveyor, in mm. It stays empty until measured; see depthEstMm for the guess. */
   depthMm?: number;
@@ -55,12 +55,14 @@ export interface DefectItem {
   depthEstMm?: number;
   /** The same guess as a share of the dent's short side, as the Damage API returns it. */
   depthRelief?: number;
+  /** Scratches the model found: the line along the middle that was measured, in % of the photo. */
+  line?: [number, number][];
   /** Scratch goes through the paint to bare metal. */
   toMetal?: boolean;
   confidence: number; // 0..1
   /** Drawn by a person, so there is no model confidence. */
   manual?: boolean;
-  /** A hole the trial model found and nobody has confirmed yet: it has no price and is not charged. */
+  /** A hole or scratch a trial model found and nobody has confirmed yet: it has no price and is not charged. */
   unconfirmed?: boolean;
   /** Rust that covers a whole panel over the limit, billed as one finding. */
   rustPanel?: boolean;

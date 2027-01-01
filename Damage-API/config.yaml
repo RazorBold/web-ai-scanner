@@ -61,12 +61,16 @@ models:
 
   scratch:
     weights: scratch.pt
-    task: detect
+    task: segment
     classes: {scratch: SCRATCH}
-    conf: 0.25
+    conf: 0.58               # TRIAL: found 5 of 20 real TANTO scratches in the test photos; lower finds more, with more mistakes
     imgsz: 1024
-    tile: null
+    tile: 448                # same tiling as training
     tile_overlap: 0.25
+    train_height: 566
+    measure: length          # priced by its length along the scratch, not by area (scratch.py)
+    link_gap_px: 14          # pieces in line with a smaller gap (about 7 cm) count as one scratch
+    min_px: 20               # smaller specks are noise
 
 panels: [2, 2]               # columns, rows: 1 top left, 2 top right, 3 bottom left, 4 bottom right
 
@@ -96,8 +100,9 @@ billing:
     rate: 320
     severity: [[0, MAJOR]]                                   # PLACEHOLDER: not in the PDF
   SCRATCH:
-    rule: item
-    rate: 65
-    severity: [[0, MINOR], [600, MODERATE], [2500, MAJOR]]   # PLACEHOLDER: not in the PDF
+    rule: length             # every new scratch is billed on its length; same example list as the web app
+    min_cm: 10               # shorter is normal wear
+    # [up to cm, severity, rupiah]: a fixed price, except the last one, which is per cm. PLACEHOLDER: decide with the depot.
+    tiers: [[30, MINOR, 0], [100, MODERATE, 75000], [null, MAJOR, 1500]]
 
 same_damage_iou: 0.3         # box overlap that makes an entry and exit finding the same one

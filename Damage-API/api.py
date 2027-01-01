@@ -121,6 +121,7 @@ class Finding(BaseModel):
     panel: int
     area_cm2: float | None
     depth_mm: float | None = None
+    length_cm: float | None = None
     side_box: tuple[float, float, float, float]
 
 

@@ -19,13 +19,13 @@ export const DAMAGE_CLASSES: DamageClass[] = [
   { id: 'rust', label: 'Rust', types: ['RUST'], detected: true },
   { id: 'dent', label: 'Dent', types: ['DENT', 'DEFORMATION'], detected: true },
   { id: 'hole', label: 'Hole', types: ['HOLE'], detected: true, trial: true },
-  { id: 'scratch', label: 'Scratch', types: ['SCRATCH'], detected: false },
+  { id: 'scratch', label: 'Scratch', types: ['SCRATCH'], detected: true, trial: true },
 ];
 /** Cracks, stains and seal problems on older surveys. Shown only when there are any. */
-const OTHER: DamageClass = { id: 'other', label: 'Other', types: ['CRACK', 'STAIN', 'SEAL_ANOMALY'], detected: false };
+export const OTHER_CLASS: DamageClass = { id: 'other', label: 'Other', types: ['CRACK', 'STAIN', 'SEAL_ANOMALY'], detected: false };
 
 export const classColor = (c: DamageClass) => getDefectColor(c.types[0]).stroke;
-export const classOf = (type: DefectType) => DAMAGE_CLASSES.find((c) => c.types.includes(type)) ?? OTHER;
+export const classOf = (type: DefectType) => DAMAGE_CLASSES.find((c) => c.types.includes(type)) ?? OTHER_CLASS;
 
 export interface ClassGroup extends DamageClass {
   defects: DefectItem[];
@@ -37,7 +37,7 @@ export interface ClassGroup extends DamageClass {
 
 /** Findings split into the four classes, with what each class costs. */
 export function groupByClass(defects: DefectItem[], rateCard: RateCard): ClassGroup[] {
-  return [...DAMAGE_CLASSES, OTHER]
+  return [...DAMAGE_CLASSES, OTHER_CLASS]
     .map((c) => {
       const mine = defects.filter((d) => c.types.includes(d.type));
       const billed = mine.filter((d) => reviewOf(d, rateCard.measure).billable);
@@ -100,7 +100,7 @@ export function classRule(c: DamageClass, rateCard: RateCard, rustLimitPct: numb
     case 'hole':
       return `Hole area × ${rate('HOLE')} per cm² × severity. Holes found by the AI count only after a person confirms them.`;
     case 'scratch':
-      return 'Priced by length from the scratch price list.';
+      return 'Priced by length, measured along the scratch itself, from the scratch price list. Scratches found by the AI count only after a person confirms them.';
     default:
       return 'Cracks, stains and seal problems from older surveys.';
   }

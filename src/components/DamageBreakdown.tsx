@@ -83,9 +83,11 @@ export function DamageBreakdown({
                   {place && <span className="block text-xs text-ink-3">{capital(place)}</span>}
                 </td>
                 <td className="py-2 pr-3 tabular-nums">
-                  {Math.round(d.areaCm2).toLocaleString('en-US')} cm²
-                  {showsLength(d.type) && d.lengthCm != null && (
-                    <span className="block text-xs text-ink-3">{d.lengthCm.toFixed(0)} cm long{d.toMetal ? ', bare metal' : ''}</span>
+                  {/* A scratch is priced by its length; the area of its box says nothing. */}
+                  {d.type === 'SCRATCH' && d.lengthCm != null ? `${d.lengthCm.toFixed(0)} cm long` : `${Math.round(d.areaCm2).toLocaleString('en-US')} cm²`}
+                  {d.type === 'SCRATCH' && d.toMetal && <span className="block text-xs text-ink-3">Bare metal</span>}
+                  {d.type !== 'SCRATCH' && showsLength(d.type) && d.lengthCm != null && (
+                    <span className="block text-xs text-ink-3">{d.lengthCm.toFixed(0)} cm long</span>
                   )}
                   {depth && <span className="block text-xs text-ink-3">{capital(depth)}</span>}
                 </td>
@@ -127,7 +129,7 @@ export function DamageBreakdown({
           <p className="mt-1 text-sm text-ink-3 max-w-4xl">
             {classRule(g, rateCard, rustLimitOf(inspection, rateCard))}
             {!g.detected && g.id !== 'other' && ' The AI does not look for this yet, so mark it by hand.'}
-            {g.trial && ' Hole detection is a trial: it misses holes and marks some that are not there.'}
+            {g.trial && ` ${g.label} detection is a trial: it misses many and marks some that are not there.`}
           </p>
 
           {g.id === 'rust' && (

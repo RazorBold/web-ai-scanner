@@ -5,6 +5,7 @@ import cv2
 import numpy as np
 
 from depth import dent_relief
+from scratch import measure, path_length
 
 LABEL = {"RUST": "Rust", "DENT": "Dent", "DEFORMATION": "Deformation", "HOLE": "Hole", "SCRATCH": "Scratch"}
 COLOR = {"RUST": (212, 184, 20), "DENT": (27, 106, 242), "DEFORMATION": (27, 106, 242),
@@ -68,6 +69,35 @@ def _segment_findings(kind, found, region, offset, image, panels, check=None, ex
     return items, pct
 
 
+def _length_findings(kind, model, photo, size_cm):
+    """Scratches: the shape is only used to measure how long each one is.
+
+    Measured on the shrunk photo, so the gap and noise limits mean the same at every resolution.
+    """
+    cfg, region = model.cfg, photo.region
+    small, sx, sy = photo.at(cfg.get("train_height"))
+    conf = np.zeros(small.shape[:2], np.float32)
+    for k, c, x1, y1, _, _, m in model._search(small, photo):
+        if k == kind:
+            part = conf[int(y1):int(y1) + m.shape[0], int(x1):int(x1) + m.shape[1]]
+            np.maximum(part, m * np.float32(c), out=part)
+    found, labels = measure(conf > 0, cfg["link_gap_px"], cfg["min_px"])
+    side_px = cv2.contourArea(region.corners)
+    items = []
+    for f in found:
+        line = f["line"] * [sx, sy] + [photo.x0, photo.y0]
+        if not region.contains(*line[len(line) // 2]):
+            continue
+        flat = cv2.perspectiveTransform(line[None], region.matrix)[0] / [region.w, region.h]
+        x1, y1, x2, y2 = f["box"]
+        items.append({"type": kind, "confidence": float(conf[np.isin(labels, f["labels"])].max()),
+                      "box": [x1 * sx + photo.x0, y1 * sy + photo.y0, x2 * sx + photo.x0, y2 * sy + photo.y0],
+                      "share": f["length"] * f["width"] * sx * sy / side_px, "polygon": None,
+                      "line": [[round(float(v), 1) for v in p] for p in line],
+                      "length_cm": round(path_length(np.clip(flat, 0, 1) * size_cm), 1) if size_cm else None})
+    return items
+
+
 def analyse(photo, models, size_cm, grid, billing):
     panels = panel_boxes(grid)
     image, region, x0, y0 = photo.image, photo.region, photo.x0, photo.y0
@@ -77,6 +107,10 @@ def analyse(photo, models, size_cm, grid, billing):
 
     items, panel_pct = [], {}
     for model in models:
+        if model.cfg.get("measure") == "length":
+            for kind in sorted(set(model.types.values())):
+                items += _length_findings(kind, model, photo, size_cm)
+            continue
         found = model.run(photo)
         for kind in sorted(set(model.types.values())):
             mine = [f for f in found if f[0] == kind]
@@ -111,6 +145,8 @@ def analyse(photo, models, size_cm, grid, billing):
             # Dents only. relief = estimated depth as a share of the dent's short side.
             "relief": relief,
             "depth_mm": round(relief * short_cm * 10) if relief is not None and short_cm else None,
+            # Scratches only: the line along the middle, in photo pixels, and its real length.
+            "line": it.get("line"), "length_cm": it.get("length_cm"),
             "side_box": flat, "polygon": it["polygon"]})
 
     rows = []
@@ -131,6 +167,8 @@ def analyse(photo, models, size_cm, grid, billing):
             round(sum(d["area_cm2"] for d in mine), 1) if side_cm2 else None)
         summary[kind] = {"count": len(mine), "area_cm2": total,
                          "side_pct": round(pct, 2) if pct is not None else None}
+        if size_cm and any(d["length_cm"] is not None for d in mine):
+            summary[kind]["length_cm"] = round(sum(d["length_cm"] for d in mine), 1)
     return detections, rows, summary
 
 
@@ -139,7 +177,10 @@ def draw(image, detections, rows, region):
     t = max(2, round(max(image.shape[:2]) / 900))
     for d in detections:
         color = COLOR.get(d["defect_type"], (255, 255, 255))
-        if d["polygon"]:
+        if d["line"]:
+            cv2.polylines(out, [np.int32(d["line"])], False, color, t)
+            cv2.polylines(fill, [np.int32(d["line"])], False, color, t)
+        elif d["polygon"]:
             cv2.fillPoly(fill, [np.int32(d["polygon"])], color)
         else:
             cv2.rectangle(out, (d["x1"], d["y1"]), (d["x2"], d["y2"]), color, t)

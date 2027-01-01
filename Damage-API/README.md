@@ -1,15 +1,15 @@
 # Damage API (port 4446)
 
-One service, several damage models. Rust and dent work now, hole is a trial; scratch switches on when its weights arrive.
+One service, several damage models. Rust and dent work now; hole and scratch are trials.
 
 ## Not in this repository
-- **Weights**: put `rust.pt`, `dent_0.pt`, `dent_1.pt`, `dent_2.pt`, `hole.pt` and `wall.pt` in `models/`. Checksums and where to get them:
+- **Weights**: put `rust.pt`, `dent_0.pt`, `dent_1.pt`, `dent_2.pt`, `hole.pt`, `scratch.pt` and `wall.pt` in `models/`. Checksums and where to get them:
   [docs/PANDUAN-DETEKSI-KERUSAKAN.md](../docs/PANDUAN-DETEKSI-KERUSAKAN.md) (Indonesian).
 - **Test photos**: `check_model.py` and `check_dent.py` need `1.png` to `4.png` in `tests/reference/`. Without them
   `check_model.py` stops with an error, and `check_dent.py` prints PASS without having checked anything.
 
 ## Add a model
-1. Copy the weights to `models/hole.pt` (or `scratch.pt`).
+1. Copy the weights to `models/<name>.pt`.
 2. In `config.yaml`, check that model's `classes`, `conf`, `imgsz` and `tile` match how it was trained.
 3. `docker compose restart`, then open `/models`: it should say `ready`.
 
@@ -47,6 +47,9 @@ Try the API in a browser at `http://<server>:4446/docs`.
 - Large rust-coloured patches on the wall that the model left out are added (`colour_fill`, `wall.py`), without the bottom rail.
 - Dents: `area x rate x severity factor`, severity from the area. Depth is estimated from the shading in the photo
   (`depth.py`); from `deep_mm` up the dent counts as one severity worse. It is an estimate until there is a LiDAR sensor.
+- Scratches: priced by length, from the list under `billing: SCRATCH` (the web app uses its own list on Repair rates).
+  The model draws the scratch and `scratch.py` measures along its middle, so slanted and curved ones come out right.
+  `/detect` returns `length_cm` (needs `iso_code`) and `line`, the measured line in photo pixels. Its width is too few pixels to measure.
 - Other types: each finding is billed for its own area.
 - Only new damage of severity Moderate or Major is billed. If the entry scan is missing, or that model did
   not exist yet at entry, the line gets status `review` and costs nothing until a person decides.

@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { CameraCapture, DefectItem, RateCard, ViewMode } from '@/types/cdd';
 import { formatCurrency, getDefectColor } from '@/lib/iso6346';
+import { DamageFilter, type ShownDamage, onlyShown } from '@/components/DamageFilter';
 import { DamageOutline, hasOutline } from '@/components/DamageOutline';
 import { ImageFrame } from '@/components/ImageFrame';
 import { rustPanelCode } from '@/lib/rust';
@@ -31,7 +32,7 @@ const SIDE_NAME: Record<CameraCapture['side'], string> = {
 };
 
 export function ContainerViewport({
-  capture,
+  capture: all,
   containerId,
   isoCode,
   trailerPlate,
@@ -41,17 +42,23 @@ export function ContainerViewport({
   focusId = null,
 }: ContainerViewportProps) {
   const fit = expanded;
+  const [shown, setShown] = useState<ShownDamage>([]);
+  const capture = useMemo(() => onlyShown(all, shown, focusId), [all, shown, focusId]);
+  const filter = <DamageFilter defects={all.defects} shown={shown} onChange={setShown} />;
   const [pointedId, setHoveredDefectId] = useState<string | null>(null);
   const hoveredDefectId = pointedId ?? focusId;
-  const groups = useMemo(() => groupByClass(capture.defects, rateCard), [capture.defects, rateCard]);
+  // Area and cost always cover the whole side, whatever the photo shows.
+  const groups = useMemo(() => groupByClass(all.defects, rateCard), [all.defects, rateCard]);
   const found = groups.filter((g) => g.defects.length > 0);
-  const totalArea = capture.defects.reduce((sum, d) => sum + d.areaCm2, 0);
+  const totalArea = all.defects.reduce((sum, d) => sum + d.areaCm2, 0);
   const totalCost = groups.reduce((sum, g) => sum + g.costTotal, 0);
 
   if (viewMode === 'quad') {
     // Foto samping kontainer sangat lebar, jadi ditumpuk supaya tetap besar. Di layar penuh cukup dua kolom.
     const wide = Boolean(capture.width && capture.height && capture.width / capture.height > 2.5);
     return (
+      <div className="space-y-3">
+      {filter}
       <div className={`grid grid-cols-1 gap-3 ${wide && !expanded ? '' : 'md:grid-cols-2'}`}>
         {QUAD.map((q) => (
           <SinglePanel
@@ -68,11 +75,13 @@ export function ContainerViewport({
           />
         ))}
       </div>
+      </div>
     );
   }
 
   return (
     <div className="space-y-3">
+      {viewMode !== 'raw' && filter}
       <SinglePanel
         capture={capture}
         containerId={containerId}
@@ -91,13 +100,15 @@ export function ContainerViewport({
         <div className={`border-t border-line ${expanded ? 'pt-2' : 'pt-4'}`}>
           <div className={`flex items-center justify-between gap-3 ${expanded ? 'mb-1' : 'mb-3'}`}>
             <h3 className={`${expanded ? 'text-sm' : 'text-[15px]'} font-semibold text-ink`}>
-              {capture.defects.length} {capture.defects.length === 1 ? 'finding' : 'findings'} on the {SIDE_NAME[capture.side]}
+              {capture.defects.length < all.defects.length && `${capture.defects.length} of `}{all.defects.length} {all.defects.length === 1 ? 'finding' : 'findings'} on the {SIDE_NAME[capture.side]}
             </h3>
           </div>
-          {capture.defects.length === 0 ? (
+          {all.defects.length === 0 ? (
             <p className="text-sm text-ok">No damage found on this side.</p>
+          ) : capture.defects.length === 0 ? (
+            <p className="text-sm text-ink-2">None of the chosen damage is on this side.</p>
           ) : (
-            found.map((g) => (
+            groupByClass(capture.defects, rateCard).filter((g) => g.defects.length > 0).map((g) => (
               <div key={g.id} className="mb-3 last:mb-0">
                 <h4 className="flex items-center gap-2 text-sm font-semibold text-ink">
                   <span className="w-3 h-3 rounded-sm" style={{ backgroundColor: classColor(g) }} />

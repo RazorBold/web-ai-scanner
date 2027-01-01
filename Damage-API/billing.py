@@ -2,6 +2,30 @@
 from models import iou
 
 
+MIN_MATCH = 0.04   # share of the container side
+
+
+def match_box(d):
+    """A scratch is so thin that its box never lines up exactly on two photos, so it is widened for matching."""
+    x1, y1, x2, y2 = d.side_box
+    if d.defect_type != "SCRATCH":
+        return d.side_box
+    gx, gy = max(MIN_MATCH - (x2 - x1), 0) / 2, max(MIN_MATCH - (y2 - y1), 0) / 2
+    return x1 - gx, y1 - gy, x2 + gx, y2 + gy
+
+
+def length_price(cm, rule):
+    """(severity, rupiah) of a scratch. Same rules as assessMeasured in the web app, paint only."""
+    if cm < rule["min_cm"]:
+        return "SLIGHTLY", 0
+    for limit, severity, price in rule["tiers"]:
+        if limit is None:
+            return severity, round(cm * price)
+        if cm <= limit:
+            return severity, price
+    raise ValueError("the last scratch tier needs 'null' as its length")
+
+
 ORDER = ["SLIGHTLY", "MINOR", "MODERATE", "MAJOR"]
 
 
@@ -18,8 +42,15 @@ def compare(entry_sides, exit_sides, cfg, rates=None):
     rates = rates or {}
     lines = []
 
-    def add(kind, side, panel, value, area, new, why, box=None, depth=None):
+    def add(kind, side, panel, value, area, new, why, box=None, depth=None, length=None):
         rule = cfg["billing"][kind]
+        if rule["rule"] == "length":
+            sev, cost = length_price(length, rule)
+            status = ("review" if new is None else "billed" if new else "existing") if cost else "normal_wear"
+            lines.append({"defect_type": kind, "side": side, "panel": panel, "status": status, "reason": why,
+                          "severity": sev, "area_cm2": area, "length_cm": length, "rate_idr": None,
+                          "cost_idr": cost, "side_box": box, "depth_mm": None})
+            return
         sev = severity_of(value, rule["severity"], depth is not None and depth >= rule.get("deep_mm", float("inf")))
         needs_repair = sev in cfg["billable_severities"]
         rate = rates.get(kind, rule["rate"])
@@ -63,16 +94,16 @@ def compare(entry_sides, exit_sides, cfg, rates=None):
 
             unused = [d for d in old.detections if d.defect_type == kind] if known else []
             for d in (d for d in now.detections if d.defect_type == kind):
-                if d.area_cm2 is None:
+                if d.area_cm2 is None or (rule["rule"] == "length" and d.length_cm is None):
                     raise ValueError(f"{now.side}: scan has no iso_code, so its area is unknown")
                 new, why = None, unknown
                 if known:
-                    match = max(unused, key=lambda o: iou(o.side_box, d.side_box), default=None)
-                    new = match is None or iou(match.side_box, d.side_box) < cfg["same_damage_iou"]
+                    match = max(unused, key=lambda o: iou(match_box(o), match_box(d)), default=None)
+                    new = match is None or iou(match_box(match), match_box(d)) < cfg["same_damage_iou"]
                     why = "not there at entry" if new else "already there at entry"
                     if not new:
                         unused.remove(match)
-                add(kind, now.side, d.panel, d.area_cm2, d.area_cm2, new, why, d.side_box, d.depth_mm)
+                add(kind, now.side, d.panel, d.area_cm2, d.area_cm2, new, why, d.side_box, d.depth_mm, d.length_cm)
 
     by_type = {}
     for kind in sorted({k for s in exit_sides for k in s.damage_types_checked}):
